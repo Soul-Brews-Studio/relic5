@@ -28,21 +28,33 @@ def guilds() -> list[dict]:
     return [r for r in rows if r.get("verified") is True and os.path.exists(os.path.join(r.get("folder") or "", "server.sqlite"))]
 
 
+def folders(g: dict) -> list[str]:
+    """The manifest row's folder first, then its optional `also` folders (older backups that still hold messages
+    the newest one lost, e.g. a channel deleted on Discord). Only folders with a server.sqlite count."""
+    fs = [g["folder"]] + [f for f in (g.get("also") or []) if isinstance(f, str)]
+    return [f for f in fs if os.path.exists(os.path.join(f, "server.sqlite"))]
+
+
 def export(g: dict) -> int:
-    gid, folder = str(g["guild_id"]), g["folder"]
-    db_path = os.path.join(folder, "server.sqlite")
-    st = os.stat(db_path)
-    stamp = f"{os.path.realpath(folder)}\t{st.st_size}\t{int(st.st_mtime)}"
+    gid = str(g["guild_id"])
+    fs = folders(g)
+    stamp = "\n".join(f"{os.path.realpath(f)}\t{os.stat(os.path.join(f, 'server.sqlite')).st_size}\t"
+                      f"{int(os.stat(os.path.join(f, 'server.sqlite')).st_mtime)}" for f in fs)
     out = os.path.join(OUT, f"{gid}.jsonl.gz")
     if os.path.exists(out) and os.path.exists(out + ".stamp") and open(out + ".stamp").read() == stamp:
         return -1
-    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    names = {str(i): n or "" for i, n in db.execute("SELECT id, name FROM channels")}
     n = 0
+    seen: set[str] = set()
     with gzip.open(out + ".tmp", "wt", encoding="utf-8") as f:
+      for folder in fs:  # newest first: a message id found twice keeps the newest folder's copy
+        db = sqlite3.connect(f"file:{os.path.join(folder, 'server.sqlite')}?mode=ro", uri=True)
+        names = {str(i): n_ or "" for i, n_ in db.execute("SELECT id, name FROM channels")}
         for mid, ch, th, author, bot, content, att, ts in db.execute(
                 "SELECT message_id, channel_id, thread_id, author_name, author_is_bot, content, attachments_json, ts "
                 "FROM discord_messages ORDER BY ts, message_id"):
+            if str(mid) in seen:
+                continue
+            seen.add(str(mid))
             try:
                 files = [a.get("filename") or a.get("name") or "" for a in json.loads(att or "[]")]
             except ValueError:
