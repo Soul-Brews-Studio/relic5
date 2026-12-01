@@ -214,3 +214,21 @@ def test_moved_hub_stub_and_tokens(hub, tmp_path):
     env = hub | {"RELIC5_TOKEN_FILE": str(bare), "RELIC5_HUB_URL_FILE": str(tmp_path / "none"), "RELIC5_ROOT": str(tmp_path / "nostore")}
     py, rs = both(env, "search", "hub")
     assert py == rs and py[0] == 1 and f"put the line `{hub['RELIC5_URL']}" in py[2], py
+
+
+def test_no_store_tui_and_tail_follow(hub, tmp_path):
+    """#318 no store under --local; #328 tui with no terminal; #320 tail -f into a pipe shows rows at once."""
+    py, rs = both(hub, "search", "hub", "--local", "--root", str(tmp_path / "nope"))
+    assert py == rs and py[0] == 1 and py[2].startswith("relic5: no store at "), py
+    t = subprocess.run([sys.executable, "-m", "relic5.cli", "tui"], env=hub, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    assert t.returncode == 2 and "needs a terminal" in t.stderr
+    for cmd in ([sys.executable, "-m", "relic5.cli"], [RUST]):
+        p = subprocess.Popen([*cmd, "tail", "-f", "--n", "2"], env=hub, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            got = []
+            t0 = time.time()
+            while len(got) < 2 and time.time() - t0 < 20:
+                got.append(p.stdout.readline())
+            assert len([g for g in got if g.strip()]) == 2, (cmd, got)
+        finally:
+            p.kill()

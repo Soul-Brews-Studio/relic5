@@ -368,6 +368,7 @@ pub fn tail(mut a: Args) -> Result<(), Fail> {
         if !follow {
             break;
         }
+        let _ = std::io::Write::flush(&mut std::io::stdout());   // #320: a pipe or a file sees each poll's rows now
         std::thread::sleep(std::time::Duration::from_secs(30));
     }
     Ok(())

@@ -156,6 +156,9 @@ def call(path: str, params: dict[str, str]) -> Json:
     store is here (local_first), and when no hub can be reached."""
     from . import local
     if local.forced():
+        if not local.has_store():   # #318: a wrong --root is an error, not 0 hits
+            print(local.no_store_text(), file=sys.stderr)
+            sys.exit(EXIT_ERROR)
         return _local(path, params, "RELIC5_LOCAL=1")
     if local.local_first(path):
         return _local(path, params, local.DEFAULT_WHY)
@@ -668,6 +671,7 @@ def _main(argv: list[str] | None = None) -> None:
                     print(f"{head} {said[2][:110]}")
             if not follow:
                 break
+            sys.stdout.flush()   # #320: a pipe or a file sees each poll's rows now, not at 8 KB or at exit
             _t.sleep(30)
     elif cmd == "seal-day":   # on the hub: reconcile closed months (sealday.py); every index runs it too
         from . import sealday

@@ -256,3 +256,11 @@ def test_store_first_by_default(built, tmp_path, monkeypatch):
     monkeypatch.delenv("RELIC5_URL")
     monkeypatch.setenv("RELIC5_ROOT", str(tmp_path / "empty"))   # no store here
     assert not local.local_first("/api/search")
+
+
+def test_forced_local_with_no_store_is_an_error(tmp_path):
+    """#318: --local with a root that is not a store says so (exit 1), never `0 hits`; the MCP reader the same."""
+    r = cli("search", "hub", "--local", "--root", str(tmp_path / "nope"), env={})
+    assert r.returncode == 1 and r.stderr.startswith("relic5: no store at ") and not r.stdout
+    ok, err = local.Reader(str(tmp_path / "nope")).tool("relic_search", {"query": "hub"})
+    assert not ok and err[0] == "failed" and "no store at" in err[1]

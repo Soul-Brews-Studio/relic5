@@ -43,3 +43,19 @@ def test_title_cwd_and_resume(root, monkeypatch):
     assert {h["session_uuid"] for h in r.search("hub", from_user="nazt", horizon="archive")["hits"]} == {"s1-aaaa"}
     assert r.search("hub", chat="000", horizon="archive")["hits"] == []
     assert [x["uuid"] for x in r.sessions(via="discord")["sessions"]] == ["s1-aaaa"]
+
+
+def test_session_without_the_counter_columns(root, monkeypatch):
+    """#327: a meta with none of the counters (an older relic-scan, an import before repair-meta): counts are null."""
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")
+    base = META_COLS[:11]
+    for m in ("m5", "mba"):
+        p = f"{root}/parts/{m}/meta/sessions.parquet"
+        import os
+        if os.path.exists(p):
+            write_parquet(p, base, [{k: v for k, v in meta("s1-aaaa").items() if k in base}],
+                          types={"n_rows": "BIGINT", "months": "VARCHAR[]"})
+    con = duckdb.connect()
+    Parts(root).index(con, log=lambda s: None)
+    s = Relic5(root, duckdb.connect()).session("s1")
+    assert s["counts"] == {k: None for k in META_COLS[11:]}

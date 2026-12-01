@@ -266,6 +266,11 @@ fn local(path: &str, params: &[(String, String)], why: String) -> Result<Value, 
 /// can be reached (no token, refused, no route) and a store is here
 pub fn call(path: &str, params: &[(String, String)]) -> Result<Value, Fail> {
     if local_forced() {
+        if !has_store() {   // #318: a wrong --root is an error, not 0 hits
+            let r = root();
+            return Err(Fail::Other(format!(
+                "relic5: no store at {r} (no index/_search/current.json, no parts/): check --root / RELIC5_ROOT, or relic5 index --root {r}"), 1));
+        }
         return local(path, params, "RELIC5_LOCAL=1".into());
     }
     if local_first(path) {
