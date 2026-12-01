@@ -264,3 +264,16 @@ def test_forced_local_with_no_store_is_an_error(tmp_path):
     assert r.returncode == 1 and r.stderr.startswith("relic5: no store at ") and not r.stdout
     ok, err = local.Reader(str(tmp_path / "nope")).tool("relic_search", {"query": "hub"})
     assert not ok and err[0] == "failed" and "no store at" in err[1]
+
+
+def test_readings_kind_sessions_over_http(hub, built):
+    """#315: GET /api/readings?kind=sessions lists one reading per session, as relic_readings does; a bad kind is a 400."""
+    os.makedirs(os.path.join(built, "readings", "sessions"), exist_ok=True)
+    with open(os.path.join(built, "readings", "sessions", "m5.jsonl"), "w") as f:
+        f.write(json.dumps({"sid": "s1-aaaa", "model": "zai:glm-5.3", "at": "2026-10-23T05:00:00Z", "events": 4,
+                            "answer": {"type": "ops", "focus": "SESSION reading", "work": ["recap"]}}) + "\n")
+    r = hub.get("/api/readings", params={"kind": "sessions"}, headers=H).json()
+    assert r["kind"] == "sessions" and r["rows"][0]["focus"] == "SESSION reading"
+    st, body = local.Reader(built).get("/api/readings", [("kind", "sessions")])
+    assert st == 200 and strip(body) == strip(r)
+    assert hub.get("/api/readings", params={"kind": "bogus"}, headers=H).status_code == 400

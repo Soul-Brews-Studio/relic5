@@ -44,3 +44,12 @@ def test_error_hints(tmp_path, monkeypatch):
     assert "`http://x:1 <token>`" in client.error_hint(401, '{"error": "token"}', "http://x:1/")
     assert client.error_hint(404, '{"error": "no such hit"}', "http://x:1") == ""
     assert client.hub_json('{"detail": "Not Found"}') and not client.hub_json("forbidden") and not client.hub_json("[1]")
+
+
+def test_text_times_are_bangkok():
+    """#325: text output shows the fleet's clock; a bare day bound is a Bangkok day."""
+    from relic5.cli import _th
+    from relic5.window import bound
+    assert _th("2026-11-30T17:30:00.000Z") == "2026-12-01T00:30"
+    assert _th("2026-12-01T00:30:00+07:00") == "2026-12-01T00:30" and _th("") == "" and _th("not a time") == "not a time"
+    assert bound("2026-12-01") == "2026-11-30T17:00:00.000Z"

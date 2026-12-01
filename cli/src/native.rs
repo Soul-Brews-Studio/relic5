@@ -112,7 +112,7 @@ fn parse_iso(v: &str) -> Option<i64> {
     Some(days_from_civil(y, mo, d) * 86_400_000 + (h * 3600 + mi * 60 + sec - off * 60) * 1000 + ms)
 }
 
-/// window.py bound(): Nd/Nh/Nm/Nw/Nmo, a UTC day, an ISO time. Err(()) = let the core read it (and maybe refuse it).
+/// window.py bound(): Nd/Nh/Nm/Nw/Nmo, a Bangkok day (+07, #325), an ISO time. Err(()) = let the core read it (and maybe refuse it).
 fn bound(v: Option<&str>, end: bool, now: i64) -> Result<Option<String>, ()> {
     let Some(v) = v.filter(|v| !v.is_empty()) else { return Ok(None) };
     let n = v.bytes().take_while(u8::is_ascii_digit).count();
@@ -135,7 +135,7 @@ fn bound(v: Option<&str>, end: bool, now: i64) -> Result<Option<String>, ()> {
         if !(1..=12).contains(&m) || d < 1 || civil_from_days(days_from_civil(y, m, d)) != (y, m, d) {
             return Err(());
         }
-        let start = days_from_civil(y, m, d) * 86_400_000;
+        let start = days_from_civil(y, m, d) * 86_400_000 - 7 * 3_600_000;   // 00:00 +07
         return Ok(Some(iso(if end { start + 86_400_000 - 1 } else { start })));
     }
     parse_iso(v).map(|ms| Some(iso(ms))).ok_or(())

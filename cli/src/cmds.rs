@@ -77,7 +77,7 @@ fn line(h: &Value, width: usize) -> String {
     let who = arr(h.get("machines")).iter().map(s).collect::<Vec<_>>().join(",");
     format!(
         "{}  {} {} {}  {txt}",
-        head(&text(h.get("ts")), 16),
+        py::th(&text(h.get("ts"))),
         ljust(&who, 7),
         ljust(&text(h.get("role")), 9),
         head(&text(h.get("session_uuid")), 8)
@@ -206,12 +206,12 @@ pub fn conversation(mut a: Args, json: bool) -> Result<(), Fail> {
         if total.is_none() {
             total = Some(g(&r, "total")?.clone());
             println!(
-                "{}  {}\n{}  {} .. {}  {} turns\n",
+                "{}  {}\n{}  {} .. {} +07  {} turns\n",
                 gs(&r, "uuid")?,
                 text(r.get("name")),
                 text(r.get("repo")),
-                gs(&r, "startedAt")?,
-                gs(&r, "endedAt")?,
+                py::th(&gs(&r, "startedAt")?),
+                py::th(&gs(&r, "endedAt")?),
                 s(total.as_ref().unwrap())
             );
         }
@@ -296,17 +296,17 @@ pub fn recap(mut a: Args, json: bool) -> Result<(), Fail> {
     }
     let turns = g(&r, "turns")?;
     println!(
-        "{}  {}\n{}  {} .. {}  {} turns asked, {} shown",
+        "{}  {}\n{}  {} .. {} +07  {} turns asked, {} shown",
         gs(&r, "uuid")?,
         text(r.get("name")),
         text(r.get("repo")),
-        gs(&r, "startedAt")?,
-        gs(&r, "endedAt")?,
+        py::th(&gs(&r, "startedAt")?),
+        py::th(&gs(&r, "endedAt")?),
         gs(turns, "user")?,
         gs(turns, "shown")?
     );
     for t in arr(r.get("asked")) {
-        println!("  {}  {}", head(&gs(&t, "ts")?, 16), head(&squash(&gs(&t, "text")?), 160));
+        println!("  {}  {}", py::th(&gs(&t, "ts")?), head(&squash(&gs(&t, "text")?), 160));
     }
     let tools = g(&r, "tools")?.as_object().cloned().unwrap_or_default();
     println!("tools: {}", tools.iter().take(12).map(|(k, v)| format!("{k} {}", s(v))).collect::<Vec<_>>().join(", "));
@@ -319,7 +319,7 @@ pub fn recap(mut a: Args, json: bool) -> Result<(), Fail> {
     println!("files edited: {}", if f.is_empty() { "none".to_string() } else { f });
     let ended = g(&r, "ended")?;
     if py::truthy(Some(ended)) {
-        println!("ended {}: {}", head(&gs(ended, "ts")?, 16), head(&squash(&gs(ended, "text")?), 300));
+        println!("ended {}: {}", py::th(&gs(ended, "ts")?), head(&squash(&gs(ended, "text")?), 300));
     }
     if let Some(rd) = r.get("reading").filter(|x| py::truthy(Some(x))) {
         println!("reading ({}): {}", text(rd.get("model")), rd.get("focus").map(s).unwrap_or_else(|| "None".into()));

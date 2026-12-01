@@ -129,3 +129,12 @@ def test_typed_before_the_window_still_counts(hub):
 def test_mcp_ai_flag(hub):
     ok, r = mcp.call_tool(hub, "relic_skills", {"ai": True, "contains": "kien"})
     assert ok and [x["skill"] for x in r["skills"]] == ["kien-thai"] and r["total_ai"] == 1
+
+
+def test_one_session_with_nothing_kept_names_the_full_sid_and_what_was_left_out(hub):
+    """#321: a session whose /words are all unknown still names the full sid, and the CLI footer says --all shows them."""
+    from relic5.cli import _left_out
+    one = skills(hub, session="s1", contains="nothing-matches-this")
+    assert one["session"] == "s1-main" and one["prompts"] == []
+    assert _left_out({"excluded": {"unknown_words": 2, "automated": 0}}) == " (2 unknown /words left out: --all shows them)"
+    assert _left_out({"excluded": {"unknown_words": 0, "automated": 0}}) == ""

@@ -205,10 +205,31 @@ def _local(path: str, params: dict[str, str], why: str) -> Json:
     return body
 
 
+def _th(ts: str | None) -> str:
+    """A UTC ISO time on the fleet's clock: 'YYYY-MM-DDTHH:MM' in Bangkok (+07), as ts_th prints (#325). py.rs th()."""
+    from datetime import datetime, timedelta, timezone
+    if not ts:
+        return ""
+    try:
+        d = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return ts[:16]
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(timezone(timedelta(hours=7))).strftime("%Y-%m-%dT%H:%M")
+
+
+def _left_out(r: Json) -> str:
+    """skills' footer (#321): what the catalogue left out, and that --all shows it."""
+    x = r.get("excluded") or {}
+    parts = [f"{n} {what}" for n, what in ((x.get("unknown_words", 0), "unknown /words"), (x.get("automated", 0), "scheduled prompts")) if n]
+    return f" ({', '.join(parts)} left out: --all shows them)" if parts else ""
+
+
 def _line(h: Json, width: int = 110) -> str:
     txt = " ".join((h.get("text_snippet") or h.get("text") or "").split())[:width]
     who = ",".join(h.get("machines") or [])
-    return f"{(h.get('ts') or '')[:16]}  {who:<7} {h.get('role') or '':<9} {(h.get('session_uuid') or '')[:8]}  {txt}"
+    return f"{_th(h.get('ts'))}  {who:<7} {h.get('role') or '':<9} {(h.get('session_uuid') or '')[:8]}  {txt}"
 
 
 SEARCH_FLAGS = ("with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch",
@@ -480,7 +501,7 @@ def _main(argv: list[str] | None = None) -> None:
                 break
             if total is None:
                 total = r["total"]
-                print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {r['startedAt']} .. {r['endedAt']}  {total} turns\n")
+                print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {_th(r['startedAt'])} .. {_th(r['endedAt'])} +07  {total} turns\n")
             for t in r["turns"]:
                 if t["role"] == "tool":
                     print(f"   {t['ts_th'][11:16]} {t['name']}: {t['text']}")
@@ -525,14 +546,14 @@ def _main(argv: list[str] | None = None) -> None:
         if as_json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
         else:
-            print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {r['startedAt']} .. {r['endedAt']}  "
+            print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {_th(r['startedAt'])} .. {_th(r['endedAt'])} +07  "
                   f"{r['turns']['user']} turns asked, {r['turns']['shown']} shown")
             for t in r["asked"]:
-                print(f"  {t['ts'][:16]}  {' '.join(t['text'].split())[:160]}")
+                print(f"  {_th(t['ts'])}  {' '.join(t['text'].split())[:160]}")
             print("tools: " + ", ".join(f"{k} {v}" for k, v in list(r["tools"].items())[:12]))
             print("files edited: " + (", ".join(list(r["files_edited"])[:12]) or "none"))
             if r["ended"]:
-                print(f"ended {r['ended']['ts'][:16]}: {' '.join(r['ended']['text'].split())[:300]}")
+                print(f"ended {_th(r['ended']['ts'])}: {' '.join(r['ended']['text'].split())[:300]}")
             rd = r.get("reading")
             if rd:
                 print(f"reading ({rd.get('model')}): {rd.get('focus')}")
@@ -642,13 +663,15 @@ def _main(argv: list[str] | None = None) -> None:
             for title, key in (("by model", "by_model"), ("by project", "by_project")):
                 print(f"{title}: " + " · ".join(f"{k} {v['ai']}/{v['launched']}" for k, v in r[key].items()))
         elif "prompts" in r and isinstance(r.get("prompts"), list):
-            print(f"session {r['session']}: {len(r['prompts'])} prompts typed a skill")
+            print(f"session {r['session']}: {len(r['prompts'])} prompts typed a {'' if '--all' in rest2 else 'known '}skill"
+                  + _left_out(r))
             for x in r["prompts"]:
                 print(f"  {x['at'][:16].replace('T', ' ')}  {' '.join('/' + s for s in x['skills'])}  " + x["text"].replace("\n", " ")[:120])
         elif "sessions" in r and isinstance(r.get("sessions"), list):
             for x in r["sessions"]:
                 sk = " ".join("/" + k + (f"x{n}" if n > 1 else "") for k, n in x["skills"].items())
                 print(f"{x['start'][:16].replace('T', ' ')}  {x['machine']:<6} {x['sid'][:8]}  {(x.get('title') or x.get('project') or '')[:40]:<40}  {sk}")
+            print(f"{len(r['sessions'])} sessions" + _left_out(r))
         else:
             left = r.get("excluded") or {}
             print(f"skills typed{' since ' + r['since'] if r.get('since') else ''}{' until ' + r['until'] if r.get('until') else ''}: "
