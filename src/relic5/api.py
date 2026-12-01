@@ -468,6 +468,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return JSONResponse({"error": "not found"}, status_code=404)   # the tunnel shows only the MCP door
         if path == "/login" or path.startswith(OPEN):
             return await call_next(request)   # they check the token themselves, or need none
+        if path.startswith("/signal/"):   # pairing.py: WebRTC signalling, ciphertext only; the hub's own addresses
+            return await call_next(request)
         if path.startswith("/arra/"):   # Studio's page is another origin: a preflight carries no credentials
             from .arra import cors
             h = cors(request.headers.get("origin"))
@@ -664,6 +666,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     from . import arra
     from . import __version__ as _ver
     from .status import status as _status
+    from . import pairing
+    app.include_router(pairing.router())   # WebRTC signalling for paired peers (NC28 Skin Studio)
     app.include_router(arra.router(relic, lambda: swr.get("arra-status", 30, lambda: _status(root)), oracles_route, _ver))
 
     @app.get("/api/oracle", response_model=None)
