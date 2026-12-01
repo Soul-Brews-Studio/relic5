@@ -21,7 +21,7 @@
   relic5 serve [--root ~/relic5] [--host 127.0.0.1,100.103.52.67] [--port 8795] [--duck-mem 6GB]
   relic5 duck-mem [8GB] [--no-save]   the hub's DuckDB memory cap: read it, or set it live (saved for the next start);
                                   a change only from the hub itself or Nat's tailnet (no token is sent)
-  relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--json]     any machine, over tailscale
+  relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]     any machine, over tailscale
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
   relic5 show <uid | relic5://… | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
   relic5 --version
@@ -76,6 +76,9 @@ def _opt(args: list[str], name: str, default: None = None) -> str | None: ...
 def _opt(args: list[str], name: str, default: str | None = None) -> str | None:
     if name in args:
         i = args.index(name)
+        if i + 1 >= len(args):   # the Rust client's words, the same exit
+            print(f"relic5: {name} needs a value", file=sys.stderr)
+            sys.exit(2)
         v = args[i + 1]
         del args[i:i + 2]
         return v
@@ -207,6 +210,14 @@ def _line(h: Json, width: int = 110) -> str:
     who = ",".join(h.get("machines") or [])
     return f"{(h.get('ts') or '')[:16]}  {who:<7} {h.get('role') or '':<9} {(h.get('session_uuid') or '')[:8]}  {txt}"
 
+
+SEARCH_FLAGS = ("with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch",
+                "home", "title", "tier")
+"""`relic5 search`'s options, as relic_search takes them (#316, #317): anything else that starts with -- is refused."""
+
+USAGE = {ln.split()[1]: re.split(r" {3,}", ln.strip())[0] for ln in (__doc__ or "").splitlines()
+         if ln.startswith("  relic5 ") and len(ln.split()) > 2 and not ln.split()[1].startswith("-")}
+"""usage: lines from the help above, by command (#319): a known command without its argument prints its own line."""
 
 CLIENT = {"search", "show", "conversation", "readings", "recap", "chain", "at", "arc", "skills", "handoff", "pending",
           "tail", "status", "mcp"}
@@ -418,14 +429,29 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "serve":
         serve(rest)
     elif cmd == "search":
-        params = {k: o for k in ("with", "limit", "role", "since", "until", "repo", "session", "horizon") if (o := _opt(rest, "--" + k))}
-        r = call("/api/search", {"q": " ".join(rest), **params})
+        lit = rest[rest.index("--") + 1:] if "--" in rest else []   # after a bare --, every word is searched as is
+        rest = rest[:rest.index("--")] if "--" in rest else rest
+        params = {k: o for k in SEARCH_FLAGS if (o := _opt(rest, "--" + k))}
+        if bad := [w for w in rest if w.startswith("--") and len(w) > 2]:   # #316: never search a flag as a word
+            print(f"relic5: unknown option {bad[0]} for search (known: {' '.join('--' + k for k in SEARCH_FLAGS)} --json --local "
+                  f"--hub --root; search a literal --word after --)", file=sys.stderr)
+            sys.exit(EXIT_USAGE)
+        words = rest + lit
+        if not " ".join(words).strip():   # #319
+            print(f"usage: {USAGE['search']}", file=sys.stderr)
+            sys.exit(EXIT_USAGE)
+        r = call("/api/search", {"q": " ".join(words), **params})
         if as_json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
         else:
             for h in r["hits"]:
                 print(_line(h))
-            print(f"{len(r['hits'])} hits" + (" (more: next_cursor)" if r.get("next_cursor") else ""))
+            more = ""
+            if r.get("next_cursor"):   # #317: the next page, as a command to run
+                import shlex
+                again = [*words] + [x for k, v in params.items() if k != "cursor" for x in ("--" + k, v)] + ["--cursor", r["next_cursor"]]
+                more = " (more: relic5 search " + " ".join(shlex.quote(x) for x in again) + ")"
+            print(f"{len(r['hits'])} hits" + more)
             if r.get("note"):
                 print(f"note: {r['note']}")
     elif cmd == "show" and rest:   # #96: open a hit (uid, relic5:// or relic3:// link), the same as MCP relic_show
@@ -711,6 +737,9 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "status":
         r = call("/api/status", {})
         print(json.dumps({"mode": dict(MODE) | {"engine": "py"}, **r}, ensure_ascii=False, indent=1))   # the Python CLI: py only
+    elif cmd in USAGE:   # #319: a known command, called without what it needs
+        print(f"usage: {USAGE[cmd]}", file=sys.stderr)
+        sys.exit(EXIT_USAGE)
     else:
         print(f"unknown command '{cmd}'\n  relic5 --help", file=sys.stderr)
         sys.exit(EXIT_USAGE)

@@ -232,3 +232,24 @@ def test_no_store_tui_and_tail_follow(hub, tmp_path):
             assert len([g for g in got if g.strip()]) == 2, (cmd, got)
         finally:
             p.kill()
+
+
+def test_search_options_usage_and_paging(hub):
+    """#316 an unknown option is refused; #319 a command without its argument prints its usage line; #317 the text view
+    prints the next page as a command, and running it gives page 2. Both CLIs, the same bytes."""
+    for args in (["search", "hub", "--limt", "1"], ["search", "hub", "--sort"], ["search"], ["show"], ["recap"], ["conversation"],
+                 ["handoff"], ["chain"], ["at"], ["arc"]):
+        py, rs = both(hub, *args)
+        assert py == rs and py[0] == 2, (args, py)
+        assert "unknown command" not in py[2], (args, py)
+    py, rs = both(hub, "search", "hub", "--limit", "1")
+    assert py == rs and py[0] == 0, py
+    more = re.search(r"\(more: relic5 (search .*)\)", py[1])
+    assert more, py
+    import shlex
+    nxt = shlex.split(more.group(1))
+    assert nxt[-2] == "--cursor"
+    p2, r2 = both(hub, *nxt)
+    assert p2 == r2 and p2[0] == 0 and p2[1].splitlines()[0] != py[1].splitlines()[0], (py, p2)
+    py, rs = both(hub, "search", "hub", "--sort", "newest", "--json")
+    assert py == rs and py[0] == 0

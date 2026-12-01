@@ -84,10 +84,47 @@ fn line(h: &Value, width: usize) -> String {
     )
 }
 
+/// `relic5 search`'s options, as relic_search takes them (cli.py SEARCH_FLAGS, #316, #317)
+const SEARCH_FLAGS: [&str; 15] =
+    ["with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch", "home", "title", "tier"];
+
+/// shlex.quote: as is when only [A-Za-z0-9_@%+=:,./-], else in single quotes
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\"'\"'"))
+    }
+}
+
 pub fn search(mut a: Args, json: bool) -> Result<(), Fail> {
-    let params = flags(&mut a, &["with", "limit", "role", "since", "until", "repo", "session", "horizon"])?;
-    let mut p = vec![kv("q", a.0.join(" "))];
-    p.extend(params);
+    // after a bare --, every word is searched as is
+    let lit: Vec<String> = match a.0.iter().position(|w| w == "--") {
+        Some(i) => {
+            let l = a.0[i + 1..].to_vec();
+            a.0.truncate(i);
+            l
+        }
+        None => vec![],
+    };
+    let params = flags(&mut a, &SEARCH_FLAGS)?;
+    if let Some(bad) = a.0.iter().find(|w| w.starts_with("--") && w.len() > 2) {   // #316: never search a flag as a word
+        let known: Vec<String> = SEARCH_FLAGS.iter().map(|k| format!("--{k}")).collect();
+        return Err(Fail::Other(
+            format!("relic5: unknown option {bad} for search (known: {} --json --local --hub --root; search a literal --word after --)", known.join(" ")),
+            2,
+        ));
+    }
+    let mut words = a.0.clone();
+    words.extend(lit);
+    if words.join(" ").trim().is_empty() {   // #319
+        return Err(Fail::Other(
+            "usage: relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]".into(),
+            2,
+        ));
+    }
+    let mut p = vec![kv("q", words.join(" "))];
+    p.extend(params.clone());
     let r = hub::call("/api/search", &p)?;
     if json {
         println!("{}", dumps(&r));
@@ -97,7 +134,18 @@ pub fn search(mut a: Args, json: bool) -> Result<(), Fail> {
     for h in &hits {
         println!("{}", line(h, 110));
     }
-    println!("{} hits{}", hits.len(), if py::truthy(r.get("next_cursor")) { " (more: next_cursor)" } else { "" });
+    let mut more = String::new();
+    if py::truthy(r.get("next_cursor")) {   // #317: the next page, as a command to run
+        let mut again = words.clone();
+        for (k, v) in params.iter().filter(|(k, _)| k != "cursor") {
+            again.push(format!("--{k}"));
+            again.push(v.clone());
+        }
+        again.push("--cursor".into());
+        again.push(s(&r["next_cursor"]));
+        more = format!(" (more: relic5 search {})", again.iter().map(|x| shell_quote(x)).collect::<Vec<_>>().join(" "));
+    }
+    println!("{} hits{more}", hits.len());
     if py::truthy(r.get("note")) {
         println!("note: {}", s(&r["note"]));
     }
