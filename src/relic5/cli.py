@@ -47,8 +47,9 @@
   relic5 status [--json]
   relic5 engine [py|rs|default]   the engine a no-hub search uses; switch it (rs: a `just cli --engine rs` build)
 
-Client settings: RELIC5_URL (default http://white.follow-rankine.ts.net:8795), RELIC5_TOKEN_FILE
-(default ~/.config/relic5/token, 0600, the one line `relic5 token add` printed on the hub).
+Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795),
+RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
+hub; a hub with no token line gets none, which loopback and the owner's tailnet need none of).
 No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly;
 --hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp` and `status` ask the
 hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
@@ -62,8 +63,9 @@ from . import store as rfs
 
 ROOT = os.environ.get("RELIC5_ROOT", "~/relic5")
 TOKENS = os.environ.get("RELIC5_TOKENS", "~/.config/relic5/tokens")
-URL = os.environ.get("RELIC5_URL", "http://white.follow-rankine.ts.net:8795")
-TOKEN_FILE = os.environ.get("RELIC5_TOKEN_FILE", "~/.config/relic5/token")
+from . import client as _client
+URL = _client.url()
+TOKEN_FILE = _client.token_file()
 PORT = 8795   # 8787, 8791 and 8792 are taken on white (2026-10-23)
 
 
@@ -157,19 +159,22 @@ def call(path: str, params: dict[str, str]) -> Json:
         return _local(path, params, "RELIC5_LOCAL=1")
     if local.local_first(path):
         return _local(path, params, local.DEFAULT_WHY)
-    try:
-        tok = open(os.path.expanduser(TOKEN_FILE)).read().strip()
-    except OSError as ex:
-        if local.has_store():
-            return _local(path, params, f"no hub token ({os.path.expanduser(TOKEN_FILE)})")
-        raise urllib.error.URLError(f"no token file {TOKEN_FILE} ({ex.strerror})")
+    import io
+    tok = _client.token_for(URL)   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     url = URL.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             out: Json = json.load(r)
-    except urllib.error.HTTPError:
-        raise
+    except urllib.error.HTTPError as ex:
+        body = ex.read()
+        if local.has_store():   # #326: something that is not relic5 answered (a proxy, the moved hub's stub) ...
+            if not _client.hub_json(body):
+                return _local(path, params, f"hub answered {ex.code} (not relic5): read the local store")
+            # ... or status, asked first by default, was refused: the store answers it as well
+            if ex.code in (401, 403) and path == "/api/status" and not local.hub_forced() and "RELIC5_URL" not in os.environ:
+                return _local(path, params, f"hub answered {ex.code}: read the local store")
+        raise urllib.error.HTTPError(ex.url, ex.code, ex.msg, ex.hdrs, io.BytesIO(body)) from None
     except urllib.error.URLError as ex:   # never reached the hub (refused, no route, connect timeout)
         if local.has_store():
             return _local(path, params, f"hub unreachable ({URL}): {ex.reason}")
@@ -214,8 +219,9 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         sys.exit(EXIT_CANCELLED)
     except urllib.error.HTTPError as ex:
-        body = ex.read().decode("utf-8", "replace")[:300]
-        print(f"relic5: {ex.code} {body}", file=sys.stderr)
+        full = ex.read().decode("utf-8", "replace")
+        hint = "" if str(ex.url).startswith("/") else _client.error_hint(ex.code, full, URL)   # a path: the store answered
+        print(f"relic5: {ex.code} {full[:300]}" + (f"\n{hint}" if hint else ""), file=sys.stderr)
         sys.exit(EXIT_USAGE if ex.code in (400, 404) else EXIT_ERROR)
     except urllib.error.URLError as ex:
         from . import local
@@ -343,8 +349,7 @@ def _main(argv: list[str] | None = None) -> None:
             selfknow.record_size(root)
     elif cmd == "tui":
         from .tui import main as tui
-        tok = os.path.expanduser(TOKEN_FILE)
-        tui(URL, open(tok).read().strip() if "--token" in rest and rfs.exists(tok) else None)
+        tui(URL, _client.token_for(URL) if "--token" in rest else None)
     elif cmd == "mcp":
         from .shim import serve as shim
         shim(URL)
@@ -573,7 +578,7 @@ def _main(argv: list[str] | None = None) -> None:
             req = urllib.request.Request(url, data=body, method="POST",
                                          headers={"Content-Type": "application/json", "X-Relic5-Request": "1"})
         else:
-            tok = open(os.path.expanduser(TOKEN_FILE)).read().strip() if os.path.exists(os.path.expanduser(TOKEN_FILE)) else ""
+            tok = _client.token_for(URL) or ""
             req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:

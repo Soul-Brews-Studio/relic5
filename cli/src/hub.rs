@@ -5,10 +5,92 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const DEFAULT_URL: &str = "http://white.follow-rankine.ts.net:8795";
+// The hub moved from white to m5 on 2026-11-13 (#322); src/relic5/client.py keeps the same rules
+pub const DEFAULT_URL: &str = "http://m5.follow-rankine.ts.net:8795";
+
+pub fn hub_url_file() -> String {
+    expand(&std::env::var("RELIC5_HUB_URL_FILE").unwrap_or_else(|_| "~/.config/relic5/hub-url".into()))
+}
+
+/// The hub when RELIC5_URL is not set: the hub-url file's first line, else DEFAULT_URL
+pub fn default_url() -> String {
+    std::fs::read_to_string(hub_url_file())
+        .ok()
+        .and_then(|t| t.lines().next().map(|l| l.trim().to_string()))
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| DEFAULT_URL.to_string())
+}
 
 pub fn url() -> String {
-    std::env::var("RELIC5_URL").unwrap_or_else(|_| DEFAULT_URL.to_string())
+    std::env::var("RELIC5_URL").ok().filter(|u| !u.is_empty()).unwrap_or_else(default_url)
+}
+
+/// scheme://host:port, lower case, with the scheme's port filled in: what a token is bound to (#324)
+pub fn origin(u: &str) -> String {
+    let u = u.trim();
+    let (scheme, rest) = u.split_once("://").unwrap_or(("http", u));
+    let scheme = scheme.to_lowercase();
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let auth = auth.rsplit_once('@').map(|(_, h)| h).unwrap_or(auth);
+    let (host, port) = match auth.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (h.to_string(), p.parse::<u32>().unwrap_or(0)),
+        _ => (auth.to_string(), if scheme == "https" { 443 } else { 80 }),
+    };
+    format!("{scheme}://{}:{port}", host.to_lowercase())
+}
+
+/// The token for the hub at u, or None (then nothing is sent): `<origin> <token>` lines, or one bare token that
+/// belongs to the default hub only (#323, #324)
+pub fn token_for(u: &str) -> Option<String> {
+    let text = std::fs::read_to_string(token_file()).ok()?;
+    let want = origin(u);
+    let mut bare: Option<String> = None;
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.is_empty() || parts[0].starts_with('#') {
+            continue;
+        }
+        if parts.len() == 1 {
+            bare = bare.or_else(|| Some(parts[0].to_string()));
+        } else if origin(parts[0]) == want {
+            return Some(parts[1].to_string());
+        }
+    }
+    bare.filter(|_| want == origin(&default_url()))
+}
+
+/// Whether an error body is relic5's own (a JSON object with error/detail), not a proxy's or a stub's (#326)
+pub fn hub_json(body: &str) -> bool {
+    serde_json::from_str::<Value>(body).ok().and_then(|v| v.as_object().map(|o| o.contains_key("error") || o.contains_key("detail"))).unwrap_or(false)
+}
+
+/// The lines that fix an HTTP error from the hub (client.py's error_hint, word for word)
+pub fn error_hint(code: u16, body: &str, u: &str) -> String {
+    let o = origin(u);
+    if let Some(i) = body.find("switched to ") {
+        let name: String = body[i + 12..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+        if !name.is_empty() {
+            let host = origin(u).split("://").nth(1).unwrap_or("").rsplit_once(':').map(|(h, _)| h.to_string()).unwrap_or_default();
+            // white.follow-rankine.ts.net -> m5.follow-rankine.ts.net; an address (127.0.0.1) keeps no part of itself
+            let new = match host.find('.') {
+                Some(d) if !host[..d].chars().all(|c| c.is_ascii_digit()) => format!("{name}{}", &host[d..]),
+                _ => name,
+            };
+            let explicit_port = u.split("://").nth(1).unwrap_or(u).split(['/', '?', '#']).next().unwrap_or("")
+                .rsplit_once(':').and_then(|(_, p)| p.parse::<u32>().ok()).unwrap_or(8795);
+            return format!("  the hub moved: export RELIC5_URL=http://{new}:{explicit_port}   (or put that URL in {})", hub_url_file());
+        }
+    }
+    if !hub_json(body) {
+        return format!("  that answer is not relic5's: check RELIC5_URL (now {u}), or read this machine's store with --local");
+    }
+    if code == 401 {
+        return format!(
+            "  the hub at {o} wants a token: put the line `{o} <token>` in {} (0600;\n  `relic5 token add <name>` on the hub prints one)",
+            token_file()
+        );
+    }
+    String::new()
 }
 
 pub fn expand(p: &str) -> String {
@@ -29,7 +111,11 @@ pub enum Fail {
 impl Fail {
     pub fn exit(self) -> ! {
         let (msg, code) = match self {
-            Fail::Http(c, body) => (format!("relic5: {c} {}", py::head(&body, 300)), if c == 400 || c == 404 { 2 } else { 1 }),
+            Fail::Http(c, body) => {
+                let hint = error_hint(c, &body, &url());
+                let msg = format!("relic5: {c} {}", py::head(&body, 300));
+                (if hint.is_empty() { msg } else { format!("{msg}\n{hint}") }, if c == 400 || c == 404 { 2 } else { 1 })
+            }
             Fail::Unreachable(r) => (format!("relic5: hub unreachable ({}): {r}\n{}", url(), fix_hint()), 1),
             Fail::Other(m, c) => (m, c),
             Fail::Exit(c) => std::process::exit(c),
@@ -43,10 +129,6 @@ fn token_file() -> String {
     expand(&std::env::var("RELIC5_TOKEN_FILE").unwrap_or_else(|_| "~/.config/relic5/token".into()))
 }
 
-fn token() -> Result<String, Fail> {
-    let f = token_file();
-    std::fs::read_to_string(&f).map(|t| t.trim().to_string()).map_err(|e| Fail::Other(format!("relic5: token file {f}: {e}"), 1))
-}
 
 // ---- embedded mode (#311): no hub needed for this machine's own reads; the same rules as src/relic5/local.py ----
 
@@ -192,14 +274,17 @@ pub fn call(path: &str, params: &[(String, String)]) -> Result<Value, Fail> {
             r => return r,
         }
     }
-    let tok = match token() {
-        Ok(t) => t,
-        Err(Fail::Other(..)) if has_store() => return local(path, params, format!("no hub token ({})", token_file())),
-        Err(Fail::Other(m, c)) => return Err(Fail::Other(format!("{m}\n{}", fix_hint()), c)),
-        Err(e) => return Err(e),
-    };
-    match get(path, params, Some(tok), 60) {
+    // only this hub's own token (#324); none: the hub's tokenless doors decide (#323)
+    match get(path, params, token_for(&url()), 60) {
         Err(Fail::Unreachable(r)) if has_store() => local(path, params, format!("hub unreachable ({}): {r}", url())),
+        // #326: something that is not relic5 answered (a proxy, the moved hub's stub) ...
+        Err(Fail::Http(c, b)) if has_store() && !hub_json(&b) => local(path, params, format!("hub answered {c} (not relic5): read the local store")),
+        // ... or status, asked first by default, was refused: the store answers it as well
+        Err(Fail::Http(c, _))
+            if has_store() && (c == 401 || c == 403) && path == "/api/status" && !hub_forced() && std::env::var("RELIC5_URL").is_err() =>
+        {
+            local(path, params, format!("hub answered {c}: read the local store"))
+        }
         Ok(v) => {
             let why = if hub_forced() {
                 "RELIC5_HUB=1"
@@ -221,7 +306,7 @@ pub fn call(path: &str, params: &[(String, String)]) -> Result<Value, Fail> {
 
 /// The same without a token (the tailnet door needs none), shorter timeout: for the import's checks
 pub fn peek(path: &str, timeout_s: u64) -> Option<Value> {
-    get(path, &[], token().ok(), timeout_s).ok()
+    get(path, &[], token_for(&url()), timeout_s).ok()
 }
 
 fn get(path: &str, params: &[(String, String)], tok: Option<String>, timeout_s: u64) -> Result<Value, Fail> {

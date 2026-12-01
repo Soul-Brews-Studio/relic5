@@ -27,7 +27,7 @@ def hub(root, tmp_path):
             break
         time.sleep(0.05)
     tok = tmp_path / "token"
-    tok.write_text("tok-m5\n")
+    tok.write_text(f"http://127.0.0.1:{port} tok-m5\n")   # a token is sent only to its own origin (#324)
     # RELIC5_CORE: the Rust CLI hands hub-side commands to this same Python CLI
     core = tmp_path / "relic5-core"
     core.write_text(f"#!/bin/sh\nexec {sys.executable} -m relic5.cli \"$@\"\n")
@@ -167,3 +167,50 @@ def test_engine_switch(hub, tmp_path):
     run("py")
     assert status()["engine"] == "py"
     run("default")
+
+
+def stub(code, body, ctype="text/plain"):
+    """A server that answers every GET like white's Caddy stub after the move (or any proxy): not relic5."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            b = body.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}", seen
+
+
+def test_moved_hub_stub_and_tokens(hub, tmp_path):
+    """#322/#326: a stub that is not relic5 falls back to the store when there is one, else says where the hub went.
+    #323/#324: a bare token is not sent to another hub; with no token line the request goes out with none, and a 401
+    says which line to add. Both CLIs, the same bytes."""
+    srv, url, seen = stub(403, "relic5 (switched to m5): not allowed")
+    try:
+        bare = tmp_path / "bare"
+        bare.write_text("tok-m5\n")
+        env = hub | {"RELIC5_URL": url, "RELIC5_TOKEN_FILE": str(bare), "RELIC5_HUB_URL_FILE": str(tmp_path / "none")}
+        py, rs = both(env, "search", "hub", "--hub")
+        assert py == rs and py[0] == 0, py   # the store answered
+        py, rs = both(env, "status")
+        assert py[0] == rs[0] == 0 and json.loads(py[1])["mode"] == json.loads(rs[1])["mode"]   # its ages move: the mode
+        assert json.loads(py[1])["mode"]["why"] == "hub answered 403 (not relic5): read the local store"
+        py, rs = both(env | {"RELIC5_ROOT": str(tmp_path / "nostore")}, "search", "hub", "--hub")
+        assert py == rs and py[0] == 1 and "the hub moved: export RELIC5_URL=http://m5:" in py[2], py
+        assert set(seen) == {None}   # the bare token never left for the stub
+    finally:
+        srv.shutdown()
+    # the real (test) hub wants a token, and the file has none for its origin: 401, with the line to add
+    env = hub | {"RELIC5_TOKEN_FILE": str(bare), "RELIC5_HUB_URL_FILE": str(tmp_path / "none"), "RELIC5_ROOT": str(tmp_path / "nostore")}
+    py, rs = both(env, "search", "hub")
+    assert py == rs and py[0] == 1 and f"put the line `{hub['RELIC5_URL']}" in py[2], py
