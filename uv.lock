@@ -1542,7 +1542,7 @@ wheels = [
 
 [[package]]
 name = "relic5"
-version = "26.11.23a913"
+version = "26.12.2a11"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
