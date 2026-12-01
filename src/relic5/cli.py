@@ -21,7 +21,7 @@
   relic5 serve [--root ~/relic5] [--host 127.0.0.1,100.103.52.67] [--port 8795] [--duck-mem 6GB]
   relic5 duck-mem [8GB] [--no-save]   the hub's DuckDB memory cap: read it, or set it live (saved for the next start);
                                   a change only from the hub itself or Nat's tailnet (no token is sent)
-  relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--json]     any machine, over tailscale
+  relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]     any machine, over tailscale
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
   relic5 show <uid | relic5://… | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
   relic5 --version
@@ -47,8 +47,9 @@
   relic5 status [--json]
   relic5 engine [py|rs|default]   the engine a no-hub search uses; switch it (rs: a `just cli --engine rs` build)
 
-Client settings: RELIC5_URL (default http://white.follow-rankine.ts.net:8795), RELIC5_TOKEN_FILE
-(default ~/.config/relic5/token, 0600, the one line `relic5 token add` printed on the hub).
+Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795),
+RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
+hub; a hub with no token line gets none, which loopback and the owner's tailnet need none of).
 No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly;
 --hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp` and `status` ask the
 hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
@@ -62,8 +63,9 @@ from . import store as rfs
 
 ROOT = os.environ.get("RELIC5_ROOT", "~/relic5")
 TOKENS = os.environ.get("RELIC5_TOKENS", "~/.config/relic5/tokens")
-URL = os.environ.get("RELIC5_URL", "http://white.follow-rankine.ts.net:8795")
-TOKEN_FILE = os.environ.get("RELIC5_TOKEN_FILE", "~/.config/relic5/token")
+from . import client as _client
+URL = _client.url()
+TOKEN_FILE = _client.token_file()
 PORT = 8795   # 8787, 8791 and 8792 are taken on white (2026-10-23)
 
 
@@ -74,6 +76,9 @@ def _opt(args: list[str], name: str, default: None = None) -> str | None: ...
 def _opt(args: list[str], name: str, default: str | None = None) -> str | None:
     if name in args:
         i = args.index(name)
+        if i + 1 >= len(args):   # the Rust client's words, the same exit
+            print(f"relic5: {name} needs a value", file=sys.stderr)
+            sys.exit(2)
         v = args[i + 1]
         del args[i:i + 2]
         return v
@@ -154,22 +159,28 @@ def call(path: str, params: dict[str, str]) -> Json:
     store is here (local_first), and when no hub can be reached."""
     from . import local
     if local.forced():
+        if not local.has_store():   # #318: a wrong --root is an error, not 0 hits
+            print(local.no_store_text(), file=sys.stderr)
+            sys.exit(EXIT_ERROR)
         return _local(path, params, "RELIC5_LOCAL=1")
     if local.local_first(path):
         return _local(path, params, local.DEFAULT_WHY)
-    try:
-        tok = open(os.path.expanduser(TOKEN_FILE)).read().strip()
-    except OSError as ex:
-        if local.has_store():
-            return _local(path, params, f"no hub token ({os.path.expanduser(TOKEN_FILE)})")
-        raise urllib.error.URLError(f"no token file {TOKEN_FILE} ({ex.strerror})")
+    import io
+    tok = _client.token_for(URL)   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     url = URL.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             out: Json = json.load(r)
-    except urllib.error.HTTPError:
-        raise
+    except urllib.error.HTTPError as ex:
+        body = ex.read()
+        if local.has_store():   # #326: something that is not relic5 answered (a proxy, the moved hub's stub) ...
+            if not _client.hub_json(body):
+                return _local(path, params, f"hub answered {ex.code} (not relic5): read the local store")
+            # ... or status, asked first by default, was refused: the store answers it as well
+            if ex.code in (401, 403) and path == "/api/status" and not local.hub_forced() and "RELIC5_URL" not in os.environ:
+                return _local(path, params, f"hub answered {ex.code}: read the local store")
+        raise urllib.error.HTTPError(ex.url, ex.code, ex.msg, ex.hdrs, io.BytesIO(body)) from None
     except urllib.error.URLError as ex:   # never reached the hub (refused, no route, connect timeout)
         if local.has_store():
             return _local(path, params, f"hub unreachable ({URL}): {ex.reason}")
@@ -194,11 +205,40 @@ def _local(path: str, params: dict[str, str], why: str) -> Json:
     return body
 
 
+def _th(ts: str | None) -> str:
+    """A UTC ISO time on the fleet's clock: 'YYYY-MM-DDTHH:MM' in Bangkok (+07), as ts_th prints (#325). py.rs th()."""
+    from datetime import datetime, timedelta, timezone
+    if not ts:
+        return ""
+    try:
+        d = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return ts[:16]
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(timezone(timedelta(hours=7))).strftime("%Y-%m-%dT%H:%M")
+
+
+def _left_out(r: Json) -> str:
+    """skills' footer (#321): what the catalogue left out, and that --all shows it."""
+    x = r.get("excluded") or {}
+    parts = [f"{n} {what}" for n, what in ((x.get("unknown_words", 0), "unknown /words"), (x.get("automated", 0), "scheduled prompts")) if n]
+    return f" ({', '.join(parts)} left out: --all shows them)" if parts else ""
+
+
 def _line(h: Json, width: int = 110) -> str:
     txt = " ".join((h.get("text_snippet") or h.get("text") or "").split())[:width]
     who = ",".join(h.get("machines") or [])
-    return f"{(h.get('ts') or '')[:16]}  {who:<7} {h.get('role') or '':<9} {(h.get('session_uuid') or '')[:8]}  {txt}"
+    return f"{_th(h.get('ts'))}  {who:<7} {h.get('role') or '':<9} {(h.get('session_uuid') or '')[:8]}  {txt}"
 
+
+SEARCH_FLAGS = ("with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch",
+                "home", "title", "tier")
+"""`relic5 search`'s options, as relic_search takes them (#316, #317): anything else that starts with -- is refused."""
+
+USAGE = {ln.split()[1]: re.split(r" {3,}", ln.strip())[0] for ln in (__doc__ or "").splitlines()
+         if ln.startswith("  relic5 ") and len(ln.split()) > 2 and not ln.split()[1].startswith("-")}
+"""usage: lines from the help above, by command (#319): a known command without its argument prints its own line."""
 
 CLIENT = {"search", "show", "conversation", "readings", "recap", "chain", "at", "arc", "skills", "handoff", "pending",
           "tail", "status", "mcp"}
@@ -214,8 +254,9 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         sys.exit(EXIT_CANCELLED)
     except urllib.error.HTTPError as ex:
-        body = ex.read().decode("utf-8", "replace")[:300]
-        print(f"relic5: {ex.code} {body}", file=sys.stderr)
+        full = ex.read().decode("utf-8", "replace")
+        hint = "" if str(ex.url).startswith("/") else _client.error_hint(ex.code, full, URL)   # a path: the store answered
+        print(f"relic5: {ex.code} {full[:300]}" + (f"\n{hint}" if hint else ""), file=sys.stderr)
         sys.exit(EXIT_USAGE if ex.code in (400, 404) else EXIT_ERROR)
     except urllib.error.URLError as ex:
         from . import local
@@ -343,8 +384,7 @@ def _main(argv: list[str] | None = None) -> None:
             selfknow.record_size(root)
     elif cmd == "tui":
         from .tui import main as tui
-        tok = os.path.expanduser(TOKEN_FILE)
-        tui(URL, open(tok).read().strip() if "--token" in rest and rfs.exists(tok) else None)
+        tui(URL, _client.token_for(URL) if "--token" in rest else None)
     elif cmd == "mcp":
         from .shim import serve as shim
         shim(URL)
@@ -410,14 +450,29 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "serve":
         serve(rest)
     elif cmd == "search":
-        params = {k: o for k in ("with", "limit", "role", "since", "until", "repo", "session", "horizon") if (o := _opt(rest, "--" + k))}
-        r = call("/api/search", {"q": " ".join(rest), **params})
+        lit = rest[rest.index("--") + 1:] if "--" in rest else []   # after a bare --, every word is searched as is
+        rest = rest[:rest.index("--")] if "--" in rest else rest
+        params = {k: o for k in SEARCH_FLAGS if (o := _opt(rest, "--" + k))}
+        if bad := [w for w in rest if w.startswith("--") and len(w) > 2]:   # #316: never search a flag as a word
+            print(f"relic5: unknown option {bad[0]} for search (known: {' '.join('--' + k for k in SEARCH_FLAGS)} --json --local "
+                  f"--hub --root; search a literal --word after --)", file=sys.stderr)
+            sys.exit(EXIT_USAGE)
+        words = rest + lit
+        if not " ".join(words).strip():   # #319
+            print(f"usage: {USAGE['search']}", file=sys.stderr)
+            sys.exit(EXIT_USAGE)
+        r = call("/api/search", {"q": " ".join(words), **params})
         if as_json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
         else:
             for h in r["hits"]:
                 print(_line(h))
-            print(f"{len(r['hits'])} hits" + (" (more: next_cursor)" if r.get("next_cursor") else ""))
+            more = ""
+            if r.get("next_cursor"):   # #317: the next page, as a command to run
+                import shlex
+                again = [*words] + [x for k, v in params.items() if k != "cursor" for x in ("--" + k, v)] + ["--cursor", r["next_cursor"]]
+                more = " (more: relic5 search " + " ".join(shlex.quote(x) for x in again) + ")"
+            print(f"{len(r['hits'])} hits" + more)
             if r.get("note"):
                 print(f"note: {r['note']}")
     elif cmd == "show" and rest:   # #96: open a hit (uid, relic5:// or relic3:// link), the same as MCP relic_show
@@ -446,7 +501,7 @@ def _main(argv: list[str] | None = None) -> None:
                 break
             if total is None:
                 total = r["total"]
-                print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {r['startedAt']} .. {r['endedAt']}  {total} turns\n")
+                print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {_th(r['startedAt'])} .. {_th(r['endedAt'])} +07  {total} turns\n")
             for t in r["turns"]:
                 if t["role"] == "tool":
                     print(f"   {t['ts_th'][11:16]} {t['name']}: {t['text']}")
@@ -491,14 +546,14 @@ def _main(argv: list[str] | None = None) -> None:
         if as_json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
         else:
-            print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {r['startedAt']} .. {r['endedAt']}  "
+            print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {_th(r['startedAt'])} .. {_th(r['endedAt'])} +07  "
                   f"{r['turns']['user']} turns asked, {r['turns']['shown']} shown")
             for t in r["asked"]:
-                print(f"  {t['ts'][:16]}  {' '.join(t['text'].split())[:160]}")
+                print(f"  {_th(t['ts'])}  {' '.join(t['text'].split())[:160]}")
             print("tools: " + ", ".join(f"{k} {v}" for k, v in list(r["tools"].items())[:12]))
             print("files edited: " + (", ".join(list(r["files_edited"])[:12]) or "none"))
             if r["ended"]:
-                print(f"ended {r['ended']['ts'][:16]}: {' '.join(r['ended']['text'].split())[:300]}")
+                print(f"ended {_th(r['ended']['ts'])}: {' '.join(r['ended']['text'].split())[:300]}")
             rd = r.get("reading")
             if rd:
                 print(f"reading ({rd.get('model')}): {rd.get('focus')}")
@@ -573,7 +628,7 @@ def _main(argv: list[str] | None = None) -> None:
             req = urllib.request.Request(url, data=body, method="POST",
                                          headers={"Content-Type": "application/json", "X-Relic5-Request": "1"})
         else:
-            tok = open(os.path.expanduser(TOKEN_FILE)).read().strip() if os.path.exists(os.path.expanduser(TOKEN_FILE)) else ""
+            tok = _client.token_for(URL) or ""
             req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
@@ -608,13 +663,15 @@ def _main(argv: list[str] | None = None) -> None:
             for title, key in (("by model", "by_model"), ("by project", "by_project")):
                 print(f"{title}: " + " · ".join(f"{k} {v['ai']}/{v['launched']}" for k, v in r[key].items()))
         elif "prompts" in r and isinstance(r.get("prompts"), list):
-            print(f"session {r['session']}: {len(r['prompts'])} prompts typed a skill")
+            print(f"session {r['session']}: {len(r['prompts'])} prompts typed a {'' if '--all' in rest2 else 'known '}skill"
+                  + _left_out(r))
             for x in r["prompts"]:
                 print(f"  {x['at'][:16].replace('T', ' ')}  {' '.join('/' + s for s in x['skills'])}  " + x["text"].replace("\n", " ")[:120])
         elif "sessions" in r and isinstance(r.get("sessions"), list):
             for x in r["sessions"]:
                 sk = " ".join("/" + k + (f"x{n}" if n > 1 else "") for k, n in x["skills"].items())
                 print(f"{x['start'][:16].replace('T', ' ')}  {x['machine']:<6} {x['sid'][:8]}  {(x.get('title') or x.get('project') or '')[:40]:<40}  {sk}")
+            print(f"{len(r['sessions'])} sessions" + _left_out(r))
         else:
             left = r.get("excluded") or {}
             print(f"skills typed{' since ' + r['since'] if r.get('since') else ''}{' until ' + r['until'] if r.get('until') else ''}: "
@@ -663,6 +720,7 @@ def _main(argv: list[str] | None = None) -> None:
                     print(f"{head} {said[2][:110]}")
             if not follow:
                 break
+            sys.stdout.flush()   # #320: a pipe or a file sees each poll's rows now, not at 8 KB or at exit
             _t.sleep(30)
     elif cmd == "seal-day":   # on the hub: reconcile closed months (sealday.py); every index runs it too
         from . import sealday
@@ -702,6 +760,9 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "status":
         r = call("/api/status", {})
         print(json.dumps({"mode": dict(MODE) | {"engine": "py"}, **r}, ensure_ascii=False, indent=1))   # the Python CLI: py only
+    elif cmd in USAGE:   # #319: a known command, called without what it needs
+        print(f"usage: {USAGE[cmd]}", file=sys.stderr)
+        sys.exit(EXIT_USAGE)
     else:
         print(f"unknown command '{cmd}'\n  relic5 --help", file=sys.stderr)
         sys.exit(EXIT_USAGE)

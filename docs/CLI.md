@@ -78,10 +78,38 @@ compares the Rust and Python clients in embedded mode. Differences, on purpose:
 - **Slow cold `status`.** `status` reads the readings, the git log and the query log in full. On a large store that
   takes tens of seconds in a fresh process (the hub keeps the answer cached).
 
+## Hub address and tokens (#322, #323, #324, #326)
+
+One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
+
+| | |
+|---|---|
+| **Which hub** | `RELIC5_URL`, else the first line of `~/.config/relic5/hub-url` (`RELIC5_HUB_URL_FILE`), else `http://m5.follow-rankine.ts.net:8795`. The hub moved from white to m5 on 2026-11-13; white's old port answers 403 "switched to m5", and the client prints the `export RELIC5_URL=…` that fixes it |
+| **Which token** | `~/.config/relic5/token` holds `<origin> <token>` lines and/or one bare token. A bare token goes to the default hub only; any other hub gets only its own line. No line: the request goes out with **no** `Authorization`, which the tokenless doors (loopback, the owner's tailnet) accept. A 401 prints the line to add |
+| **An answer that is not relic5's** | a proxy, a captive portal, the moved hub's stub (not a JSON `error`/`detail` body): read the local store when one is here (`mode.why`: `hub answered 403 (not relic5): read the local store`), else the hint. `status` asked first by default and refused with 401/403 reads the store too. A real hub error (400, 404, a JSON 401) is never re-asked locally |
+
+`bin/relic5-mcp-headers` follows the same file: the bare token, or the line for `RELIC5_MCP_ORIGIN`, or no header.
+
+## Text output and days (#325)
+
+- Text output shows Bangkok time (`+07`, the fleet's clock) everywhere: `search`, `recap`, `conversation` now as `show`,
+  `tail` and `at` already did. `--json` keeps the UTC `ts` (and `ts_th` where a row has it).
+- A bare `YYYY-MM-DD` in `--since` / `--until` (and MCP `since` / `until`) is a Bangkok day: 00:00 +07 through
+  23:59:59.999 +07. An ISO time with `Z` or an offset is read as written; `Nd` / `Nh` / `Nm` count back from now.
+
+## Search options (#316, #317, #319)
+
+`relic5 search <words>` takes `--with --limit --role --since --until --repo --session --horizon --cursor --sort --cwd
+--branch --home --title --tier` (the relic_search arguments) plus `--json --local --hub --root`. Any other `--word` is
+refused (exit 2); a literal `--word` is searched after a bare `--`. With more hits than `--limit`, the text view ends
+with the next page as a command: `N hits (more: relic5 search … --cursor …)`. A command called without what it needs
+(`relic5 show`, `relic5 recap`, an empty `search`) prints its usage line, exit 2.
+
 ## Same as before, on purpose
 
-- **Settings:** `RELIC5_URL` (default white), `RELIC5_TOKEN_FILE` (default `~/.config/relic5/token`), and for
-  `import` `~/.config/relic5/machine` or `RELIC5_MACHINE`.
+- **Settings:** `RELIC5_URL` (default: `~/.config/relic5/hub-url`, else the hub on m5), `RELIC5_TOKEN_FILE` (default
+  `~/.config/relic5/token`), and for `import` `~/.config/relic5/machine` or `RELIC5_MACHINE`. See "Hub address and
+  tokens" below.
 - **Flags:** parsed the way `cli.py`'s `_opt` does (first occurrence, value after it; `--json` anywhere).
 - **Requests:** the same routes and the same query strings, in the same order (`urlencode`, `+` for a space).
 - **Output:** `--json` is `json.dumps(indent=1, ensure_ascii=False)` byte for byte (serde_json with `preserve_order`

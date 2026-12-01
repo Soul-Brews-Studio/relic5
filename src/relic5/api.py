@@ -761,8 +761,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
 
     @app.get("/api/readings", response_model=None)
     def readings_route(since: str = "", until: str = "", grain: str = "", model: str = "", q: str = "",
-                       limit: int = 50, offset: int = 0) -> Json | JSONResponse:
-        return reply(*routes.readings(relic, since, until, grain, model, q, limit, offset))
+                       limit: int = 50, offset: int = 0, kind: str = "") -> Json | JSONResponse:
+        return reply(*routes.readings(relic, since, until, grain, model, q, limit, offset, kind))
 
     @app.get("/api/hours", response_model=None)
     @cached(60)

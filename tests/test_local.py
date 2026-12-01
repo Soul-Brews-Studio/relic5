@@ -127,7 +127,7 @@ def test_cli_with_no_hub_running(hub, built):
     r = cli("search", "hub", "--json", "--local", "--root", built, env={})
     assert r.returncode == 0 and strip(json.loads(r.stdout)) == want
     st = json.loads(cli("status", "--root", built, env={}).stdout)
-    assert st["mode"]["used"] == "local" and "no hub token" in st["mode"]["why"] and st["mode"]["root"] == built
+    assert st["mode"]["used"] == "local" and "hub unreachable" in st["mode"]["why"] and st["mode"]["root"] == built
     st = json.loads(cli("status", env={"RELIC5_ROOT": built, "RELIC5_LOCAL": "1"}).stdout)
     assert st["mode"] == {"used": "local", "why": "RELIC5_LOCAL=1", "root": built, "engine": "py"}
     bad = cli("show", "0" * 32, env={"RELIC5_ROOT": built})
@@ -256,3 +256,24 @@ def test_store_first_by_default(built, tmp_path, monkeypatch):
     monkeypatch.delenv("RELIC5_URL")
     monkeypatch.setenv("RELIC5_ROOT", str(tmp_path / "empty"))   # no store here
     assert not local.local_first("/api/search")
+
+
+def test_forced_local_with_no_store_is_an_error(tmp_path):
+    """#318: --local with a root that is not a store says so (exit 1), never `0 hits`; the MCP reader the same."""
+    r = cli("search", "hub", "--local", "--root", str(tmp_path / "nope"), env={})
+    assert r.returncode == 1 and r.stderr.startswith("relic5: no store at ") and not r.stdout
+    ok, err = local.Reader(str(tmp_path / "nope")).tool("relic_search", {"query": "hub"})
+    assert not ok and err[0] == "failed" and "no store at" in err[1]
+
+
+def test_readings_kind_sessions_over_http(hub, built):
+    """#315: GET /api/readings?kind=sessions lists one reading per session, as relic_readings does; a bad kind is a 400."""
+    os.makedirs(os.path.join(built, "readings", "sessions"), exist_ok=True)
+    with open(os.path.join(built, "readings", "sessions", "m5.jsonl"), "w") as f:
+        f.write(json.dumps({"sid": "s1-aaaa", "model": "zai:glm-5.3", "at": "2026-10-23T05:00:00Z", "events": 4,
+                            "answer": {"type": "ops", "focus": "SESSION reading", "work": ["recap"]}}) + "\n")
+    r = hub.get("/api/readings", params={"kind": "sessions"}, headers=H).json()
+    assert r["kind"] == "sessions" and r["rows"][0]["focus"] == "SESSION reading"
+    st, body = local.Reader(built).get("/api/readings", [("kind", "sessions")])
+    assert st == 200 and strip(body) == strip(r)
+    assert hub.get("/api/readings", params={"kind": "bogus"}, headers=H).status_code == 400

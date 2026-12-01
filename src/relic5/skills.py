@@ -193,7 +193,13 @@ def skills(relic: Any, since: str | None = None, until: str | None = None, proje
             e = by_prompt.setdefault(r["h"], {"at": r["at"], "sid": r["sid"], "skills": [], "text": (r["text"] or "")[:300]})
             e["skills"].append(r["skill"])
         got = sorted(by_prompt.values(), key=lambda e: e["at"])
-        return base | {"session": got[0]["sid"] if got else session, "prompts": got}
+        sid = got[0]["sid"] if got else None
+        if sid is None:   # #321: the full sid even when no prompt is kept
+            try:
+                sid = relic.session(session)["uuid"]
+            except Exception:
+                sid = session
+        return base | {"session": sid, "prompts": got}
     if sessions:
         return base | {"sessions": _by_session(relic, rows, meta, top)}
     for c in calls:

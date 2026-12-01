@@ -34,7 +34,7 @@ index:
 
 # what the hub says about itself, from this machine
 status:
-    curl -s http://white.follow-rankine.ts.net:8795/api/status | python3 -m json.tool | head -60
+    curl -s "${RELIC5_URL:-http://m5.follow-rankine.ts.net:8795}/api/status" | python3 -m json.tool | head -60
 
 # push this machine's parts (Mac native; white uses RELIC5_HUB=local)
 push:
@@ -44,8 +44,8 @@ push:
 web:
     cd web && bun install --frozen-lockfile && bun run build
 
-# The UI with hot reload, its /api proxied to a hub (default white).
-web-dev hub="http://white.follow-rankine.ts.net:8795":
+# The UI with hot reload, its /api proxied to a hub (default: the hub on m5, since 2026-11-13).
+web-dev hub="http://m5.follow-rankine.ts.net:8795":
     cd web && RELIC5_DEV_HUB={{hub}} bun run dev
 
 # Pet Studio (pet-studio/, from esp32-oracle): the desk-pet designer + its MCP, on the Mac that holds the pets.

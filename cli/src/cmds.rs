@@ -77,17 +77,54 @@ fn line(h: &Value, width: usize) -> String {
     let who = arr(h.get("machines")).iter().map(s).collect::<Vec<_>>().join(",");
     format!(
         "{}  {} {} {}  {txt}",
-        head(&text(h.get("ts")), 16),
+        py::th(&text(h.get("ts"))),
         ljust(&who, 7),
         ljust(&text(h.get("role")), 9),
         head(&text(h.get("session_uuid")), 8)
     )
 }
 
+/// `relic5 search`'s options, as relic_search takes them (cli.py SEARCH_FLAGS, #316, #317)
+const SEARCH_FLAGS: [&str; 15] =
+    ["with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch", "home", "title", "tier"];
+
+/// shlex.quote: as is when only [A-Za-z0-9_@%+=:,./-], else in single quotes
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\"'\"'"))
+    }
+}
+
 pub fn search(mut a: Args, json: bool) -> Result<(), Fail> {
-    let params = flags(&mut a, &["with", "limit", "role", "since", "until", "repo", "session", "horizon"])?;
-    let mut p = vec![kv("q", a.0.join(" "))];
-    p.extend(params);
+    // after a bare --, every word is searched as is
+    let lit: Vec<String> = match a.0.iter().position(|w| w == "--") {
+        Some(i) => {
+            let l = a.0[i + 1..].to_vec();
+            a.0.truncate(i);
+            l
+        }
+        None => vec![],
+    };
+    let params = flags(&mut a, &SEARCH_FLAGS)?;
+    if let Some(bad) = a.0.iter().find(|w| w.starts_with("--") && w.len() > 2) {   // #316: never search a flag as a word
+        let known: Vec<String> = SEARCH_FLAGS.iter().map(|k| format!("--{k}")).collect();
+        return Err(Fail::Other(
+            format!("relic5: unknown option {bad} for search (known: {} --json --local --hub --root; search a literal --word after --)", known.join(" ")),
+            2,
+        ));
+    }
+    let mut words = a.0.clone();
+    words.extend(lit);
+    if words.join(" ").trim().is_empty() {   // #319
+        return Err(Fail::Other(
+            "usage: relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]".into(),
+            2,
+        ));
+    }
+    let mut p = vec![kv("q", words.join(" "))];
+    p.extend(params.clone());
     let r = hub::call("/api/search", &p)?;
     if json {
         println!("{}", dumps(&r));
@@ -97,7 +134,18 @@ pub fn search(mut a: Args, json: bool) -> Result<(), Fail> {
     for h in &hits {
         println!("{}", line(h, 110));
     }
-    println!("{} hits{}", hits.len(), if py::truthy(r.get("next_cursor")) { " (more: next_cursor)" } else { "" });
+    let mut more = String::new();
+    if py::truthy(r.get("next_cursor")) {   // #317: the next page, as a command to run
+        let mut again = words.clone();
+        for (k, v) in params.iter().filter(|(k, _)| k != "cursor") {
+            again.push(format!("--{k}"));
+            again.push(v.clone());
+        }
+        again.push("--cursor".into());
+        again.push(s(&r["next_cursor"]));
+        more = format!(" (more: relic5 search {})", again.iter().map(|x| shell_quote(x)).collect::<Vec<_>>().join(" "));
+    }
+    println!("{} hits{more}", hits.len());
     if py::truthy(r.get("note")) {
         println!("note: {}", s(&r["note"]));
     }
@@ -158,12 +206,12 @@ pub fn conversation(mut a: Args, json: bool) -> Result<(), Fail> {
         if total.is_none() {
             total = Some(g(&r, "total")?.clone());
             println!(
-                "{}  {}\n{}  {} .. {}  {} turns\n",
+                "{}  {}\n{}  {} .. {} +07  {} turns\n",
                 gs(&r, "uuid")?,
                 text(r.get("name")),
                 text(r.get("repo")),
-                gs(&r, "startedAt")?,
-                gs(&r, "endedAt")?,
+                py::th(&gs(&r, "startedAt")?),
+                py::th(&gs(&r, "endedAt")?),
                 s(total.as_ref().unwrap())
             );
         }
@@ -248,17 +296,17 @@ pub fn recap(mut a: Args, json: bool) -> Result<(), Fail> {
     }
     let turns = g(&r, "turns")?;
     println!(
-        "{}  {}\n{}  {} .. {}  {} turns asked, {} shown",
+        "{}  {}\n{}  {} .. {} +07  {} turns asked, {} shown",
         gs(&r, "uuid")?,
         text(r.get("name")),
         text(r.get("repo")),
-        gs(&r, "startedAt")?,
-        gs(&r, "endedAt")?,
+        py::th(&gs(&r, "startedAt")?),
+        py::th(&gs(&r, "endedAt")?),
         gs(turns, "user")?,
         gs(turns, "shown")?
     );
     for t in arr(r.get("asked")) {
-        println!("  {}  {}", head(&gs(&t, "ts")?, 16), head(&squash(&gs(&t, "text")?), 160));
+        println!("  {}  {}", py::th(&gs(&t, "ts")?), head(&squash(&gs(&t, "text")?), 160));
     }
     let tools = g(&r, "tools")?.as_object().cloned().unwrap_or_default();
     println!("tools: {}", tools.iter().take(12).map(|(k, v)| format!("{k} {}", s(v))).collect::<Vec<_>>().join(", "));
@@ -271,7 +319,7 @@ pub fn recap(mut a: Args, json: bool) -> Result<(), Fail> {
     println!("files edited: {}", if f.is_empty() { "none".to_string() } else { f });
     let ended = g(&r, "ended")?;
     if py::truthy(Some(ended)) {
-        println!("ended {}: {}", head(&gs(ended, "ts")?, 16), head(&squash(&gs(ended, "text")?), 300));
+        println!("ended {}: {}", py::th(&gs(ended, "ts")?), head(&squash(&gs(ended, "text")?), 300));
     }
     if let Some(rd) = r.get("reading").filter(|x| py::truthy(Some(x))) {
         println!("reading ({}): {}", text(rd.get("model")), rd.get("focus").map(s).unwrap_or_else(|| "None".into()));
@@ -368,6 +416,7 @@ pub fn tail(mut a: Args) -> Result<(), Fail> {
         if !follow {
             break;
         }
+        let _ = std::io::Write::flush(&mut std::io::stdout());   // #320: a pipe or a file sees each poll's rows now
         std::thread::sleep(std::time::Duration::from_secs(30));
     }
     Ok(())

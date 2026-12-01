@@ -64,11 +64,11 @@ def handoff(relic: "Relic5", id: str, user_only: int = 0) -> Reply:
 
 
 def readings(relic: "Relic5", since: str = "", until: str = "", grain: str = "", model: str = "", q: str = "",
-             limit: int = 50, offset: int = 0) -> Reply:
+             limit: int = 50, offset: int = 0, kind: str = "") -> Reply:
     from . import readings as rd
-    try:
+    try:   # kind sessions: one reading per session, as relic_readings gives it (#315)
         return 200, rd.readings(relic.parts.root, since or None, until or None, grain or None, model or None, q or None,
-                                min(max(limit, 1), 500), max(offset, 0))
+                                min(max(limit, 1), 500), max(offset, 0), kind or None)
     except ValueError as ex:
         return 400, {"error": str(ex)}
 

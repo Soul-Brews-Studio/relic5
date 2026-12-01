@@ -77,6 +77,13 @@ def has_store(r: str | None = None) -> bool:
         return False
 
 
+def no_store_text(r: str | None = None) -> str:
+    """#318: a root that is not a store says so, instead of answering 0 hits."""
+    r = r or root()
+    return (f"relic5: no store at {r} (no index/_search/current.json, no parts/): check --root / RELIC5_ROOT, "
+            f"or relic5 index --root {r}")
+
+
 def fix_hint(url: str) -> str:
     """The commands that fix "no hub" (fleet rule: every error prints the fixing command)."""
     return (f"  start the hub here:        relic5 serve --root {root()}\n"
@@ -145,6 +152,8 @@ class Reader:
     def tool(self, name: str, args: object) -> tuple[bool, Any]:
         """mcp.call_tool, minus anything that writes; semantic answered by keyword (no embedder, no vector matrices)."""
         from . import mcp
+        if not has_store(self.root):   # #318: never "nothing found" from a root that is not a store
+            return False, ("failed", no_store_text(self.root))
         if name in WRITES or (name == "relic_saved" and isinstance(args, dict) and args.get("action") in ("add", "remove")) \
                 or (name == "relic_hub_memory" and isinstance(args, dict) and args.get("set")):
             what = WRITES.get(name) or ("saved searches" if name == "relic_saved" else "the hub's DuckDB memory cap")

@@ -203,4 +203,8 @@ def run(stdscr: curses.window, hub: Hub) -> None:
 
 
 def main(url: str, token: str | None = None) -> None:
+    import sys
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):   # #328: curses needs a terminal
+        print("relic5 tui needs a terminal (stdin/stdout are not a TTY): use relic5 status / search / tail instead", file=sys.stderr)
+        raise SystemExit(2)
     curses.wrapper(run, Hub(url, token))

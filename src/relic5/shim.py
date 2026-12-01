@@ -25,9 +25,10 @@ MODEL = os.environ.get("RELIC5_MODEL", "unsloth--embeddinggemma-300m@806f5f90")
 
 def forward(url: str, msg: object) -> object:
     req = urllib.request.Request(f"{url}/mcp", data=json.dumps(msg).encode(), headers={"Content-Type": "application/json"})
-    tok = os.path.expanduser(os.environ.get("RELIC5_TOKEN_FILE", "~/.config/relic5/token"))
-    if os.environ.get("RELIC5_USE_TOKEN") and rfs.exists(tok):
-        req.add_header("Authorization", "Bearer " + open(tok).read().strip())
+    from . import client
+    tok = client.token_for(url) if os.environ.get("RELIC5_USE_TOKEN") else None   # only this hub's own token (#324)
+    if tok:
+        req.add_header("Authorization", "Bearer " + tok)
     with urllib.request.urlopen(req, timeout=180) as r:
         body = r.read()
     return json.loads(body) if body else None
