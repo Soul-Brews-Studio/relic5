@@ -7,6 +7,9 @@ carries the same rule for its three files: pyproject.toml, uv.lock (as {yy}.{m}.
   bin/relic5-calver --apply    # write the target into the three files and stop
 
 Like /calver it never commits, pushes or opens a PR: a bump goes in its own PR, apart from code (just calver).
+/calver itself reaches this file through the `calver` recipe of the justfile: the global skill runs a repo's own
+recipe when it has one (arra-oracle-skills-cli PR #565). A project copy of the skill was tried and removed: the
+global skill of the same name takes precedence, so it never loaded.
 RELIC5_NOW (an ISO time) sets the clock, for tests."""
 import os, re, subprocess, sys
 from datetime import datetime, timedelta, timezone
