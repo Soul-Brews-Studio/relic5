@@ -360,14 +360,17 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         return reply(*routes.searched(relic, q, link, since, until, limit))
 
     @app.get("/api/rule", response_model=None)
-    def rule_route(phrase: str = "", forbids: str = "", since: str = "", until: str = "", retired: str = "") -> Response | Json:
+    def rule_route(phrase: str = "", forbids: str = "", since: str = "", until: str = "", retired: str = "", rule: str = "",
+                   window: int = 90) -> Response | Json:
         """One rule's chain (rules.py): restatements, config sections, reachability, contradictions, digs, the triple.
-        forbids: comma-separated retired things; retired: term=date,... when the data cannot date a term."""
+        forbids: comma-separated retired things; retired: term=date,... when the data cannot date a term. rule: an id
+        with a chain (ruleevents.py); window: the days its state is judged over."""
         from . import rules
         from .query import UsageError
         try:
             ra = dict(x.split("=", 1) for x in retired.split(",") if "=" in x)
-            return rules.rule(relic.parts.root, phrase, [f for f in forbids.split(",") if f.strip()], since or None, until or None, retired_at=ra)
+            return rules.rule(relic.parts.root, phrase, [f for f in forbids.split(",") if f.strip()], since or None, until or None,
+                              retired_at=ra, rule_id=rule or None, window=max(1, min(window, 3650)))
         except UsageError as ex:
             return JSONResponse({"error": str(ex)}, status_code=400)
 

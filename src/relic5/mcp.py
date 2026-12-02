@@ -189,12 +189,30 @@ TOOLS = [
      "parent chain, then and now; with forbids (the retired things: netbird, 192.168., black.local), every note or config "
      "section after the term's retirement that names one as a place in use, with its reason, and whether it is marked "
      "superseded; the search chains that dug for it. triple: re-issued (bound) · candidates · dug for · contradicted live "
-     "(of flagged). Read-only: it never edits a file. The rule still lives in CLAUDE.md, not here.",
-     "inputSchema": {"type": "object", "properties": {"phrase": STR, "forbids": {"type": "array", "items": STR}, "since": STR,
+     "(of flagged). rule: an id that has a chain (relic_rule_event): its events come back, each restatement says which "
+     "event bound it, and phrase and forbids default to the chain's. Every answer ends with state over the last window "
+     "days (default 90): contradicted | unreachable (propose promotion, with the target file) | not-landing (loaded and "
+     "still re-argued: wording or placement) | active | working (quiet, and its subject is still in the work) | dormant "
+     "(quiet and the subject is gone: propose history), with its evidence, the proposals, and gaps (said on, done on). "
+     "Read-only: it never edits a file. The rule still lives in CLAUDE.md, not here.",
+     "inputSchema": {"type": "object", "properties": {"phrase": STR, "rule": STR, "window": {"type": "integer", "minimum": 1},
+                     "forbids": {"type": "array", "items": STR}, "since": STR,
                      "until": STR, "retired_at": {"type": "object", "additionalProperties": STR, "description":
                      "a retired thing's date when the data cannot tell it ({\"wireguard\": \"2026-10-22\"}); otherwise each "
                      "term's date is its first negated restatement or the config section that names it"}},
-                     "required": ["phrase"], "additionalProperties": False}},
+                     "additionalProperties": False}},
+    {"name": "relic_rule_event", "description": "Write one event of a rule's chain (append-only; the hub's record, never a "
+     "CLAUDE.md): the rule was issued, restated, widened or reworded. rule: its id (net/tailscale-only). text: the "
+     "wording as it stands now. goal / how / found: what changed and why, as in relic_found. binds: the relic5:// links of "
+     "the memory notes or sections this event is (a relic_rule candidate becomes re-issued once bound). why: a link to "
+     "the thinking or session that produced it; without one, a bound note's originSessionId is used when that "
+     "session's thinking is on the hub, else the event is reported unexplained. supersedes: an earlier event's id "
+     "(default: the rule's newest; the old wording stays readable). phrase, forbids, retired_at: what relic_rule "
+     "{rule} should search with. With no text: the rule's chain, or every rule that has one.",
+     "inputSchema": {"type": "object", "properties": {"rule": STR, "text": STR, "goal": STR, "how": STR, "found": STR,
+                     "supersedes": STR, "binds": {"type": "array", "items": STR}, "why": STR, "phrase": STR,
+                     "forbids": {"type": "array", "items": STR}, "retired_at": {"type": "object", "additionalProperties": STR}},
+                     "additionalProperties": False}},
     {"name": "relic_searched", "description": "Search what was already searched, before searching again: with query, the past "
      "searches, found notes (goal, how, found) and tags whose words match, grouped by chain, the ones that found something "
      "first, each with its queries, best hit count, first links and found notes. With link (a relic5:// link or a msgkey): "
@@ -306,14 +324,29 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
             raise UsageError(str(ex))
     if name == "relic_rule":
         from . import rules
-        _check(a, ["phrase", "forbids", "since", "until", "retired_at"])
+        _check(a, ["phrase", "rule", "window", "forbids", "since", "until", "retired_at"])
         fb = a.get("forbids") or []
         ra = a.get("retired_at") or {}
         if not isinstance(fb, list) or not all(isinstance(x, str) for x in fb):
             raise UsageError("forbids: a list of strings")
         if not isinstance(ra, dict) or not all(isinstance(v, str) for v in ra.values()):
             raise UsageError("retired_at: {term: date}")
-        return rules.rule(relic.parts.root, _str(a, "phrase") or "", fb, _str(a, "since"), _str(a, "until"), retired_at=ra)
+        return rules.rule(relic.parts.root, _str(a, "phrase") or "", fb, _str(a, "since"), _str(a, "until"), retired_at=ra,
+                          rule_id=_str(a, "rule"), window=_int(a, "window", 1) or 90)
+    if name == "relic_rule_event":
+        from . import ruleevents
+        _check(a, ["rule", "text", "goal", "how", "found", "supersedes", "binds", "why", "phrase", "forbids", "retired_at"])
+        root = relic.parts.root
+        if not a.get("text"):   # read: one rule's chain, or the rules that have one
+            return ruleevents.chain(root, (_str(a, "rule") or "").strip().lower()) if a.get("rule") else {"rules": ruleevents.listing(root)}
+        def thinking(sid: str) -> int | None:
+            try:
+                return int(relic.session(sid)["counts"].get("thinking") or 0)
+            except (NotFound, UsageError):
+                return None
+        return ruleevents.event(root, _str(a, "rule") or "", _str(a, "text") or "", _str(a, "goal"), _str(a, "how"), _str(a, "found"),
+                                _str(a, "supersedes"), a.get("binds"), _str(a, "why"), _str(a, "phrase"), a.get("forbids"),
+                                a.get("retired_at"), door, thinking)
     if name == "relic_searched":
         from . import trace
         from .window import WindowError
