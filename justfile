@@ -8,6 +8,11 @@ default:
 test:
     uv run pytest -q
 
+# the next version by the /calver scheme (v{yy}.{m}.{d}-alpha.{HMM}, Bangkok): `just calver` shows it, `just calver --apply`
+# writes pyproject.toml, uv.lock and the site page, and stops. A bump is its own PR, never mixed with code.
+calver *args:
+    bin/relic5-calver {{args}}
+
 # Linux: build the image with this user's uid/gid
 build:
     UID=$(id -u) GID=$(id -g) docker compose build
