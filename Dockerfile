@@ -21,4 +21,6 @@ RUN uv sync --frozen --no-dev
 ENV MALLOC_ARENA_MAX=2 PATH=/app/.venv/bin:$PATH RELIC5_ROOT=/data RELIC5_TOKENS=/config/tokens RELIC5_TOKENS_JSON=/config/tokens.json HOME=/home/relic \
     RELIC5_STORAGE=/config/storage.json RELIC5_S3_KEY=/config/s3-live RELIC5_CACHE=/data/.cache-s3
 EXPOSE 8795
-CMD ["relic5", "serve", "--root", "/data", "--host", "127.0.0.1,100.103.52.67", "--port", "8795"]
+# RELIC5_HOST: the addresses serve listens on, comma-separated (#286). Loopback here; compose.yaml adds the tailnet one.
+ENV RELIC5_HOST=127.0.0.1
+CMD ["relic5", "serve", "--root", "/data", "--port", "8795"]

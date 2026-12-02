@@ -21,6 +21,7 @@ from .types_ import Json
 from . import store as rfs
 
 HUB = os.environ.get("RELIC5_HUB_SSH", "nat@white.follow-rankine.ts.net")
+HUB_ROOT = os.environ.get("RELIC5_HUB_ROOT", "/home/nat/relic5")   # the store on the hub, as a path the hub reads (#286)
 RELIC4 = os.environ.get("RELIC5_RELIC4", "/opt/Code/github.com/Soul-Brews-Studio/agent-relic-v4")
 CONFIG = os.path.expanduser(os.environ.get("RELIC5_CONFIG", "~/.config/relic5/config.toml"))
 # Nat, 2026-10-23: "all data huge go gb300, this month (smaller) ANE from m5". Overridden by [embed] in CONFIG.

@@ -5,6 +5,7 @@ x-relic: &relic
   image: relic5:${RELIC5_TAG:-local}
   network_mode: host
   environment:
+    RELIC5_HOST: ${RELIC5_HOST:-127.0.0.1,100.103.52.67}   # where serve listens (.env on the box): loopback + this hub's tailnet address (#286)
     RELIC5_PUBLIC_URL: ${RELIC5_PUBLIC_URL:-}   # the tunnel's https address (.env on the box): /mcp + OAuth only there
     RELIC5_SERVE_PORT: ${RELIC5_SERVE_PORT:-8796}   # `tailscale serve --https=443 http://127.0.0.1:8796`: HTTPS on the tailnet
   volumes:
