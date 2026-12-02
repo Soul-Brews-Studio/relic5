@@ -18,7 +18,7 @@
   relic5 gc [--json]              on the hub: what could be reclaimed (dry run only; nothing is deleted)
   relic5 eval [tests/eval/semantic.json] [--semantic]   recall@10 of a query file against the hub
   relic5 log [-n 30]              on the hub: the last event of each job (logs/jobs.jsonl, relic3's JobEvent)
-  relic5 serve [--root ~/relic5] [--host 127.0.0.1,100.103.52.67] [--port 8795] [--duck-mem 6GB]
+  relic5 serve [--root ~/relic5] [--host 127.0.0.1,<tailnet address>] [--port 8795] [--duck-mem 6GB]
   relic5 duck-mem [8GB] [--no-save]   the hub's DuckDB memory cap: read it, or set it live (saved for the next start);
                                   a change only from the hub itself or Nat's tailnet (no token is sent)
   relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]     any machine, over tailscale
@@ -128,7 +128,7 @@ def serve(args: list[str]) -> None:
         root = sw
     elif mirror.config().get("root"):
         root = mirror.config()["root"]
-    hosts = _opt(args, "--host", "127.0.0.1").split(",")
+    hosts = _opt(args, "--host", os.environ.get("RELIC5_HOST") or "127.0.0.1").split(",")   # RELIC5_HOST: a container or unit sets it (#286)
     port = int(_opt(args, "--port", str(PORT)))
     from .doors import Doors
     from .tokens import Tokens
@@ -407,9 +407,10 @@ def _main(argv: list[str] | None = None) -> None:
         known = None
         if "--all" not in rest:   # sessions some machine already holds are skipped (relic4-scan: import by session)
             # every LIVE machine's sessions; the import's own parts/relic3-import must not count, or a re-run skips everything
-            q = ("COPY (SELECT DISTINCT sid FROM read_parquet('/home/nat/relic5/parts/*/meta/sessions.parquet', filename = true) "
+            from .worker import HUB, HUB_ROOT   # RELIC5_HUB_SSH, RELIC5_HUB_ROOT (#286)
+            q = (f"COPY (SELECT DISTINCT sid FROM read_parquet('{HUB_ROOT}/parts/*/meta/sessions.parquet', filename = true) "
                  "WHERE sid IS NOT NULL AND filename NOT LIKE '%-import/%') TO '/dev/stdout' (FORMAT csv, HEADER false)")
-            known = set(sp.run(["ssh", "-o", "BatchMode=yes", "nat@white.follow-rankine.ts.net", f'duckdb -c "{q}"'],
+            known = set(sp.run(["ssh", "-o", "BatchMode=yes", HUB, f'duckdb -c "{q}"'],
                                capture_output=True, text=True, check=True).stdout.split())
             print(f"known sessions on the hub: {len(known):,}")
         if rest[0] == "jsonl-truth":

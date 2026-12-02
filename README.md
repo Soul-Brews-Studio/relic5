@@ -11,6 +11,9 @@ One hub for every machine's extracted history: push, month store, MCP. Embedding
  any machine ◄──── MCP POST /mcp · GET /api/* (token) ── relic5 serve 100.103.52.67:8795
 ```
 
+Not on the owner's tailnet? Start at [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md); the hub's input is in
+[docs/PARTS.md](docs/PARTS.md).
+
 ## Pieces
 
 | file | what | came from |
@@ -145,6 +148,10 @@ Search is keyword: every word must occur, with ILIKE over the parquet in place. 
 - `docs/RETIRED.md`: the trinity rule (cease as active, keep as record, name what succeeded it) and the ledger of
   everything relic5 retired. Read it before you unload, remove or move anything.
 - `docs/APPS.md`: every session-history app, with its verdict (keep, merge, retire).
+- `docs/SELF-HOSTING.md`: running relic5 on your own machines: what you bring, and every setting whose default names
+  the owner's hosts (#286).
+- `docs/PARTS.md`: the parquet files the hub reads (layout, columns, a minimal extractor), kept honest by
+  `tests/test_parts_contract.py` (#277).
 - `docs/RESTORE.md`: the nightly backup and how to restore white.
 
 ## Next
