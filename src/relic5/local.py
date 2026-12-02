@@ -17,7 +17,7 @@ When (the CLI's read commands):
 Root: --root, else RELIC5_ROOT, else storage.json's root (the hub's own choice, mirror.py), else ~/relic5.
 
 What it never does: write. No query log, no trace records, no index seeding, no warm threads. The tools that write the
-hub's records (relic_tag, relic_found, relic_saved add/remove, relic_artifact_put, relic_hub_memory set) answer
+hub's records (relic_tag, relic_found, relic_saved add/remove, relic_artifact_put, relic_rule_event, relic_hub_memory set) answer
 "needs the hub". Results carry no trace {id, root, parent} for the same reason. Semantic search needs the hub (the
 vector matrices are the hub's warm memory): embedded answers it by keyword and says so.
 
@@ -155,8 +155,9 @@ class Reader:
         if not has_store(self.root):   # #318: never "nothing found" from a root that is not a store
             return False, ("failed", no_store_text(self.root))
         if name in WRITES or (name == "relic_saved" and isinstance(args, dict) and args.get("action") in ("add", "remove")) \
-                or (name == "relic_hub_memory" and isinstance(args, dict) and args.get("set")):
-            what = WRITES.get(name) or ("saved searches" if name == "relic_saved" else "the hub's DuckDB memory cap")
+                or (name == "relic_hub_memory" and isinstance(args, dict) and args.get("set")) \
+                or (name == "relic_rule_event" and isinstance(args, dict) and args.get("text")):
+            what = WRITES.get(name) or {"relic_saved": "saved searches", "relic_rule_event": "rule events"}.get(name) or "the hub's DuckDB memory cap"
             return False, ("unavailable", NEEDS_HUB.format(what=what[0].upper() + what[1:], root=self.root))
         note = None
         if name == "relic_search" and isinstance(args, dict) and args.get("semantic"):

@@ -4,18 +4,23 @@
 #
 #   bin/relic5-rule-check                                 # the tailscale rule, with its retired things
 #   bin/relic5-rule-check "tailscale only" netbird,wg0    # any phrase, comma-separated forbids
-#   RELIC5_HUB=http://white.follow-rankine.ts.net:8795 bin/relic5-rule-check ...
+#   RULE=net/tailscale-only bin/relic5-rule-check         # a rule with a chain (relic_rule_event, #270): its events too
+#   RELIC5_HUB=http://127.0.0.1:8795 WINDOW=30 bin/relic5-rule-check ...
+# The hub: RELIC5_HUB, else RELIC5_URL, else the first line of ~/.config/relic5/hub-url (as the clients read it).
 #
 # Prints the triple, the restatements (date, repo, note, reachable then / now), the config sections that carry the
-# rule, the flagged notes with their reasons, and the search chains that dug for it. Read-only.
+# rule, the flagged notes with their reasons, the search chains that dug for it, then the rule's state over the
+# window with its evidence, the proposals and the said/done gaps. Read-only.
 set -eu
 PHRASE="${1:-tailscale only}"
 FORBIDS="${2:-netbird,wireguard,wg0,wg1,wg-quick,black.local,192.168.,10.10.0.,10.20.0.}"
 # Dates the data cannot tell yet (candidates are unbound until #270): WireGuard stayed the production mesh until Nat's
 # 2026-10-22 order, though an April note already said "not WireGuard". RETIRED= (empty) derives every date.
 RETIRED="${RETIRED-wireguard=2026-10-22,wg0=2026-10-22,wg1=2026-10-22,wg-quick=2026-10-22,10.10.0.=2026-10-22,10.20.0.=2026-10-22}"
-HUB="${RELIC5_HUB:-http://white.follow-rankine.ts.net:8795}"
-curl -fsS -G "$HUB/api/rule" --data-urlencode "phrase=$PHRASE" --data-urlencode "forbids=$FORBIDS" --data-urlencode "retired=$RETIRED" > "${TMPDIR:-/tmp}/relic5-rule.$$.json"
+HUB="${RELIC5_HUB:-${RELIC5_URL:-$(head -1 "${RELIC5_HUB_URL_FILE:-$HOME/.config/relic5/hub-url}" 2>/dev/null)}}"
+[ -n "$HUB" ] || { echo "relic5 rule check: no hub. Set RELIC5_HUB=http://<hub>:8795 (or write it to ~/.config/relic5/hub-url)" >&2; exit 2; }
+curl -fsS -G "$HUB/api/rule" --data-urlencode "phrase=$PHRASE" --data-urlencode "forbids=$FORBIDS" --data-urlencode "retired=$RETIRED" \
+  --data-urlencode "rule=${RULE:-}" --data-urlencode "window=${WINDOW:-90}" > "${TMPDIR:-/tmp}/relic5-rule.$$.json"
 python3 - "${TMPDIR:-/tmp}/relic5-rule.$$.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1]))
@@ -26,9 +31,13 @@ t = r["triple"]
 print('rule "%s" (key word %r)' % (r["phrase"], r["key"]))
 print("  " + r["line"])
 print("  retired since: " + ", ".join("%s %s (%s)" % (k, str(v)[:10], r["retired_by"][k][:40]) for k, v in r["retired"].items()))
-print("\nrestatements (candidates until bound, #270): %d" % len(r["restatements"]))
+if r.get("chain"):
+    print("\nchain of %s: %d event(s), %d unexplained" % (r["rule"], len(r["chain"]), len(r["unexplained"])))
+    for e in r["chain"]:
+        print("  %s  %s  <- %-10s  %s  %s" % (e["at"][:10], e["id"], e["supersedes"] or "-", "why " + e["why"] if e["why"] else "UNEXPLAINED", e["text"][:70]))
+print("\nrestatements (candidates until a rule event binds them): %d" % len(r["restatements"]))
 for x in r["restatements"]:
-    print("  %s  %-34s  %-40s  then %-3s  now %s" % (x["ts"][:10], x["repo"][:34], x["name"][:40], yes(x["reachable_then"]), yes(x["reachable"])))
+    print("  %s  %-34s  %-40s  then %-3s  now %-3s  %s" % (x["ts"][:10], x["repo"][:34], x["name"][:40], yes(x["reachable_then"]), yes(x["reachable"]), x.get("bound") or "unbound"))
 print("\ncarried by config now: %d" % len(r["reachability"]["carried_now"]))
 for g in r["reachability"]["global"]:
     print("  global %s: %s" % (g["scope"], g["since"]))
@@ -43,6 +52,19 @@ for c in r["contradictions"]:
 print("\ndug for it: %d search chain(s)" % len(r["digs"]))
 for d in r["digs"][:15]:
     print("  %s  %s  %s%s" % (str(d["first"])[:16], d["root"], " | ".join(d["queries"])[:80], "  (found)" if d["found"] else ""))
+if "state" not in r:
+    sys.exit("\n(this hub's build has no rule state yet: it is older than #270)")
+st = r["state"]
+print("\nstate over %d days (since %s): %s" % (st["window_days"], st["since"], st["name"].upper()))
+print("  " + st["evidence"])
+print("  inputs: re-issued %(reissued)s · dug %(dug)s · contradicted %(contradicted)s · relevance %(relevance)s" % st["inputs"])
+print("\nproposals (for a person; nothing is edited): %d" % len(r["proposals"]))
+for p in r["proposals"]:
+    print("  %-8s %s" % (p["kind"], p["target"]))
+    print("      " + p["reason"][:300])
+print("\nsaid and done: %d gap(s)" % len(r["gaps"]))
+for g in r["gaps"]:
+    print("  said %s (%s)  did %s (+%s d)  %-6s %s: %s" % (g["said"], g["term"], g["did"], g["days_after"], g["kind"], g["where"][:50], g["name"][:50]))
 print("\n" + r["reachability"]["note"])
 PY
 rm -f "${TMPDIR:-/tmp}/relic5-rule.$$.json"

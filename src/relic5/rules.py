@@ -6,7 +6,7 @@ eight memory notes in eight repos between 2026-04-02 and 2026-10-24. Given a phr
   restatements  memory notes that carry the phrase's key word, oldest first, each with the repo it was written in and
                 the cwd its project folder encodes. They are CANDIDATES: a phrase cannot tell a restatement from a note
                 that only mentions the word, so none counts as "re-issued" until a relic_rule_event binds it to a rule
-                id (#270). The candidate count is reported next to the triple, never hidden: an unbound restatement is
+                id. The candidate count is reported next to the triple, never hidden: an unbound restatement is
                 itself the sign that the rule has no identity yet.
   config        every current CLAUDE.md / AGENTS.md / SKILL.md section (the config layer) that carries every word of
                 the phrase, and the older wordings of it the hub has seen.
@@ -26,7 +26,11 @@ eight memory notes in eight repos between 2026-04-02 and 2026-10-24. Given a phr
   digs          the recorded search chains (trace.searched) that asked for the key word or landed on one of the
                 rule's notes or sections: an agent that had to dig for a rule shows the rule was not where it worked.
 
-  triple        re-issued N (bound, 0 until #270) · candidates C · dug for M · contradicted K live (of F flagged)
+  triple        re-issued N (the events of the rule's chain) · candidates C · dug for M · contradicted K live (of F flagged)
+
+With rule (an id that has a chain, ruleevents.py, #270): the chain's events come back with it, each restatement says
+which event bound it, and phrase / forbids / retirement dates default to what the chain's newest event gave. Every
+answer ends with the rule's state over a window, the proposals that follow and the said/done gaps (ruleevents.judge).
 """
 import os, re
 from typing import Any
@@ -172,11 +176,20 @@ def own_repos(root: str, notes: list[Json], dirs: set[str]) -> set[str]:
 
 
 def rule(root: str, phrase: str, forbids: list[str] | None = None, since: str | None = None, until: str | None = None,
-         searched: Any = None, retired_at: dict[str, str] | None = None) -> Json:
+         searched: Any = None, retired_at: dict[str, str] | None = None, rule_id: str | None = None, window: int = 90) -> Json:
     from .query import UsageError
+    from . import ruleevents
+    ch: Json | None = None
+    if rule_id and rule_id.strip():   # a rule with a chain (#270): its newest event's phrase, forbids and dates stand in
+        ch = ruleevents.chain(root, rule_id.strip().lower())
+        phrase = phrase or ch["phrase"] or ""
+        forbids = forbids or ch["forbids"]
+        retired_at = {**ch["retired_at"], **(retired_at or {})}
+        if not phrase.strip():
+            raise UsageError(f"rule {ch['rule']} has no phrase yet ({len(ch['events'])} events): pass phrase, or give one to relic_rule_event")
     words = words_of(phrase)
     if not phrase.strip() or not words:
-        raise UsageError("relic_rule needs a phrase: the rule's own words ('tailscale only')")
+        raise UsageError("relic_rule needs a phrase: the rule's own words ('tailscale only'), or rule: an id with a chain")
     key = max(words, key=len)
     forbids = [f.strip() for f in (forbids or []) if f.strip()]
     notes = [n for n in _read(root, "_memory", "notes.parquet") if (not since or n["ts"] >= since) and (not until or n["ts"][:10] <= until)]
@@ -206,6 +219,7 @@ def rule(root: str, phrase: str, forbids: list[str] | None = None, since: str | 
         # then: only what existed when the note was written, by the section's heading date, else when the hub first saw it
         then = sorted({s["scope"] for s in carry if str(s.get("dated") or str(s.get("first_seen"))[:10]) <= n["ts"][:10]})
         rest.append({"ts": n["ts"], "repo": n["cat"], "name": n["title"], "role": n["role"], "link": _link(n),
+                     "bound": ch["bound"].get(_link(n)) if ch else None,
                      "machines": n.get("machines"), "cwd": cwd, "project": project, "origin": n.get("origin"),
                      "names": [t for t in forbids if t.lower() in (n["text"] or "").lower()],
                      "loading": loads, "carried_by": carrying, "carried_then": then,
@@ -300,7 +314,8 @@ def rule(root: str, phrase: str, forbids: list[str] | None = None, since: str | 
     if searched is None:
         from .trace import searched as searched_fn
         searched = searched_fn
-    for q in ([key] + [r["link"] for r in rest] + [c["link"] for c in config]):
+    bound_else = [b for b in (ch["bound"] if ch else {}) if b not in {r["link"] for r in rest}]
+    for q in ([key] + [r["link"] for r in rest] + [c["link"] for c in config] + bound_else):
         try:
             res = searched(root, query=q, limit=1000) if not q.startswith("relic5://") else searched(root, link=q, limit=1000)
         except Exception:
@@ -319,14 +334,17 @@ def rule(root: str, phrase: str, forbids: list[str] | None = None, since: str | 
     live_by = {k: sum(1 for g in live if g["kind"] == k) for k in swept}
     given_terms = [t for t in forbids if retired_by.get(t) == "given"]
     globals_now = [c for c in config if c["global"] and c["current"]]
-    triple = {"reissued": 0, "candidates": len(rest), "dug": len(dug), "contradicted": len(live) if forbids else None,
+    # re-issued: the events of the rule's chain (#270). A restatement no event binds is a candidate, shown beside it.
+    triple = {"reissued": len(ch["events"]) if ch else 0, "candidates": sum(1 for r in rest if not r["bound"]), "dug": len(dug),
+              "contradicted": len(live) if forbids else None,
               "flagged": len(flags) if forbids else None, "swept": swept if forbids else None, "live_by": live_by if forbids else None}
     line = (f"re-issued {triple['reissued']} bound · candidates {triple['candidates']} · dug for {triple['dug']} · "
             + (f"contradicted {len(live)} live ({len(flags)} flagged) of {sum(swept.values()):,} swept: {live_by['config']} of"
                f" {swept['config']:,} config sections, {live_by['commit']} of {swept['commit']:,} commits, {live_by['memory']} of"
                f" {swept['memory']:,} memory notes · retirement dates: {len(given_terms)} given ({', '.join(given_terms) or 'none'}),"
                f" {len(forbids) - len(given_terms)} derived" if forbids else "contradicted ? (pass forbids)"))
-    return {"phrase": phrase, "key": key, "words": words, "forbids": forbids, "triple": triple, "line": line,
+    out: Json = {"rule": ch["rule"] if ch else None, "phrase": phrase, "key": key, "words": words, "forbids": forbids, "triple": triple, "line": line,
+            "chain": ch["events"] if ch else [], "unexplained": ch["unexplained"] if ch else [],
             "restatements": rest, "config": config,
             "reachability": {
                 "carried_now": sorted({c["scope"] for c in config if c["current"]}),
@@ -335,3 +353,6 @@ def rule(root: str, phrase: str, forbids: list[str] | None = None, since: str | 
                 "note": "a heading date is the rule's own claim; 'seen since' is the first push that held the file. relic5"
                         " held no config before its first push, so an earlier absence is not observed."},
             "retired": retired, "retired_by": retired_by, "contradictions": flags, "digs": dug}
+    out |= ruleevents.judge(root, out, ch, notes, window, searched)
+    out["line"] += f" · state {out['state']['name']}"
+    return out

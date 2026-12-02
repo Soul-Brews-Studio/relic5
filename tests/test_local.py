@@ -87,7 +87,7 @@ def test_writes_refused_and_semantic_is_keyword(built):
     rd = local.Reader(built)
     for name, args in (("relic_tag", {"target": "x", "add": ["a"]}), ("relic_found", {"parent": "p", "goal": "g", "found": "f"}),
                        ("relic_saved", {"action": "add", "query": "hub"}), ("relic_hub_memory", {"set": "8GB"}),
-                       ("relic_artifact_put", {"title": "t", "text": "x"})):
+                       ("relic_artifact_put", {"title": "t", "text": "x"}), ("relic_rule_event", {"rule": "net/x", "text": "t"})):
         ok, r = rd.tool(name, args)
         assert not ok and r[0] == "unavailable" and "relic5 serve --root" in r[1], name
     ok, r = rd.tool("relic_search", {"query": "hub", "semantic": True, "vector": [0.6, 0.8]})
