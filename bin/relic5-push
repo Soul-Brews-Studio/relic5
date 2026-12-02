@@ -225,6 +225,8 @@ def key_shaped(text: str) -> "str | None":
         if m:
             return f"{name} line {text.count(chr(10), 0, m.start()) + 1}"
     for m in _RUN.finditer(text):
+        if text[max(0, m.start() - 7):m.start()] in ("sha256-", "sha384-", "sha512-"):
+            continue   # a Subresource Integrity digest (integrity="sha384-..."): it hashes a public file (#295)
         s = m.group(0).strip("/")
         if (m.start() and text[m.start() - 1] == "/") or "/" in s and "://" in text[max(0, m.start() - 200):m.start()]:
             continue   # a URL's path segment, not a value
