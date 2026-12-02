@@ -52,6 +52,8 @@ for c in r["contradictions"]:
 print("\ndug for it: %d search chain(s)" % len(r["digs"]))
 for d in r["digs"][:15]:
     print("  %s  %s  %s%s" % (str(d["first"])[:16], d["root"], " | ".join(d["queries"])[:80], "  (found)" if d["found"] else ""))
+if "state" not in r:
+    sys.exit("\n(this hub's build has no rule state yet: it is older than #270)")
 st = r["state"]
 print("\nstate over %d days (since %s): %s" % (st["window_days"], st["since"], st["name"].upper()))
 print("  " + st["evidence"])
