@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""relic5 calver: the next version, by the /calver skill's scheme (v{yy}.{m}.{d}-alpha.{HMM}, Asia/Bangkok, HMM = the
+wall clock as H*100+M with no leading zero). The skill's own script versions only arra-oracle-skills-cli, so relic5
+carries the same rule for its three files: pyproject.toml, uv.lock (as {yy}.{m}.{d}a{HMM}) and site/public/index.html.
+
+  bin/relic5-calver            # --check: the current version, the newest tag, the next target; nothing written
+  bin/relic5-calver --apply    # write the target into the three files and stop
+
+Like /calver it never commits, pushes or opens a PR: a bump goes in its own PR, apart from code (just calver).
+RELIC5_NOW (an ISO time) sets the clock, for tests."""
+import os, re, subprocess, sys
+from datetime import datetime, timedelta, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+BKK = timezone(timedelta(hours=7))
+
+
+def read(rel):
+    return open(os.path.join(ROOT, rel), encoding="utf-8").read()
+
+
+def current():
+    m = re.search(r'^version = "(\d+\.\d+\.\d+)a(\d+)"', read("pyproject.toml"), re.M)
+    if not m:
+        sys.exit("relic5 calver: pyproject.toml has no version like 26.12.2a906")
+    return m.group(1), int(m.group(2))
+
+
+def target(now):
+    return f"{now.year % 100}.{now.month}.{now.day}", now.hour * 100 + now.minute
+
+
+def main():
+    args = sys.argv[1:]
+    if any(a not in ("--check", "--apply") for a in args):
+        sys.exit(__doc__)
+    v = os.environ.get("RELIC5_NOW")
+    now = (datetime.fromisoformat(v.replace("Z", "+00:00")) if v else datetime.now(timezone.utc)).astimezone(BKK)
+    (cb, cn), (tb, tn) = current(), target(now)
+    key = lambda b, n: tuple(int(x) for x in b.split(".")) + (n,)
+    tags = subprocess.run(["git", "-C", ROOT, "tag", "--list", "v*-alpha.*", "--sort=-creatordate"], capture_output=True, text=True).stdout.split()
+    print(f"current  v{cb}-alpha.{cn}  (pyproject.toml)\nnewest tag  {tags[0] if tags else 'none'}\ntarget   v{tb}-alpha.{tn}  [alpha, {now:%Y-%m-%d %H:%M} Bangkok]")
+    if key(tb, tn) <= key(cb, cn):
+        sys.exit(f"relic5 calver: the target is not after the current version (same minute, or the clock went back): wait a minute")
+    if "--apply" not in args:
+        print("(check mode: nothing written; --apply writes pyproject.toml, uv.lock, site/public/index.html)")
+        return
+    old_p, new_p, old_v, new_v = f"{cb}a{cn}", f"{tb}a{tn}", f"{cb}-alpha.{cn}", f"{tb}-alpha.{tn}"
+    edits = [("pyproject.toml", f'version = "{old_p}"', f'version = "{new_p}"', 1),
+             ("uv.lock", f'name = "relic5"\nversion = "{old_p}"', f'name = "relic5"\nversion = "{new_p}"', 1),
+             ("site/public/index.html", old_v, new_v, None)]
+    texts = {}
+    for rel, old, new, want in edits:   # check all three before writing any
+        s = read(rel)
+        n = s.count(old)
+        if n == 0 or (want and n != want):
+            sys.exit(f"relic5 calver: {rel} holds {old!r} {n} time(s); nothing written")
+        texts[rel] = s.replace(old, new)
+    for rel, s in texts.items():
+        open(os.path.join(ROOT, rel), "w", encoding="utf-8").write(s)
+        print(f"wrote {rel}")
+    print(f"bumped to v{new_v}. Not committed: git switch -c bump-{new_v} && git commit -am 'bump: v{new_v}', then a PR to alpha.")
+
+
+main()

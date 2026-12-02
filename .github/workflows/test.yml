@@ -1,0 +1,22 @@
+# The suite on every PR and on alpha / main (#286: 230+ tests and nothing ran them). Linux, no embed extra, no Rust
+# build: the tests that need a Mac, an installed CLI or a built binary skip themselves or are left out by name below.
+name: test
+on:
+  pull_request:
+  push:
+    branches: [alpha, main]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      # test_backup drives bin/relic5-backup against an installed build (rsync from a hub layout on a Mac)
+      - run: uv run pytest -q --deselect tests/test_backup.py
