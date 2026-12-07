@@ -35,8 +35,9 @@ ASSETS = Path(os.path.expanduser(os.environ.get("RELIC5_ANE2_ASSETS",
                                                 "~/Library/Application Support/ANEEmbed/embeddinggemma-w16")))
 NEG = -1e4   # additive mask
 # Batch-1 packages for a single text (a search query): <seq>x1.mlmodelc, made with ane-oracle tools/ane-embed/
-# convert_gemma1.py --buckets 32x1,64x1 (the same int8 recipe as the 2,048-slot packages). Optional: without them a query
-# fills 1 of the 64 rows of the 32-token package and pays for all 64.
+# convert_gemma1.py --buckets 32x1,64x1,128x1 (the same int8 recipe as the 2,048-slot packages; docs/EMBED-ENGINES.md,
+# Queries). Without them a query fills 1 of the 64 rows of the 32-token package and pays for all 64, which is slower than
+# the GPU: a lone query in mode ane then refuses (encode), so the query policy goes on to the next engine.
 QUERY = Path(os.path.expanduser(os.environ.get("RELIC5_ANE2_QUERY", str(ASSETS / "query"))))
 # The Neural Engine's share of the batches in split mode. Measured on m5 (2026-10-29, 2,252 real chunks, texts/s):
 # GPU alone 83.7, ANE alone 99.1; split at 0.3 134.6, 0.5 101.0/137.3/191.9, 0.6 174.6/137.9,
@@ -200,6 +201,10 @@ def encode(texts: list[str], model: str, kind: str = "document", mode: str | Non
     from .encode import PROMPT
     global _pool
     mode = mode or os.environ.get("RELIC5_ANE2_MODE", "split")
+    if mode == "ane" and kind == "query" and len(texts) == 1 and not any(QUERY.glob("*x1.mlmodelc")):
+        # measured on m5 (2026-12-08, p50): one query 94.8 ms padded to 64 rows, 23.8 ms on the GPU, 2.7 ms on a batch-1 package
+        raise RuntimeError(f"ane2: no batch-1 query packages in {QUERY}: one query would fill 1 of 64 rows, slower than "
+                           "the GPU (docs/EMBED-ENGINES.md, Queries)")
     texts = [PROMPT[kind] + t for t in texts]
     if mode in ("ane", "gpu"):
         rows, vecs, _ = _share(mode, model, texts, (0.0, 1.0))

@@ -114,3 +114,23 @@ def test_one_text_takes_the_batch_1_query_package_when_there_is_one(monkeypatch:
     e.encode(["a b", "c d"])                          # two texts: the 64-row package, as for documents
     e.encode(["w " * 3000])                           # the 2,048 bucket has batch 1 already: never the query package
     assert used == [(32, True, (1, 32)), (64, False, (32, 64)), (32, False, (64, 32)), (2048, False, (1, 2048))]
+
+
+def test_a_lone_query_refuses_the_padded_path_without_query_packages(monkeypatch: Any, tmp_path: Any) -> None:
+    """Without <seq>x1.mlmodelc a search query in mode ane would pay for 64 rows (slower than mps): it fails at once, before
+    any package loads, so the query policy goes on to the next engine. Documents, several texts and split are unchanged."""
+    import pytest
+    monkeypatch.setattr(ane2, "QUERY", tmp_path / "query")   # empty: no batch-1 packages
+    calls: list[tuple[str, int]] = []
+    monkeypatch.setattr(ane2, "_share", lambda kind, model, texts, share: calls.append((kind, len(texts))) or
+                        (list(range(len(texts))), [[1.0]] * len(texts), 0.0))
+    with pytest.raises(RuntimeError, match="no batch-1 query packages"):
+        ane2.encode(["a query"], "m", "query", mode="ane")
+    assert calls == []
+    assert ane2.encode(["a chunk"], "m", "document", mode="ane") == [[1.0]]
+    assert ane2.encode(["q1", "q2"], "m", "query", mode="ane") == [[1.0], [1.0]]
+    assert ane2.encode(["a query"], "m", "query", mode="gpu") == [[1.0]]
+    (tmp_path / "query" / "32x1.mlmodelc").mkdir(parents=True)
+    assert ane2.encode(["a query"], "m", "query", mode="ane") == [[1.0]]
+    assert calls == [("ane", 1), ("ane", 2), ("gpu", 1), ("ane", 1)]
+

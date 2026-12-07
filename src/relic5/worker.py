@@ -45,8 +45,8 @@ class Probe(TypedDict):
 # tie near 2,250 chunks, so anything bigger than an increment goes to gb300 (was 50,000).
 # query: engines a semantic search tries in order (shim.add_vector); the first that answers makes the vector. ane2-ane =
 # ANEEmbedBar's packages on the Neural Engine in the MCP process itself (no app, no port); ane = the ANEEmbedBar app on
-# 11435 (not running since 2026-10-26); mps = sentence-transformers on the GPU. A machine without the packages or
-# coremltools fails ane2-ane at once and goes on to the next.
+# 11435 (not running since 2026-10-26); mps = sentence-transformers on the GPU. A machine without ANEEmbedBar's packages,
+# without the batch-1 query packages (ane2.QUERY) or without coremltools fails ane2-ane at once and goes on to the next.
 POLICY: Policy = {"backlog_gb300": 2500, "small": "ane", "big": "gb300", "query": ["ane2-ane", "ane", "mps"]}
 
 
