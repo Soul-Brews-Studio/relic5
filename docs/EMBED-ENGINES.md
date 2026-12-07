@@ -39,6 +39,103 @@ The `auto` policy follows this: `backlog_gb300 = 2500` in `worker.py` (it was 50
 
 Every engine clears the parity gate (p05 > 0.99), so all of them write into the same `model@hash`.
 
+## Queries: one text at a time (measured 2026-12-08)
+
+A semantic `relic_search` embeds its query inside the `relic5-core mcp` process, one text per call, with the `query`
+engines of the policy in order. Before this change the first one was `ane`, the ANEEmbedBar app on 11435, which has not
+run since 2026-10-26, so every query ran on `mps`. The engine `ane2-ane` runs ANEEmbedBar's packages in that process
+instead. A query is one short text, and the 32-token package has 64 rows, so it pays for 64 texts. A batch-1 package of
+the same model (same int8 recipe, one row) is what makes the Neural Engine worth it:
+
+| one query on | p50 ms | p95 ms | what runs |
+|---|---|---|---|
+| `ane2-ane` + batch-1 packages | 2.7 | 5.4 | 1 row on the Neural Engine |
+| `ane2-ane`, no batch-1 packages | 94.8 | 103.9 | 1 of the 64 rows of the 32-token package |
+| `ane2-gpu` | 23.8 | 79.8 | ane2's torch module on the GPU |
+| `mps` (sentence-transformers) | 37.3 | 84.6 | the path every query took before |
+
+- **Next to an LLM on the GPU** (MLX Qwen3-4B 4-bit, both for the same 30 s): one query took 3.7 ms on the
+  batch-1 package and 80.8 ms on `mps`; the LLM made 73.9 and 69.4 tokens/s.
+- **Nearly the same results, not identical.** relic5's eval sets (`tests/eval`: semantic.json, 6 queries, and the
+  paraphrase and known sets `generate.py` builds from the local hub, 20 and 200 queries) find the wanted session in the
+  top 10 for 121 of 226 queries with an `mps` query vector and 118 with an ANE one, one fewer in each set, MRR lower in
+  each set; `ane2-gpu` matches `mps` on every number. The ANE vector is 0.9978–0.9995 cosine from the `mps` one (the
+  packages are int8 weights, 16-bit activations; the GPU half of ane2 is float32), enough to move a few hits out of the
+  top 10. The batch-1 package gives the 64-row package's vector (cosine 1.0000). Query by query, each engine run twice on the same 226 queries: every rank repeated
+  exactly; mps found 7 queries the ANE vector missed and the ANE vector 4 that mps missed; of the 114 both found, 104
+  kept the same rank, 4 ranked better on the ANE and 6 worse.
+  If that is too many, put `mps` first: `[embed] query = ["mps"]` in `~/.config/relic5/config.toml`.
+- **Memory of one MCP process:** with `mps`, every MCP process that has embedded a query holds the model on the GPU,
+  1,193 MB of GPU memory each (on m5 at one moment: 4 of 24 relic5 MCP processes, 4,772 MB together). The batch-1 ANE
+  package holds none.
+- **The first query of a fresh process** (a probe run several times in a row): building the `ane2` engine (tokenizer,
+  `import coremltools`) took 26.3 s in the first process and 5.5–5.8 s in the next ones (the first one's extra 20 s was
+  not traced); loading the 32-token batch-1 package and embedding the query then took 0.17–0.37 s. Process start to
+  first vector after the first process: 5.8 s on the ANE, 6.3–6.5 s on `mps` (which loads the model onto the GPU). A
+  package's first load ever compiles it for the Neural Engine: 12.1 s for the 64-token and 16.2 s for the 128-token
+  batch-1 package on m5. A later process loaded all three and embedded one text with each in 0.9 s, consistent with
+  macOS keeping the compiled program between processes.
+- **Without the batch-1 packages** a lone query in mode `ane` refuses at once (`RuntimeError`), so the policy goes on to
+  `ane` and then `mps`: a Mac without them is never slower than before.
+
+### Build the batch-1 packages
+
+ane-oracle's converter, the same recipe as ANEEmbedBar's packages, one row:
+
+```
+cd /tmp && uv run --no-project --python 3.12 --with sentence-transformers==6.2.0 --with torch==2.14.1 \
+  --with transformers==5.20.2 --with coremltools==9.0 --with pillow \
+  python <ane-oracle>/tools/ane-embed/convert_gemma1.py --model unsloth/embeddinggemma-300m \
+  convert --buckets 32x1,64x1,128x1 --out <dir>
+Q=~/Library/Application\ Support/ANEEmbed/embeddinggemma-w16/query; mkdir -p "$Q"
+for s in 32 64 128; do
+  xcrun coremlcompiler compile <dir>/eg1-w16-${s}x1.mlpackage <dir>
+  mv <dir>/eg1-w16-${s}x1.mlmodelc "$Q/${s}x1.mlmodelc"
+done
+```
+
+Each package is 98 MB; on m5 the 32- and 64-token ones took 66 s and 88 s to convert. `RELIC5_ANE2_QUERY=<dir>`
+points ane2 at another folder. A query longer than 128 tokens uses the 2,048-slot packages, as before.
+
+## Indexing while the GPU serves an LLM, and mode `queue` (measured 2026-12-08)
+
+m5's hub indexes with `ane2` split 0.7 (`small = big = "ane2"`). Two things changed since 2026-10-29: the two engines
+now run at about the same speed on this machine, and the GPU may be serving an LLM while relic5 embeds. Measured with
+ane2's own code on 2,048 book chunks of ~400 characters, in 30 s windows, three rounds in rotated order, median; the
+GPU was about 91 % busy with other work throughout, so read ratios, not peaks. Two ways:
+
+- **Whole calls** (`encode()` with 1,024 texts at a time, again and again, as `relic5 embed` calls it with its backlog;
+  only calls that ended inside the window count). `split`, `ane` and `gpu` ran alpha's code, `queue` this branch's.
+- **Batch by batch** (an earlier run that timed ane2's engines one batch at a time; its `split` called `encode()` on
+  256-text slices, and its shared queue was a harness of the same design as mode `queue`, not this branch's code).
+
+| embeddings, texts/s (median of 3) | whole calls, alone | whole calls, beside an LLM on the GPU (texts/s · LLM tok/s) | batch by batch, alone |
+|---|---|---|---|
+| ANE only (`ane2-ane`) | 127.5 | 107.2 · 50.4 | 123.3 |
+| GPU only (`ane2-gpu`) | 103.5 | not run | 106.6 |
+| split 0.7 (`ane2`, today) | 174.6 | 121.9 · 26.5 | 134.1 |
+| queue (`ane2-queue`) | 196.1 | 154.0 · 54.2 | 194.6 |
+
+The LLM is Qwen3-4B (MLX 4-bit; 100.5 tok/s alone in the same rounds, 61.1 / 101.8 / 100.5).
+
+- **Alone, the queue was ahead of split**: whole calls 214.4 / 196.1 / 178.1 against 171.3 / 174.6 / 177.8 (1.12x on the medians; the
+  third round a tie), batch by batch 194.6 / 188.4 / 213.0 against 107.1 / 158.6 / 134.1 (1.45x, every round).
+- **Why split loses when the GPU is free.** A call ends when both shares are done. With the engines at about the same
+  speed, 70 % of the batches on the ANE take about twice as long as 30 % on the GPU, so the GPU finishes and waits. In
+  the 2026-12-08 02:15 refresh (36,203 chunks), a `sample` of the GPU process found its main thread in `far.result()`
+  in all 7,191 samples. Mode `queue` needs no share: each engine takes the next batch when it is free, longest first.
+- **Beside an LLM on the GPU no order held in every round.** Whole calls, embeddings · LLM tok/s per round:
+  split 148.2 · 57.6, 91.5 · 25.0, 121.9 · 26.5; queue 99.0 · 22.9, 154.0 · 54.2, 167.4 · 60.1; ANE only
+  110.9 · 69.8, 72.2 · 43.7, 107.2 · 50.4. The queue was ahead of split on both counts in rounds 2 and 3 and behind on
+  both in round 1, and the batch-by-batch run showed the same pattern. The GPU LLM alone swung 61.1 / 101.8 / 100.5 tok/s with
+  the other work on the GPU, so measure on your own machine before picking.
+- **With the LLM on the ANE** (anemll ctx1024, 16.5 tok/s alone, batch by batch): embeddings on the GPU kept it at
+  14.9 tok/s, embeddings on the ANE cut it to 4.5, in every round.
+- These calls held 1,024 texts so that a 30 s window fits several; the 02:15 refresh made one call of 36,203.
+
+The default stays `split`; `RELIC5_ANE2_MODE=queue` or `small`/`big = "ane2-queue"` in `~/.config/relic5/config.toml`
+selects the queue.
+
 ## Things found on the way
 
 - **Plain Gemma does not run in float16.** The residual stream peaks at 161,809 in layer 23, above float16's maximum of 65,504. In float16 all 152 test texts came out NaN.
@@ -56,4 +153,5 @@ relic5 embed --engine ane2 --limit 5000     # m5: ANE + GPU, ANE share 0.7
 relic5 embed --engine gb300                 # gb300 over ssh
 ```
 
-PRs: #259 (engine `ane2`), #265 (gb300 fix), and this one (policy threshold + this report).
+PRs: #259 (engine `ane2`), #265 (gb300 fix), #266 (policy threshold + this report), and the branch
+`ane2-query-in-process` (the Queries and `queue` sections).
