@@ -51,3 +51,66 @@ def test_golden_split_deals_every_batch_to_exactly_one_engine(monkeypatch: Any, 
         ane_rows, _ = e.encode(texts, (0.0, a))
         gpu_rows, _ = e.encode(texts, (a, 1.0))
         assert sorted(ane_rows + gpu_rows) == list(range(1000))
+
+
+def test_a_package_is_loaded_on_its_first_use_only(monkeypatch: Any, tmp_path: Any) -> None:
+    """A query process needs one shape (the 32-token package): it must not load all nine at start."""
+    import sys
+    import types
+    e = engine(monkeypatch, tmp_path)
+    e.ml = {}
+    loads: list[str] = []
+
+    class Compiled:
+        def __init__(self, path: str, units: Any) -> None:
+            loads.append(path.rsplit("/", 1)[-1])
+
+    fake = types.SimpleNamespace(models=types.SimpleNamespace(CompiledMLModel=Compiled),
+                                 ComputeUnit=types.SimpleNamespace(CPU_AND_NE="ne"))
+    monkeypatch.setitem(sys.modules, "coremltools", fake)
+    first = e.package(32)
+    assert e.package(32) is first and loads == ["32.mlmodelc"]
+    e.package(64)
+    assert loads == ["32.mlmodelc", "64.mlmodelc"]
+
+
+def test_engine_names_pick_the_ane2_mode(monkeypatch: Any) -> None:
+    """ane2 keeps RELIC5_ANE2_MODE (split by default); ane2-ane / ane2-gpu / ane2-split name the mode."""
+    from relic5 import encode as E
+    seen: list[Any] = []
+
+    def fake(texts: list[str], model: str, kind: str = "document", mode: Any = None) -> list[list[float]]:
+        seen.append((kind, mode))
+        return [[1.0] for _ in texts]
+
+    monkeypatch.setattr(ane2, "encode", fake)
+    for name in ("ane2", "ane2-ane", "ane2-gpu", "ane2-split"):
+        assert E.encode(["x"], "m", kind="query", engine=name) == [[1.0]]
+    assert seen == [("query", None), ("query", "ane"), ("query", "gpu"), ("query", "split")]
+
+
+def test_one_text_takes_the_batch_1_query_package_when_there_is_one(monkeypatch: Any, tmp_path: Any) -> None:
+    """A search query is one text: with <seq>x1.mlmodelc in RELIC5_ANE2_QUERY it runs one row, not 1 of the 64 rows of
+    the 32-token package; without it, or for a longer text, or for a batch of texts, the 2,048-slot packages as before."""
+    e = engine(monkeypatch, tmp_path)
+    q = tmp_path / "query"
+    (q / "32x1.mlmodelc").mkdir(parents=True)
+    monkeypatch.setattr(ane2, "QUERY", q)
+    e.table, e.d1, e.d2 = np.ones((4, 768), np.float16), np.eye(768, dtype=np.float32), np.eye(768, dtype=np.float32)
+    used: list[tuple[int, bool, tuple[int, ...]]] = []
+
+    class Pkg:
+        def __init__(self, seq: int, one: bool) -> None:
+            self.seq, self.one = seq, one
+
+        def predict(self, x: dict[str, Any]) -> dict[str, Any]:
+            b, s, h = x["embeds"].shape
+            used.append((self.seq, self.one, (b, s)))
+            return {"hidden": np.ones((b, h, 1, s), np.float16)}
+
+    monkeypatch.setattr(e, "package", lambda seq, one=False: Pkg(seq, one))
+    e.encode(["one short query"])                     # 32-token bucket, query package present: 1 row
+    e.encode(["w " * 40])                             # 64-token bucket, no 64x1 package: the full 32-row package
+    e.encode(["a b", "c d"])                          # two texts: the 64-row package, as for documents
+    e.encode(["w " * 3000])                           # the 2,048 bucket has batch 1 already: never the query package
+    assert used == [(32, True, (1, 32)), (64, False, (32, 64)), (32, False, (64, 32)), (2048, False, (1, 2048))]

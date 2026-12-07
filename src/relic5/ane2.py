@@ -34,6 +34,10 @@ HF = {"unsloth--embeddinggemma-300m@806f5f90": "unsloth/embeddinggemma-300m"}
 ASSETS = Path(os.path.expanduser(os.environ.get("RELIC5_ANE2_ASSETS",
                                                 "~/Library/Application Support/ANEEmbed/embeddinggemma-w16")))
 NEG = -1e4   # additive mask
+# Batch-1 packages for a single text (a search query): <seq>x1.mlmodelc, made with ane-oracle tools/ane-embed/
+# convert_gemma1.py --buckets 32x1,64x1 (the same int8 recipe as the 2,048-slot packages). Optional: without them a query
+# fills 1 of the 64 rows of the 32-token package and pays for all 64.
+QUERY = Path(os.path.expanduser(os.environ.get("RELIC5_ANE2_QUERY", str(ASSETS / "query"))))
 # The Neural Engine's share of the batches in split mode. Measured on m5 (2026-10-29, 2,252 real chunks, texts/s):
 # GPU alone 83.7, ANE alone 99.1; split at 0.3 134.6, 0.5 101.0/137.3/191.9, 0.6 174.6/137.9,
 # 0.7 151.6/151.9/151.1, 0.8 131.5/132.1. 0.7 is the best mean, and the steadiest.
@@ -103,15 +107,28 @@ class Engine:
         if kind == "gpu":
             self.net = net(model).to("mps")
             return
-        import coremltools as ct
+        import coremltools  # noqa: F401  (a Mac without it fails here, at load, not at its first batch)
         man = json.loads((ASSETS / "manifest.json").read_text())
-        if man["hf_model"] != HF[model]:
-            raise SystemExit(f"ane2: {ASSETS} holds {man['hf_model']}, not {HF[model]}")
-        self.ml = {s: ct.models.CompiledMLModel(str(ASSETS / "compiled" / f"{s}.mlmodelc"), ct.ComputeUnit.CPU_AND_NE)
-                   for _, s in self.buckets}
+        if man["hf_model"] != HF[model]:   # an exception, not SystemExit: the query path tries the next engine
+            raise RuntimeError(f"ane2: {ASSETS} holds {man['hf_model']}, not {HF[model]}")
+        # each (batch, seq) package is loaded on its first use: a query process needs the 32-token one only, a
+        # document run loads the others as its batches reach them (the same calls, later)
+        self.ml: dict[tuple[int, bool], Any] = {}
         self.table = np.memmap(ASSETS / "embed_scaled.f16", dtype=np.float16, mode="r").reshape(man["vocab"], man["hidden"])
         self.d1 = np.fromfile(ASSETS / "dense1.f32", dtype=np.float32).reshape(man["dense1"])
         self.d2 = np.fromfile(ASSETS / "dense2.f32", dtype=np.float32).reshape(man["dense2"])
+
+    def package(self, seq: int, one: bool = False) -> Any:
+        """The compiled package of this seq bucket (one: its batch-1 query package), on the Neural Engine, loaded once."""
+        if (seq, one) not in self.ml:
+            import coremltools as ct
+            path = QUERY / f"{seq}x1.mlmodelc" if one else ASSETS / "compiled" / f"{seq}.mlmodelc"
+            self.ml[(seq, one)] = ct.models.CompiledMLModel(str(path), ct.ComputeUnit.CPU_AND_NE)
+        return self.ml[(seq, one)]
+
+    def one(self, seq: int) -> bool:
+        """Is there a batch-1 package for this seq bucket?"""
+        return (QUERY / f"{seq}x1.mlmodelc").exists()
 
     def jobs(self, texts: list[str]) -> list[tuple[int, int, list[int]]]:
         """Bucketed jobs over all texts: [(batch, seq, [row indices])], shortest first."""
@@ -128,7 +145,9 @@ class Engine:
             import torch
             with torch.no_grad():
                 return self.net(torch.tensor(ids, device="mps").long(), torch.tensor(mask, device="mps").long()).float().cpu().numpy()
-        out = self.ml[ids.shape[1]].predict({"embeds": self.table[ids], "mask": mask.astype(np.float16)})
+        b, seq = ids.shape   # fewer rows than the bucket's own batch: the batch-1 query package
+        one = b < next(bb for bb, ss in self.buckets if ss == seq)
+        out = self.package(seq, one).predict({"embeds": self.table[ids], "mask": mask.astype(np.float16)})
         h = np.asarray(out["hidden"], dtype=np.float32)[:, :, 0, :]          # [B, 768, S]
         w = mask.astype(np.float32)[:, None, :]
         v = ((h * w).sum(2) / np.maximum(w.sum(2), 1.0)) @ self.d1 @ self.d2
@@ -147,8 +166,9 @@ class Engine:
             batch = [texts[j] for j in part]
             if self.kind == "gpu":   # the GPU takes any shape: pad only to the longest text in the batch
                 enc = self.tok(batch, padding="longest", truncation=True, max_length=s, return_tensors="np")
-            else:                    # the Neural Engine needs the package's fixed (batch, seq)
-                enc = self.tok(batch + [""] * (b - len(part)), padding="max_length", truncation=True, max_length=s,
+            else:                    # the Neural Engine needs the package's fixed (batch, seq); one text alone takes
+                rows_ = 1 if len(part) == 1 and self.one(s) else b   # the batch-1 package when there is one
+                enc = self.tok(batch + [""] * (rows_ - len(part)), padding="max_length", truncation=True, max_length=s,
                                return_tensors="np")
             v = self.run(enc["input_ids"].astype(np.int32), enc["attention_mask"].astype(np.int32))[:len(part)]
             rows += part
