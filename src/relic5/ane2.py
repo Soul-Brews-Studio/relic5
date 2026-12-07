@@ -24,7 +24,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator
 
 if TYPE_CHECKING:
     import torch
@@ -98,6 +98,12 @@ def tokenizer(model: str) -> Any:
     return tok
 
 
+def _drawn(jobs: list[tuple[int, int, list[int]]], take: Callable[[], int]) -> Iterator[tuple[int, int, list[int]]]:
+    """Queue mode: the batches one engine draws from the shared counter, until the numbers pass the last batch."""
+    while (k := take()) < len(jobs):
+        yield jobs[k]
+
+
 class Engine:
     """One engine: 'ane' (ANEEmbedBar's packages on the Neural Engine, fixed shapes) or 'gpu' (torch on MPS)."""
 
@@ -155,15 +161,22 @@ class Engine:
         return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
 
     def encode(self, texts: list[str], share: tuple[float, float] = (0.0, 1.0),
-               tick: Callable[[int], None] | None = None) -> tuple[list[int], list[list[float]]]:
-        """Vectors for this engine's share of the batches: (row indices, unit vectors). texts carry their prompt."""
+               tick: Callable[[int], None] | None = None,
+               take: Callable[[], int] | None = None) -> tuple[list[int], list[list[float]]]:
+        """Vectors for this engine's share of the batches: (row indices, unit vectors). texts carry their prompt.
+        take (queue mode): the next batch number on a counter both engines share; this engine runs every batch it
+        draws, longest first, until the numbers pass the last batch. Without it, the golden-ratio share."""
         import numpy as np
         lo, hi = share
         rows: list[int] = []
         out: list[list[float]] = []
-        for n, (b, s, part) in enumerate(self.jobs(texts)):
-            if not lo <= (n * PHI) % 1 < hi:
-                continue
+        jobs = self.jobs(texts)
+        if take is None:
+            mine: Iterable[tuple[int, int, list[int]]] = (job for n, job in enumerate(jobs) if lo <= (n * PHI) % 1 < hi)
+        else:   # longest first, so the batches left at the end, when one engine may wait for the other, are short
+            jobs.reverse()
+            mine = _drawn(jobs, take)
+        for b, s, part in mine:
             batch = [texts[j] for j in part]
             if self.kind == "gpu":   # the GPU takes any shape: pad only to the longest text in the batch
                 enc = self.tok(batch, padding="longest", truncation=True, max_length=s, return_tensors="np")
@@ -192,14 +205,37 @@ def _share(kind: str, model: str, texts: list[str], share: tuple[float, float]) 
 
 
 _pool: ProcessPoolExecutor | None = None
+_counter: Any = None   # queue mode: the batch counter both processes draw from (a multiprocessing Value)
+
+
+def _init(counter: Any) -> None:
+    """The child's start: keep the shared counter (a Value reaches a spawned process only at its start)."""
+    global _counter
+    _counter = counter
+
+
+def _take() -> int:
+    with _counter.get_lock():
+        _counter.value += 1
+        return int(_counter.value) - 1
+
+
+def _queue(kind: str, model: str, texts: list[str]) -> tuple[list[int], list[list[float]], float]:
+    """Queue mode: this engine runs whichever batch is next on the shared counter, until none is left."""
+    if kind not in _engines:
+        _engines[kind] = Engine(kind, model)
+    t = time.time()
+    rows, vecs = _engines[kind].encode(texts, take=_take)
+    return rows, vecs, time.time() - t
 
 
 def encode(texts: list[str], model: str, kind: str = "document", mode: str | None = None,
            ane_share: float | None = None) -> list[list[float]]:
-    """-> unit vectors in input order. mode: split (Neural Engine in a child process + GPU here, the default) | ane | gpu.
-    ane_share: the Neural Engine's fraction of the batches in split mode (RELIC5_ANE2_SHARE, default ANE_SHARE)."""
+    """-> unit vectors in input order. mode: split (Neural Engine in a child process + GPU here, the default) | queue
+    (the same two processes, each takes the next batch when it is free) | ane | gpu. ane_share: the Neural Engine's
+    fraction of the batches in split mode (RELIC5_ANE2_SHARE, default ANE_SHARE)."""
     from .encode import PROMPT
-    global _pool
+    global _pool, _counter
     mode = mode or os.environ.get("RELIC5_ANE2_MODE", "split")
     if mode == "ane" and kind == "query" and len(texts) == 1 and not any(QUERY.glob("*x1.mlmodelc")):
         # measured on m5 (2026-12-08, p50): one query 94.8 ms padded to 64 rows, 23.8 ms on the GPU, 2.7 ms on a batch-1 package
@@ -209,11 +245,21 @@ def encode(texts: list[str], model: str, kind: str = "document", mode: str | Non
     if mode in ("ane", "gpu"):
         rows, vecs, _ = _share(mode, model, texts, (0.0, 1.0))
     else:
-        a = float(ane_share if ane_share is not None else os.environ.get("RELIC5_ANE2_SHARE", ANE_SHARE))
         if _pool is None:
-            _pool = ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn"))
-        far = _pool.submit(_share, "ane", model, texts, (0.0, a))
-        rows, vecs, _ = _share("gpu", model, texts, (a, 1.0))
+            ctx = get_context("spawn")
+            _counter = ctx.Value("q", 0)
+            _pool = ProcessPoolExecutor(max_workers=1, mp_context=ctx, initializer=_init, initargs=(_counter,))
+        if mode == "queue":
+            # measured on m5 (2026-12-08, 2,048 book chunks, 30 s windows, median of 3): ANE alone 123.3, GPU alone
+            # 106.6 texts/s; split 0.7 134.1 (the GPU waits for the ANE's 70 %), a shared queue 194.6
+            with _counter.get_lock():
+                _counter.value = 0
+            far = _pool.submit(_queue, "ane", model, texts)
+            rows, vecs, _ = _queue("gpu", model, texts)
+        else:
+            a = float(ane_share if ane_share is not None else os.environ.get("RELIC5_ANE2_SHARE", ANE_SHARE))
+            far = _pool.submit(_share, "ane", model, texts, (0.0, a))
+            rows, vecs, _ = _share("gpu", model, texts, (a, 1.0))
         r2, v2, _ = far.result()
         rows, vecs = rows + r2, vecs + v2
     out: list[list[float]] = [[] for _ in texts]

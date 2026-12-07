@@ -134,3 +134,30 @@ def test_a_lone_query_refuses_the_padded_path_without_query_packages(monkeypatch
     assert ane2.encode(["a query"], "m", "query", mode="ane") == [[1.0]]
     assert calls == [("ane", 1), ("ane", 2), ("gpu", 1), ("ane", 1)]
 
+
+def test_queue_mode_runs_every_batch_once_on_whichever_engine_is_free(monkeypatch: Any, tmp_path: Any) -> None:
+    """Queue mode: both engines draw batch numbers from one counter, longest batches first, and each runs what it draws.
+    Every batch runs exactly once, the faster engine takes more, and a lone engine takes all (here: two threads)."""
+    import itertools
+    import threading
+    import time
+    texts = [("w " * (1 + i % 70)) for i in range(1000)]
+    monkeypatch.setattr(ane2, "QUERY", tmp_path / "none")   # no batch-1 packages: every batch at its own shape
+    engines = {"ane": engine(monkeypatch, tmp_path), "gpu": engine(monkeypatch, tmp_path)}
+    for name, delay in (("ane", 0.001), ("gpu", 0.004)):
+        engines[name].run = lambda ids, mask, d=delay: time.sleep(d) or np.ones((len(ids), 1))   # type: ignore[method-assign]
+    take = itertools.count().__next__
+    got: dict[str, list[int]] = {}
+
+    def work(name: str) -> None:
+        got[name] = engines[name].encode(texts, take=take)[0]
+
+    threads = [threading.Thread(target=work, args=(n,)) for n in engines]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(got["ane"] + got["gpu"]) == list(range(1000))
+    assert len(got["ane"]) > len(got["gpu"]) > 0
+    alone = engines["ane"].encode(texts, take=itertools.count().__next__)[0]
+    assert sorted(alone) == list(range(1000)) and len(texts[alone[0]].split()) > 64   # longest first
