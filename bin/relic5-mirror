@@ -11,8 +11,8 @@
 #
 # Sealed months: a sealed month's files no longer change, so rsync's size + time check skips them; in practice each
 # moves once. The open month and the search index are re-sent as they change. The search index is a set of
-# generation folders plus pointer files (index/_search/*.json); the pointers go last, so the mirror never points at
-# a generation it does not hold yet.
+# generation folders plus pointer files (index/_search/*.json); the pointers are read first and sent last, so the
+# mirror never points at a generation it does not hold.
 #
 # Never copied: app/ (the mirror's own code checkout), logs/ (each hub keeps its own), switch/, backups/. The mirror
 # makes no backups and no offsite copies; it is rebuilt from the hub by running sync again.
@@ -57,10 +57,15 @@ PY
   keep=(--exclude=/app --exclude=/logs --exclude=/switch --exclude=/backups --exclude=.DS_Store)
   del=(); [ "$arg" = prune ] && del=(--delete)
   remote "mkdir -p \$HOME/relic5"
+  # the pointers as they are NOW: they name generations that exist at this moment. The hub may build a new
+  # generation while the data pass runs; rsync listed its files before that, so pointers read afterwards would name
+  # a generation the mirror did not get (seen on the first real run, 2026-12-18: every search came back empty).
+  snap=$(mktemp -d); trap 'rm -rf "$snap"' EXIT
+  cp -p "$ROOT"/index/_search/*.json "$snap"/ 2>/dev/null || true
   echo "1/2 data (pointer files held back)"
   rsync -a --partial --stats ${del[@]+"${del[@]}"} "${keep[@]}" --exclude='/index/_search/*.json' "$ROOT/" "$host:relic5/" | grep -E 'files transferred|transferred file size|^Total file size' || true
-  echo "2/2 search index pointers"
-  rsync -a "$ROOT/index/_search/" "$host:relic5/index/_search/" --include='/*.json' --exclude='*'
+  echo "2/2 search index pointers (as they were when this sync began)"
+  rsync -a "$snap/" "$host:relic5/index/_search/"
   echo "synced to $host:relic5/ ($(date '+%F %T'))"
   ;;
 serve)
@@ -117,7 +122,7 @@ PLIST
     D=gui/\$(id -u); launchctl print \$D >/dev/null 2>&1 || D=user/\$(id -u)
     launchctl bootout \$D/$LABEL 2>/dev/null || true
     launchctl bootstrap \$D \$P
-    curl -fsS -m 10 --retry 30 --retry-delay 2 --retry-connrefused -o /dev/null http://127.0.0.1:$PORT/api/status
+    curl -fs -m 10 --retry 30 --retry-delay 2 --retry-connrefused -o /dev/null http://127.0.0.1:$PORT/api/status
     echo \"mirror serves on \$HOSTS port $PORT (launchd \$D/$LABEL), code \$(git -C \$A describe --tags --always)\""
   ;;
 stop)
