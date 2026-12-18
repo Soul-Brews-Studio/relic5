@@ -179,3 +179,39 @@ def test_missing_hands_memory_notes_to_the_worker(tmp_path):
     (tmp_path / "parts").mkdir()
     m = vec.missing(str(tmp_path), duckdb.connect(), "g--m@00000000", limit=10)
     assert m["pending"] == 2 and [r["key"] for r in m["rows"]] == ["n2", "n1"]
+
+
+
+def test_vector_reads_fit_a_cap_smaller_than_the_vectors(tmp_path):
+    """#347: a 16 GB hub at the default 6 GB cap answered /api/probe with 500. The memory notes' map (5 s after start and
+    after every embed) and the pending count (/api/pending) carried every stored vector through a GROUP BY; the probe
+    beside them found the cap used up. Here the store holds ~120 MB of vectors and DuckDB gets 48 MB, no temp directory."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from relic5 import universe
+    root = str(tmp_path)
+    d, v = tmp_path / "parts" / "m5" / "text", tmp_path / "vectors" / M
+    d.mkdir(parents=True), v.mkdir(parents=True)
+    (tmp_path / "index" / "_memory").mkdir(parents=True)
+    w = duckdb.connect()
+    w.execute(f"""COPY (SELECT 'k' || i AS msgkey, 0 AS chunk, 'k' || i AS key, '2026-10' AS month, 's' || (i % 50) AS sid,
+                         '2026-10-01T00:00:00Z' AS ts, '2026-10-01T07:00:00' AS ts_th, 'user' AS role, 'claude' AS engine,
+                         'chat' AS cat, repeat('x', 100) AS text FROM range(40000) t(i)) TO '{d}/2026-10.parquet' (FORMAT parquet)""")
+    w.execute(f"""COPY (SELECT 'k' || i AS key, list_transform(range(768), j -> ((i + j) % 7)::FLOAT) AS vector
+                         FROM range(39990) t(i)) TO '{v}/seed-test.parquet' (FORMAT parquet)""")
+    pq.write_table(pa.table({"key": ["k1", "k2", "k3"], "msgkey": ["k1", "k2", "k3"], "ts": ["2026-10-01"] * 3,
+                             "role": ["memory-feedback"] * 3, "cat": ["p"] * 3, "title": ["a", "b", "c"],
+                             "machines": [["m5"]] * 3, "text": ["x"] * 3}), tmp_path / "index" / "_memory" / "notes.parquet")
+    con = duckdb.connect(":memory:", config={"memory_limit": "48MB", "threads": 2})
+
+    class R:   # what memory_map needs of Relic5
+        parts = Parts(root)
+        def __init__(self): self.con = con
+        def _rows(self, q):
+            cur = con.execute(q)
+            return [dict(zip([c[0] for c in cur.description], r)) for r in cur.fetchall()]
+
+    m = universe.memory_map(R(), M)
+    assert m["embedded"] == 3 and len(m["points"]) == 3
+    assert vec.missing(root, con, M, limit=5)["pending"] == 10
+    assert len(vec.probe_rows(root, con, M, n=20)) == 20

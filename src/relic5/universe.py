@@ -344,7 +344,6 @@ def memory_map(relic: "Relic5", model: str | None = None) -> Json:
     from . import vec as V
     root = relic.parts.root
     mem = os.path.join(root, "index", "_memory", "notes.parquet")
-    have = V.vectors_sql(root, model or V.DEFAULT)
     if not rfs.exists(mem):
         return {"model": model or V.DEFAULT, "notes": 0, "embedded": 0, "explained": [], "points": []}
     m = mem.replace("'", "''")
@@ -353,11 +352,14 @@ def memory_map(relic: "Relic5", model: str | None = None) -> Json:
     hit = _get(relic, key)
     if hit is not None:
         return hit
+    # only the notes' own vectors: joining every vector of the store held ~1.5 M of them in one hash table, past a 6 GB hub's
+    # DuckDB cap; this runs 5 s after the hub starts and after every embed, so a probe beside it failed too (#347)
+    have = V.vectors_within(root, model or V.DEFAULT, f"SELECT key FROM read_parquet('{m}')")
     if have is None:
         return {"model": model or V.DEFAULT, "notes": total, "embedded": 0, "explained": [], "points": []}
     cur = relic.con.cursor()
     rows = cur.execute(f"""SELECT n.msgkey, n.ts, n.role, n.cat, n.title, n.machines, v.vector::FLOAT[] AS vector
-                           FROM read_parquet('{m}') n JOIN (SELECT key, any_value(vector) AS vector FROM {have} GROUP BY key) v USING (key)""").fetchall()
+                           FROM read_parquet('{m}') n JOIN {have} v USING (key)""").fetchall()
     if not rows:
         return {"model": model or V.DEFAULT, "notes": total, "embedded": 0, "explained": [], "points": []}
     vecs = np.asarray([r[6] for r in rows], dtype=np.float32)
