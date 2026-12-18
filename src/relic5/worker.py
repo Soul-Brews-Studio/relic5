@@ -133,8 +133,7 @@ def note(state: str, message: str, **kw: object) -> None:
     """One JobEvent in the hub's logs/jobs.jsonl: the policy decision and the outcome."""
     ev = {"job": f"embed-{socket.gethostname().split('.')[0].lower()}-{os.getpid()}", "verb": "embed", "state": state,
           "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "pid": os.getpid(), "host": socket.gethostname(), "message": message, **kw}
-    subprocess.run(["ssh", "-o", "BatchMode=yes", hubssh.need(), "mkdir -p ~/relic5/logs && cat >> ~/relic5/logs/jobs.jsonl"],
-                   input=json.dumps(ev) + "\n", text=True, timeout=30)
+    hubssh.sh("mkdir -p ~/relic5/logs && cat >> ~/relic5/logs/jobs.jsonl", input=json.dumps(ev) + "\n", text=True, timeout=30)
 
 
 def run(url: str, model: str, limit: int = 5000, prefixes: str = "", engine: str = "mps",
@@ -159,16 +158,18 @@ def run(url: str, model: str, limit: int = 5000, prefixes: str = "", engine: str
                                        "machine": me, "at": time.strftime("%FT%T%z"), "model": model})
     pq.write_table(tab, tmp)
     dest = f"relic5/vectors/{model}/"
-    subprocess.run(["rsync", "-a", "--timeout=120", tmp, f"{hubssh.need()}:{dest}.{name}"], check=True)
+    hubssh.put(tmp, f"{dest}.{name}")   # a plain copy when this machine is the hub (hub-ssh: local)
     # publish by rename on the hub, so the index never reads half a shard
     # the vector tables rebuild on the hub after this returns (index --wait queues behind a running one); waiting
     # here made a 100-chunk embed a 60 s step (2026-10-24). RELIC5_EMBED_WAIT=1 keeps the old, blocking behaviour.
-    # white's docker hub by default; a hub elsewhere sets RELIC5_HUB_INDEX_VECTORS (2026-11-13: hub on m5)
-    index = os.environ.get("RELIC5_HUB_INDEX_VECTORS") or \
-        "cd ~/relic5/app && docker compose run --rm index relic5 index --root /data --vectors --wait >/dev/null 2>&1"
+    # RELIC5_HUB_INDEX_VECTORS wins. On the hub itself: this same program. Elsewhere: the hub's own checkout.
+    index = os.environ.get("RELIC5_HUB_INDEX_VECTORS") or (
+        f"'{os.path.abspath(sys.argv[0])}' index --root '{os.path.expanduser(os.environ.get('RELIC5_ROOT', '~/relic5'))}' --vectors --wait >/dev/null 2>&1"
+        if hubssh.is_local(hubssh.need(), os.environ.get("RELIC5_MACHINE", ""))
+        else "~/relic5/app/.venv/bin/relic5 index --root ~/relic5 --vectors --wait >/dev/null 2>&1")
     if os.environ.get("RELIC5_EMBED_WAIT") != "1":
         index = f"nohup sh -c '{index}' >/dev/null 2>&1 </dev/null &"
-    subprocess.run(["ssh", "-o", "BatchMode=yes", hubssh.need(), f"mv ~/{dest}.{name} ~/{dest}{name} && {index}"], check=True)
+    hubssh.sh(f"mv ~/{dest}.{name} ~/{dest}{name} && {index}", check=True)
     os.remove(tmp)
     log(f"embed: {len(rows):,} chunks on {engine} in {time.time() - t0:.0f}s -> {dest}{name}")
     return len(rows)
