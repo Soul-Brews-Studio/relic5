@@ -94,6 +94,21 @@ def vectors_sql(root: str, model: str) -> str | None:
     return f"(SELECT key, any_value(vector) AS vector FROM read_parquet({sql_list(fs)}) GROUP BY key)" if fs else None
 
 
+def keys_sql(root: str, model: str) -> str | None:
+    """The keys that have a vector, and nothing else: for anti-joins and counts. vectors_sql carries the vectors through its
+    GROUP BY; these callers only fit a 6 GB hub cap today because DuckDB drops the unused column (#347)."""
+    fs = shards(root, model)
+    return f"(SELECT DISTINCT key FROM read_parquet({sql_list(fs)}))" if fs else None
+
+
+def vectors_within(root: str, model: str, within: str) -> str | None:
+    """One vector per key, for the keys of `within` (a SQL query of keys) only: the filter runs before the GROUP BY, so
+    only those vectors are held (#347; the probe had the same fix on 2026-10-29)."""
+    fs = shards(root, model)
+    return (f"(SELECT key, any_value(vector) AS vector FROM read_parquet({sql_list(fs)}) WHERE key IN ({within}) GROUP BY key)"
+            if fs else None)
+
+
 def text_sql(parts: Parts, months: Collection[str] | None = None) -> str | None:
     fs = [p for _, mon, p in parts.files("text") if months is None or mon in months]
     if not fs:
@@ -118,7 +133,7 @@ def missing(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, l
         src = f"(SELECT key, ts, text FROM {src} UNION ALL SELECT * FROM {notes})" if src else notes
     if src is None:
         return {"model": model, "rows": [], "pending": 0}
-    have = vectors_sql(root, model)
+    have = keys_sql(root, model)
     anti = f"AND key NOT IN (SELECT key FROM {have})" if have else ""
     pre = "AND starts_with(key, ?)" if prefix else ""
     params: list[object] = [prefix] if prefix else []
@@ -133,7 +148,7 @@ def missing(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, l
 def watermarks(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT) -> dict[str, Json]:
     """Per machine: the newest ts at or before which every text chunk has a vector, and how many have none."""
     parts = Parts(root)
-    src, have = text_sql(parts), vectors_sql(root, model)
+    src, have = text_sql(parts), keys_sql(root, model)
     if src is None:
         return {}
     if have is None:
@@ -194,7 +209,10 @@ def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT
     src, fs = text_sql(Parts(root)), shards(root, model)
     if src is None or not fs:
         return []
-    rows = con.execute(f"""SELECT key, any_value(substr(text, 1, 6000)) AS text FROM {src} WHERE length(text) >= {MIN_CHARS}
+    # the sample is taken from the rows that pass the length filter: USING SAMPLE runs right after FROM, before the
+    # WHERE, and the filter sat in the WHERE, so n=200 gave 132 rows on a 1.5 M chunk hub (2026-12-18)
+    rows = con.execute(f"""SELECT key, any_value(substr(text, 1, 6000)) AS text
+                           FROM (SELECT key, text FROM {src} WHERE length(text) >= {MIN_CHARS}) t
                            GROUP BY key USING SAMPLE reservoir({int(n)} ROWS) REPEATABLE (23)""").fetchall()
     keys = [k for k, _ in rows]
     # filter the keys BEFORE the GROUP BY: vectors_sql groups every shard first, which held all ~1.16 M vectors in the
