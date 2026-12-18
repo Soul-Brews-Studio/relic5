@@ -134,7 +134,8 @@ serve)
 PLIST
     D=gui/\$(id -u); launchctl print \$D >/dev/null 2>&1 || D=user/\$(id -u)
     launchctl bootout \$D/$LABEL 2>/dev/null || true
-    launchctl bootstrap \$D \$P
+    # bootout returns before the old agent is gone, and a bootstrap in that moment fails (error 5, met 2026-12-18)
+    n=0; until launchctl bootstrap \$D \$P 2>/dev/null; do n=\$((n+1)); [ \$n -lt 10 ] || { echo 'launchd would not load the agent' >&2; exit 1; }; sleep 1; done
     curl -fs -m 10 --retry 30 --retry-delay 2 --retry-connrefused -o /dev/null http://127.0.0.1:$PORT/api/status
     echo \"mirror serves on \$HOSTS port $PORT (launchd \$D/$LABEL), code \$(git -C \$A describe --tags --always)\""
   ;;
