@@ -38,8 +38,7 @@ when that code path runs.
 |---|---|---|---|
 | `RELIC5_URL`, or the first line of `~/.config/relic5/hub-url` | every client command, `relic5 mcp`, `just status` | the owner's hub | `http://127.0.0.1:8795` or your hub's URL |
 | `RELIC5_HOST` | `relic5 serve`, the Docker image, `compose.yaml`, the systemd unit | `127.0.0.1` (compose and the unit add the owner's tailnet address) | the addresses to listen on, comma-separated |
-| `RELIC5_HUB_SSH` | `bin/relic5-push`, `relic5 import`, `bin/relic5-backup`, `relic5 embed` (shipping shards) | the owner's hub login | `you@your-hub`; `RELIC5_HUB=local` in `relic5-push` when the machine is its own hub |
-| `RELIC5_HUB_USER` | `bin/relic5-push`, when `RELIC5_HUB` is an http URL | `nat` | your login on the hub |
+| `RELIC5_HUB_SSH`, or the first line of `~/.config/relic5/hub-ssh` | `bin/relic5-push`, `relic5 import` (push and index), `bin/relic5-backup`, `bin/relic5-month-recap`, `relic5 embed` (shipping shards) | none: with neither set these stop and say so | `you@your-hub`; `local` on the hub itself (a target that names this machine is treated as `local`: no ssh, index here) |
 | `RELIC5_HUB_ROOT` | `relic5 import relic3` | the owner's store path | the store's path on the hub |
 | `RELIC5_S3_ENDPOINT`, `RELIC5_S3_REGION`, `RELIC5_S3_KEY` | S3 roots, `bin/relic5-offsite`, `bin/relic5-push` to an `s3://` hub | the owner's object store | your endpoint; unused on a disk-only hub |
 | `RELIC5_ROOT` | the hub and embedded reads | `~/relic5` | where your store is |
@@ -86,6 +85,19 @@ just mirror-stop mini
   `RELIC5_MIRROR_TOKENS=<folder with the hub's tokens.json> just mirror-serve mini`: the token files are copied
   (0600, never shown) and the mirror reads them.
 - Searching by meaning needs an embedding service the mirror can reach; without one a search is by words only.
+
+## Moving the hub
+
+Two files on each machine say where the hub is: `~/.config/relic5/hub-url` (reading) and `~/.config/relic5/hub-ssh`
+(pushing, importing, indexing). To move a machine to another hub, on that machine:
+
+```
+just hub-switch you@new-hub          # dry: what the new hub answers, whether it holds this machine's parts, old -> new
+just hub-switch you@new-hub apply    # write both files; the old ones are kept as hub-url.prev and hub-ssh.prev
+```
+
+It refuses to apply while the new hub does not answer, holds no `parts/<this machine>`, or turns this machine away.
+The token file is not touched. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`.
 
 ## Not done yet
 

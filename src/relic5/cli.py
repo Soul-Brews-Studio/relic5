@@ -407,7 +407,9 @@ def _main(argv: list[str] | None = None) -> None:
         known = None
         if "--all" not in rest:   # sessions some machine already holds are skipped (relic4-scan: import by session)
             # every LIVE machine's sessions; the import's own parts/relic3-import must not count, or a re-run skips everything
-            from .worker import HUB, HUB_ROOT   # RELIC5_HUB_SSH, RELIC5_HUB_ROOT (#286)
+            from .worker import HUB_ROOT   # RELIC5_HUB_ROOT (#286)
+            from . import hubssh
+            HUB = hubssh.need()
             q = (f"COPY (SELECT DISTINCT sid FROM read_parquet('{HUB_ROOT}/parts/*/meta/sessions.parquet', filename = true) "
                  "WHERE sid IS NOT NULL AND filename NOT LIKE '%-import/%') TO '/dev/stdout' (FORMAT csv, HEADER false)")
             known = set(sp.run(["ssh", "-o", "BatchMode=yes", HUB, f'duckdb -c "{q}"'],

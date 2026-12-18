@@ -117,3 +117,7 @@ mirror-stop host:
 # compare row and month counts of both hubs; fails when they differ
 mirror-status host:
     bin/relic5-mirror status {{host}}
+
+# point THIS machine at another hub (hub-url + hub-ssh). Dry unless the last word is apply: just hub-switch user@host apply
+hub-switch host *args:
+    bin/relic5-hub-to {{host}} {{args}}
