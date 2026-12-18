@@ -21,6 +21,27 @@ pub fn default_url() -> String {
         .unwrap_or_else(|| DEFAULT_URL.to_string())
 }
 
+/// The hub's ssh target: RELIC5_HUB_SSH, else the first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_FILE).
+/// `user@host`, or `local` on the hub itself. No built-in hub (bin/relic5-push and src/relic5/hubssh.py: same rules).
+pub fn hub_ssh_file() -> String {
+    expand(&std::env::var("RELIC5_HUB_SSH_FILE").unwrap_or_else(|_| "~/.config/relic5/hub-ssh".into()))
+}
+
+pub fn hub_ssh() -> Option<String> {
+    std::env::var("RELIC5_HUB_SSH").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).or_else(|| {
+        std::fs::read_to_string(hub_ssh_file()).ok().and_then(|t| t.lines().next().map(|l| l.trim().to_string())).filter(|l| !l.is_empty())
+    })
+}
+
+/// Does an ssh target name this machine: `local`, or a host whose short name is the machine name or the hostname.
+pub fn ssh_is_here(target: &str, machine: &str, hostname: &str) -> bool {
+    if target == "local" {
+        return true;
+    }
+    let short = target.rsplit('@').next().unwrap_or("").split('.').next().unwrap_or("").to_lowercase();
+    !short.is_empty() && (short == machine.to_lowercase() || short == hostname.split('.').next().unwrap_or("").to_lowercase())
+}
+
 pub fn url() -> String {
     std::env::var("RELIC5_URL").ok().filter(|u| !u.is_empty()).unwrap_or_else(default_url)
 }

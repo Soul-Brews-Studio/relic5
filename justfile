@@ -101,3 +101,7 @@ bench-embed-gb300 TEXTS:
 
 bench-embed-compare IDLE="":
     uv run --quiet --with numpy python embed/bench_embed.py --compare /tmp/bench-embed {{ if IDLE != "" { "--idle-watts " + IDLE } else { "" } }}
+
+# point THIS machine at another hub (hub-url + hub-ssh). Dry unless the last word is apply: just hub-switch user@host apply
+hub-switch host *args:
+    bin/relic5-hub-to {{host}} {{args}}
