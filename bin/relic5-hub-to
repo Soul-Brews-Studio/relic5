@@ -31,7 +31,10 @@ ok=1
 st=$(remote "curl -fsS -m 20 http://127.0.0.1:$PORT/api/status" 2>/dev/null) || { st=""; ok=0; }
 echo "new hub $target"
 if [ -n "$st" ]; then
-  printf '%s' "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d.get("rows",{}); print(f"  answers on its loopback: relic5 {d.get(\"code\",{}).get(\"version\")}, hub_machine {d.get(\"hub_machine\")}, {r.get(\"text\",0):,} text rows, {d.get(\"months\",{}).get(\"sealed\")} sealed months")'
+  printf '%s' "$st" | python3 -c '
+import json, sys
+d = json.load(sys.stdin); r = d.get("rows", {}); c = d.get("code", {}); m = d.get("months", {})
+print("  answers on its loopback: relic5 %s, hub_machine %s, %s text rows, %s sealed months" % (c.get("version"), d.get("hub_machine"), format(r.get("text", 0), ","), m.get("sealed")))'
 else
   echo "  ✗ no hub answers on its loopback port $PORT (start it first)"
 fi
