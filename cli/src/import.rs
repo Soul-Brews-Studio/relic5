@@ -296,12 +296,17 @@ pub fn main(args: &[String]) -> i32 {
     }
 
     // the box
-    let f = hub::peek("/api/status", 10).map(|s| s["freshness"]["machines"][&machine].clone()).unwrap_or(Value::Null);
+    let last = hub::peek("/api/status", 10);
+    let f = last.as_ref().map(|s| s["freshness"]["machines"][&machine].clone()).unwrap_or(Value::Null);
+    // the hub by its own name (hub_machine), else the host in its url: the label said this machine's name before
+    let hub_name = last.as_ref().and_then(|s| s["hub_machine"].as_str().map(String::from)).unwrap_or_else(|| {
+        hub_url.split("://").nth(1).unwrap_or(&hub_url).split([':', '/']).next().unwrap_or("").split('.').next().unwrap_or("").to_string()
+    });
     let ok = c.fails == 0 && sync_rc == 0;
     let n = |i: usize| commas(&Value::from(got[i].unwrap_or(0)));
     let sx = |v: &Value| v.as_str().map(String::from).unwrap_or_else(|| v.to_string());
     let lines = [
-        format!("hub {machine} · text {} · thinking {} · tools {}", n(0), n(1), n(2)),
+        format!("hub {hub_name} · {machine}: text {} · thinking {} · tools {}", n(0), n(1), n(2)),
         scan_line,
         format!("{cut} · {emb}"),
         format!(

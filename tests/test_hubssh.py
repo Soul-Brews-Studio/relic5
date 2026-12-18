@@ -38,3 +38,22 @@ def test_on_the_hub_itself_nothing_goes_over_ssh(tmp_path: Path, monkeypatch: py
     assert (tmp_path / "relic5/vectors/m/.shard.parquet").read_bytes() == b"v"
     r = hubssh.sh("mv ~/relic5/vectors/m/.shard.parquet ~/relic5/vectors/m/shard.parquet && echo ok", capture_output=True, text=True)
     assert r.stdout.strip() == "ok" and (tmp_path / "relic5/vectors/m/shard.parquet").exists()
+
+
+def test_the_embed_worker_sends_this_machines_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hub on another tailnet has no tokenless door: the worker's hub calls carry the client token."""
+    import io, urllib.request
+    from relic5 import worker
+    tok = tmp_path / "token"
+    tok.write_text("http://hub.example:8795 s3cret\n")
+    monkeypatch.setenv("RELIC5_TOKEN_FILE", str(tok))
+    seen: list[str | None] = []
+
+    def fake(req: urllib.request.Request, timeout: int = 0) -> io.BytesIO:
+        seen.append(req.get_header("Authorization"))
+        return io.BytesIO(b'{"ok": 1}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    assert worker._get("http://hub.example:8795", "/api/x", n=1) == {"ok": 1}
+    assert worker._get("http://other.example:8795", "/api/x", n=1) == {"ok": 1}
+    assert seen == ["Bearer s3cret", None]     # only to the hub the token belongs to

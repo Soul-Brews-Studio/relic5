@@ -64,7 +64,16 @@ got from a search hit; under 300 lines. When the file is written, reply with the
 
 
 def get(path: str) -> Any:
-    with urllib.request.urlopen(HUB + path, timeout=60) as r:
+    tok = ""
+    try:   # this machine's token: a bare line, or `<origin> <token>` for this hub (src/relic5/client.py)
+        for ln in open(os.path.expanduser(os.environ.get("RELIC5_TOKEN_FILE", "~/.config/relic5/token"))).read().splitlines():
+            p = ln.split()
+            if p and not p[0].startswith("#") and (len(p) == 1 or HUB.startswith(p[0].rstrip("/"))):
+                tok = p[-1]
+    except OSError:
+        pass
+    req = urllib.request.Request(HUB + path, headers={"Authorization": f"Bearer {tok}"} if tok else {})
+    with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
 
 
