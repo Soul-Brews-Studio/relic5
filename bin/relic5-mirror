@@ -19,6 +19,10 @@
 #
 # Settings: RELIC5_ROOT (the hub's store here, default ~/relic5) · RELIC5_HUB (the hub's loopback URL, default
 # http://127.0.0.1:8795) · RELIC5_MIRROR_PORT (default 8795) · RELIC5_MIRROR_REPO (default: this checkout's origin).
+#
+# Tokens are not part of the store and are not copied by sync. RELIC5_MIRROR_TOKENS=<folder on this machine holding
+# the hub's tokens.json> makes `serve` copy that folder's tokens.json and tokens to the mirror's ~/.config/relic5-hub/
+# (0600, contents never shown) and start the mirror with them, so every token the hub accepts works on the mirror.
 set -euo pipefail
 cmd=${1:-}; host=${2:-}; arg=${3:-}
 host=${host#host=}; arg=${arg#prune=}; arg=${arg#rev=}   # `just mirror-sync host=box` passes the words as they are
@@ -65,6 +69,17 @@ serve)
   repo=${RELIC5_MIRROR_REPO:-$(git -C "$HERE" remote get-url origin)}
   case "$rev$repo" in *[!A-Za-z0-9@:/._-]*) die "rev and repo must be plain names";; esac
   echo "hub runs relic5 $ver; mirror gets $rev"
+  tokenv=""
+  if [ -n "${RELIC5_MIRROR_TOKENS:-}" ]; then
+    [ -f "$RELIC5_MIRROR_TOKENS/tokens.json" ] || die "no tokens.json in $RELIC5_MIRROR_TOKENS"
+    remote "umask 077; mkdir -p \$HOME/.config/relic5-hub"
+    for f in tokens.json tokens; do
+      [ -f "$RELIC5_MIRROR_TOKENS/$f" ] && rsync -a --chmod=F600 "$RELIC5_MIRROR_TOKENS/$f" "$host:.config/relic5-hub/$f"
+    done
+    remote "touch \$HOME/.config/relic5-hub/tokens; chmod 700 \$HOME/.config/relic5-hub; chmod 600 \$HOME/.config/relic5-hub/*"
+    tokenv="<key>RELIC5_TOKENS_JSON</key><string>\$HOME/.config/relic5-hub/tokens.json</string><key>RELIC5_TOKENS</key><string>\$HOME/.config/relic5-hub/tokens</string>"
+    echo "tokens: the hub's token files copied to the mirror (names: relic5 token list)"
+  fi
   remote "set -e
     [ \"\$(uname)\" = Darwin ] || { echo 'mirror-serve starts a launchd agent (macOS). On Linux use deploy/systemd.' >&2; exit 2; }
     [ -d \$HOME/relic5/index ] || { echo 'no store at ~/relic5: run sync first' >&2; exit 2; }
@@ -91,6 +106,7 @@ serve)
   </array>
   <key>EnvironmentVariables</key><dict>
     <key>PATH</key><string>\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    $tokenv
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

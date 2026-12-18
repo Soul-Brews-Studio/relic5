@@ -81,6 +81,9 @@ just mirror-stop mini
   its loopback and the tailnet nodes of the mirror's own login. Every other machine needs a token made on the
   mirror, including the hub when it is shared in from another tailnet. `mirror-sync` copies no tokens (they live
   outside the store), and `mirror-status` asks each hub on its own loopback, so it needs none.
+  To let the hub's own tokens work on the mirror, start it with
+  `RELIC5_MIRROR_TOKENS=<folder with the hub's tokens.json> just mirror-serve mini`: the token files are copied
+  (0600, never shown) and the mirror reads them.
 - Searching by meaning needs an embedding service the mirror can reach; without one a search is by words only.
 
 ## Not done yet
