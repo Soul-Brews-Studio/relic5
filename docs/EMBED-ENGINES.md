@@ -132,6 +132,15 @@ The LLM is Qwen3-4B (MLX 4-bit; 100.5 tok/s alone in the same rounds, 61.1 / 101
 - **With the LLM on the ANE** (anemll ctx1024, 16.5 tok/s alone, batch by batch): embeddings on the GPU kept it at
   14.9 tok/s, embeddings on the ANE cut it to 4.5, in every round.
 - These calls held 1,024 texts so that a 30 s window fits several; the 02:15 refresh made one call of 36,203.
+- **Again after a reboot (06:16 to 06:37), with the load recorded.** The same script; load1 at each run fell from a
+  median of 29.4 to 9.9, while the GPU stayed about 90 % active with other work (87.6 / 96.3 / 89.8 % during the
+  ANE-only runs, 93.0 / 94.7 / 91.7 % before). Alone: queue 245.0 (253.4 / 245.0 / 221.4), split 190.4
+  (191.4 / 190.4 / 181.8), ANE only 134.4, GPU only 131.3; the queue led in every round (1.29x), and split sat at its
+  ceiling, min(134.4 / 0.7, 131.3 / 0.3) = 192. The GPU LLM alone held 119.2 / 129.1 / 123.0 tok/s. Beside it, ANE only
+  kept the LLM at 114.5 tok/s (93 %; 114.5 / 142.7 / 105.8, the most in every round) at 120.9 texts/s; split 179.9 · 76.1
+  (62 %), queue 183.6 · 62.1 (50 %), and those two still alternated (split ahead in rounds 1 and 2, the queue in round
+  3, when load1 rose to 19 to 24). So with a low CPU load and an LLM on the GPU, `ane2-ane` leaves the LLM the most;
+  at load ~29 no mode did. Record the load with every timing.
 
 The default stays `split`; `RELIC5_ANE2_MODE=queue` or `small`/`big = "ane2-queue"` in `~/.config/relic5/config.toml`
 selects the queue.
