@@ -101,3 +101,19 @@ bench-embed-gb300 TEXTS:
 
 bench-embed-compare IDLE="":
     uv run --quiet --with numpy python embed/bench_embed.py --compare /tmp/bench-embed {{ if IDLE != "" { "--idle-watts " + IDLE } else { "" } }}
+
+# mirror hub: a second, read-only copy of this hub on another machine (docs/SELF-HOSTING.md). host = an ssh name
+# copy the store to the mirror; run again any time, only changes move. prune=prune also removes what the hub dropped
+mirror-sync host prune="":
+    bin/relic5-mirror sync {{host}} {{prune}}
+
+# put the mirror on this hub's code version and start its serve (launchd); rev overrides the version tag
+mirror-serve host rev="":
+    bin/relic5-mirror serve {{host}} {{rev}}
+
+mirror-stop host:
+    bin/relic5-mirror stop {{host}}
+
+# compare row and month counts of both hubs; fails when they differ
+mirror-status host:
+    bin/relic5-mirror status {{host}}
