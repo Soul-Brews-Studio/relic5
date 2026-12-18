@@ -559,7 +559,7 @@ class Relic5:
         if cwd:
             resume = f"cd {cwd} && " + (f"codex resume {s['sid']}" if s.get("engine") == "codex" else f"claude --resume {s['sid']}")
         out |= {"cwd": cwd, "branch": s.get("branch"), "version": s.get("version"), "title": s.get("title"), "resume": resume,
-                "parent": s["parent_sid"], "base": s["base"], "counts": {k: s[k] for k in (
+                "parent": s["parent_sid"], "base": s["base"], "counts": {k: s.get(k) for k in (   # #327: a meta without the counters
             "text_rows", "text_msgs", "user_text", "assistant_text", "thinking", "tool_calls", "tool_results", "tool_errors")},
                 "subagents": [self._session_row(k) for k in kids]}
         from . import session_readings as SR

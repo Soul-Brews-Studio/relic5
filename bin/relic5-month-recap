@@ -14,8 +14,21 @@ event is logged there. Transcripts never leave the tailnet: the recap is not com
 import json, os, shutil, subprocess, sys, time, urllib.request
 from typing import Any
 
-HUB = os.environ.get("RELIC5_HUB_URL", "http://white.follow-rankine.ts.net:8795")
-HUB_SSH = os.environ.get("RELIC5_HUB_SSH", "nat@white.follow-rankine.ts.net")
+def _line(env: str, name: str) -> str:
+    """A setting, else the first line of ~/.config/relic5/<name> (the files bin/relic5-push and the client read)."""
+    v = os.environ.get(env, "").strip()
+    if not v:
+        try:
+            v = open(os.path.expanduser(f"~/.config/relic5/{name}")).readline().strip()
+        except OSError:
+            v = ""
+    if not v:
+        sys.exit(f"relic5-month-recap: set {env} or write ~/.config/relic5/{name}")
+    return v
+
+
+HUB = _line("RELIC5_HUB_URL", "hub-url")
+HUB_SSH = _line("RELIC5_HUB_SSH", "hub-ssh")
 OUT = os.path.expanduser(os.environ.get("RELIC5_RECAPS", "~/relic5-recaps"))
 TIMEOUT_MS = 45 * 60 * 1000
 TOOLS = "mcp__relic5__relic_search mcp__relic5__relic_sessions mcp__relic5__relic_session mcp__relic5__relic_show mcp__relic5__relic_status Write Read"
@@ -51,7 +64,16 @@ got from a search hit; under 300 lines. When the file is written, reply with the
 
 
 def get(path: str) -> Any:
-    with urllib.request.urlopen(HUB + path, timeout=60) as r:
+    tok = ""
+    try:   # this machine's token: a bare line, or `<origin> <token>` for this hub (src/relic5/client.py)
+        for ln in open(os.path.expanduser(os.environ.get("RELIC5_TOKEN_FILE", "~/.config/relic5/token"))).read().splitlines():
+            p = ln.split()
+            if p and not p[0].startswith("#") and (len(p) == 1 or HUB.startswith(p[0].rstrip("/"))):
+                tok = p[-1]
+    except OSError:
+        pass
+    req = urllib.request.Request(HUB + path, headers={"Authorization": f"Bearer {tok}"} if tok else {})
+    with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
 
 

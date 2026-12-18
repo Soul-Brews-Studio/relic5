@@ -1,7 +1,7 @@
 #!/bin/sh
 # relic5 push: copy this machine's relic-extract parts to the hub, under parts/<machine>/.
 #
-#   bin/relic5-push                         # RELIC5_HUB=nat@white.follow-rankine.ts.net, machine = short hostname
+#   bin/relic5-push                         # hub = ~/.config/relic5/hub-ssh (user@host, or local), machine = short hostname
 #   RELIC5_MACHINE=mba bin/relic5-push      # name the machine yourself (or once: echo mba > ~/.config/relic5/machine)
 #   RELIC5_NEW_MACHINE=1 bin/relic5-push    # the first push of a new machine: the hub refuses an unknown name otherwise
 #   bin/relic5-push -n                      # dry run: list what would move, send nothing
@@ -16,10 +16,15 @@ STAMP=                                          # set by bin/relic5-install on a
 # What this push sends, as a number: bumped only when the behaviour changes (streams, meta files, _sync.json, local
 # hub...). relic_status compares this, not the git hash, which differs after every commit (relic4-scan, 2026-10-23).
 PUSH_FORMAT=10
-# The ssh target. RELIC5_HUB_SSH wins; RELIC5_HUB may be the hub's HTTP url (relic-chain sets it for its SYNC check):
-# then the ssh target is nat@<its host>, not the url.
-HUB="${RELIC5_HUB_SSH:-${RELIC5_HUB:-nat@white.follow-rankine.ts.net}}"
-case "$HUB" in http://*|https://*) h=${HUB#*://}; h=${h%%/*}; HUB="nat@${h%%:*}";; esac
+# The hub, from ONE place: RELIC5_HUB_SSH, else RELIC5_HUB when it is a target (user@host, local, s3://...), else the
+# first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_FILE; beside hub-url). There is no built-in hub: a push
+# with no target stops (2026-12-18: an unset variable sent m5's parts to the old hub). RELIC5_HUB may be the hub's
+# HTTP url (relic-chain sets it for its SYNC check): the url names no login, so the file decides.
+HUBFILE="${RELIC5_HUB_SSH_FILE:-$HOME/.config/relic5/hub-ssh}"
+HUB="${RELIC5_HUB_SSH:-}"
+case "${RELIC5_HUB:-}" in http://*|https://*|1|true|yes|on|"") ;; *) [ -z "$HUB" ] && HUB="$RELIC5_HUB";; esac
+[ -z "$HUB" ] && [ -s "$HUBFILE" ] && HUB=$(head -1 "$HUBFILE" | tr -d ' \n')
+[ -n "$HUB" ] || { echo "no hub to push to: write its ssh target (user@host, or 'local' on the hub itself) to $HUBFILE" >&2; exit 2; }
 # RELIC5_HUB=s3://bucket/prefix: the hub lives in a bucket (relic5 store.py). Every step below writes to a local
 # staging copy of this machine's folder exactly as it would to a hub over ssh, then only the files whose size or
 # mtime changed since the last push go up (aws s3 cp), and each job event is one object (S3 has no append).
@@ -58,6 +63,9 @@ if [ -z "${RELIC5_LOCKED:-}" ] && [ -e "$SRC/.lock" ]; then
     exec @ARGV or die "exec: $!\n"' "$SRC/.lock" "$0" "$@"
 fi
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
+# A target that names this machine (its machine name or short hostname) is this machine: push without ssh.
+case "$HUB" in local|s3://*) ;; *) hh=${HUB#*@}; hh=$(printf %s "${hh%%.*}" | tr 'A-Z' 'a-z')
+  if [ "$hh" = "$MACHINE" ] || [ "$hh" = "$(hostname -s | tr 'A-Z' 'a-z')" ]; then HUB=local; fi;; esac
 # RELIC5_HUB=local: this machine is the hub (white pushing its own parts): same rsync, no ssh to itself.
 if [ "$HUB" = local ]; then R=""; on_hub() { sh -c "$1"; }; else R="$HUB:"; on_hub() { $SSH "$HUB" "$1"; }; fi
 
@@ -225,6 +233,8 @@ def key_shaped(text: str) -> "str | None":
         if m:
             return f"{name} line {text.count(chr(10), 0, m.start()) + 1}"
     for m in _RUN.finditer(text):
+        if text[max(0, m.start() - 7):m.start()] in ("sha256-", "sha384-", "sha512-"):
+            continue   # a Subresource Integrity digest (integrity="sha384-..."): it hashes a public file (#295)
         s = m.group(0).strip("/")
         if (m.start() and text[m.start() - 1] == "/") or "/" in s and "://" in text[max(0, m.start() - 200):m.start()]:
             continue   # a URL's path segment, not a value

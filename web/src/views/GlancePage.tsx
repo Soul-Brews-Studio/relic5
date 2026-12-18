@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Drawer } from "../components/Drawer";
 import { usePoll } from "../api";
-import { ago, bkk, bytes, clock, compact, num, secs, sum } from "../format";
+import { ago, bkk, bytes, clock, compact, num, secs, sum, copyText } from "../format";
 import { Badge, HealthCard, levelText, levelWord, type Level } from "../components/HealthCard";
 import { Arrow, Disk, Lock, Machine, Pulse, Search, Shield, Vector } from "../components/Icons";
 import { syncChip } from "../components/sync";
@@ -48,10 +48,11 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
   if (!s.copy) out.push({ key: "backup", title: "Backup", icon: Shield, level: !b?.at ? "failed" : stale ? "warning" : "ok", big: b?.at ? secs(b.age_s) : "none",
     text: b?.at ? `Snapshot of ${bytes(b.bytes)} on ${b.host}, restore-tested. Backups run by hand since 2026-10-26 (no nightly job).` : "No snapshot of the hub exists yet.",
     command: stale ? "bin/relic5-backup && bin/relic5-restore-test" : undefined });
-  const d = s.store.disk.free_pct;
-  out.push({ key: "disk", title: s.copy ? "Disk on this machine" : "Disk on white", icon: Disk, level: d < 10 ? "failed" : d < 20 ? "warning" : "ok", big: `${d}%`,
+  // low = few percent AND few GB: a big disk at 19 % still has terabytes free (selfknow.disk_low)
+  const d = s.store.disk.free_pct, few = (s.store.disk.free ?? 0) < 100e9;
+  out.push({ key: "disk", title: s.copy ? "Disk on this machine" : `Disk on ${s.hub_machine ?? "the hub"}`, icon: Disk, level: few && d < 10 ? "failed" : few && d < 20 ? "warning" : "ok", big: `${d}%`,
     text: `${bytes(s.store.disk.free)} free of ${bytes(s.store.disk.total)}; relic5 uses ${bytes(s.store.total)} of it.`,
-    command: d < 20 ? "relic5 gc" : undefined });
+    command: few && d < 20 ? "relic5 gc" : undefined });
   const sv = s.seals?.verify, sealedN = Object.values(s.seals?.machines ?? {}).reduce((a, x) => a + x.sealed, 0);
   out.push({ key: "seals", title: "Sealed months", icon: Shield, level: !sv ? "unknown" : sv.problems.length ? "failed" : "ok",
     big: sv ? `${sv.checked - sv.problems.length}/${sv.checked}` : "none",
@@ -63,7 +64,10 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
   // failed at 19:31 on 10-24 and pushed fine every pass after; the card stayed red for 24 h)
   // a failure is over when the same job ran fine after it: the same verb, for the same month when the message names one
   // (a recap's "written" never repeats its "no file naming…", so matching whole messages kept a fixed recap red for 24 h)
-  const subject = (e: typeof evs[number]) => (e.message ?? "").match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? e.host ?? "";
+  // embed, index, index-vectors and backup work on the whole hub, not on one machine's data: a clean run on any host
+  // recovers them (2026-11-13: white's gb300 embed failed, m5's ANE then embedded everything; the card stayed red)
+  const HUBWIDE = new Set(["embed", "index", "index-vectors", "backup"]);
+  const subject = (e: typeof evs[number]) => (e.message ?? "").match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? (HUBWIDE.has(e.verb) ? "" : e.host ?? "");
   const same = (a: typeof evs[number], b: typeof evs[number]) => a.verb === b.verb && subject(a) === subject(b);
   const open = failed.filter(f => !day.some(e => e.state === "done" && same(e, f) && Date.parse(e.at) > Date.parse(f.at)));
   out.push({ key: "jobs", title: "Jobs, 24 h", icon: Pulse, level: open.length ? "failed" : evs.length ? "ok" : "unknown",
@@ -206,7 +210,7 @@ function MonthLedger({ days, months, openRecap }: { days: NonNullable<Status["se
           {d.reconciled_at && <span className="text-muted">sealed {bkk(d.reconciled_at)}</span>}
           {d.amendments > 0 && <span className="text-muted">{d.amendments} {d.amendments === 1 ? "amendment" : "amendments"} (late rows, added, never rewritten)</span>}
           {d.fingerprint && (
-            <button type="button" onClick={() => { navigator.clipboard.writeText(d.fingerprint!); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
+            <button type="button" onClick={() => { copyText(d.fingerprint!); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
               className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-deep px-2.5 font-mono text-xs text-soft hover:text-text" title="Copy the fingerprint">
               <span className="text-faint">fingerprint</span>{d.fingerprint}<span className="font-sans font-semibold text-accent">{copied ? "copied" : "copy"}</span>
             </button>
@@ -367,7 +371,7 @@ export function GlancePage({ s, error, at, openHub, search }: { s: Status | null
           </Section>
         )}
 
-        <Section title="The hub's machine" sub="What the hub holds on white's disk and what it costs the machine right now. The Disk page has the detail.">
+        <Section title="The hub's machine" sub={`What the hub holds on ${s.hub_machine ?? "its machine"}'s disk and what it costs the machine right now. The Disk page has the detail.`}>
           <Resources s={s} />
         </Section>
 
@@ -415,7 +419,7 @@ export function GlancePage({ s, error, at, openHub, search }: { s: Status | null
               ["Thinking blocks", num(s.rows.thinking), "only the ones with text"],
               ["Memory notes", s.memory && Object.keys(s.memory).length ? num(sum(s.memory)) : "none yet", s.memory ? Object.entries(s.memory).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${num(v)}`).join(" · ") : ""],
               ["Months", `${months[0]?.month ?? "?"} to ${months[months.length - 1]?.month ?? "?"}`, `${months.length} with messages`],
-              ["On disk", bytes(s.store.total), `white · ${bytes(s.store.disk.free)} free`],
+              ["On disk", bytes(s.store.total), `${s.hub_machine ?? "hub"} · ${bytes(s.store.disk.free)} free`],
             ] as [string, string, string][]).map(([k, v, why]) => (
               <div key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 border-b border-line py-3 last:border-b-0">
                 <span className="text-sm text-soft">{k}<span className="mt-0.5 block text-xs text-muted">{why}</span></span>
@@ -429,7 +433,7 @@ export function GlancePage({ s, error, at, openHub, search }: { s: Status | null
           note="written by a forked agent from the sealed month only (bin/relic5-month-recap)">
           <div className="max-w-[80ch] px-6 pt-5 pb-6 text-sm leading-relaxed whitespace-pre-wrap text-soft">{recap?.text}</div>
         </Drawer>
-        <p className="mt-12 flex flex-wrap items-center gap-4 text-xs text-faint">Every number on this page comes from GET /api/status (relic_status), /api/log, /api/sessions and /api/queries on white; unknown means the hub did not say.
+        <p className="mt-12 flex flex-wrap items-center gap-4 text-xs text-faint">Every number on this page comes from GET /api/status (relic_status), /api/log, /api/sessions and /api/queries on {s.hub_machine ?? "the hub"}; unknown means the hub did not say.
           <button type="button" onClick={openHub} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-line px-3.5 text-sm font-semibold text-soft hover:border-line-strong hover:text-text">Watch it live <Arrow size={16} /></button></p>
       </div>
 

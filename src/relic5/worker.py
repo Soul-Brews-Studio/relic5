@@ -18,9 +18,10 @@ from typing import Callable, TypedDict
 
 from .encode import encode
 from .types_ import Json
-from . import store as rfs
+from . import hubssh, store as rfs
 
-HUB = os.environ.get("RELIC5_HUB_SSH", "nat@white.follow-rankine.ts.net")
+HUB = hubssh.target()   # RELIC5_HUB_SSH or ~/.config/relic5/hub-ssh; "" when unset (hub() stops with the reason)
+HUB_ROOT = os.environ.get("RELIC5_HUB_ROOT", "relic5")   # the store on the hub, as a path the hub reads from its home (#286)
 RELIC4 = os.environ.get("RELIC5_RELIC4", "/opt/Code/github.com/Soul-Brews-Studio/agent-relic-v4")
 CONFIG = os.path.expanduser(os.environ.get("RELIC5_CONFIG", "~/.config/relic5/config.toml"))
 # Nat, 2026-10-23: "all data huge go gb300, this month (smaller) ANE from m5". Overridden by [embed] in CONFIG.
@@ -42,7 +43,11 @@ class Probe(TypedDict):
 # backlog_gb300: measured 2026-10-29 end to end (PR #265), embeddinggemma-300m on real chunks: m5 ane2 150.7 texts/s at 2,252
 # and 146.2 at 20,268; gb300 through `--engine gb300` (ssh + model load each call) 151.4 at 2,252 and 620.0 at 20,268. They
 # tie near 2,250 chunks, so anything bigger than an increment goes to gb300 (was 50,000).
-POLICY: Policy = {"backlog_gb300": 2500, "small": "ane", "big": "gb300", "query": ["ane", "mps"]}
+# query: engines a semantic search tries in order (shim.add_vector); the first that answers makes the vector. ane2-ane =
+# ANEEmbedBar's packages on the Neural Engine in the MCP process itself (no app, no port); ane = the ANEEmbedBar app on
+# 11435 (not running since 2026-10-26); mps = sentence-transformers on the GPU. A machine without ANEEmbedBar's packages,
+# without the batch-1 query packages (ane2.QUERY) or without coremltools fails ane2-ane at once and goes on to the next.
+POLICY: Policy = {"backlog_gb300": 2500, "small": "ane", "big": "gb300", "query": ["ane2-ane", "ane", "mps"]}
 
 
 def policy() -> Policy:
@@ -83,7 +88,12 @@ def gb300(rows: list[Json], model: str) -> list[list[float]]:
 
 
 def _get(url: str, path: str, **q: str | int) -> Json:
-    with urllib.request.urlopen(f"{url}{path}?{urllib.parse.urlencode(q)}", timeout=300) as r:
+    # with this machine's token for that hub, as every other client call (client.py): a hub on another tailnet has no
+    # tokenless door for us (2026-12-18: the first import against the new hub failed here with 401)
+    from .client import token_for
+    tok = token_for(url)
+    req = urllib.request.Request(f"{url}{path}?{urllib.parse.urlencode(q)}", headers={"Authorization": f"Bearer {tok}"} if tok else {})
+    with urllib.request.urlopen(req, timeout=300) as r:
         res: Json = json.load(r)
         return res
 
@@ -128,8 +138,7 @@ def note(state: str, message: str, **kw: object) -> None:
     """One JobEvent in the hub's logs/jobs.jsonl: the policy decision and the outcome."""
     ev = {"job": f"embed-{socket.gethostname().split('.')[0].lower()}-{os.getpid()}", "verb": "embed", "state": state,
           "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "pid": os.getpid(), "host": socket.gethostname(), "message": message, **kw}
-    subprocess.run(["ssh", "-o", "BatchMode=yes", HUB, "mkdir -p ~/relic5/logs && cat >> ~/relic5/logs/jobs.jsonl"],
-                   input=json.dumps(ev) + "\n", text=True, timeout=30)
+    hubssh.sh("mkdir -p ~/relic5/logs && cat >> ~/relic5/logs/jobs.jsonl", input=json.dumps(ev) + "\n", text=True, timeout=30)
 
 
 def run(url: str, model: str, limit: int = 5000, prefixes: str = "", engine: str = "mps",
@@ -154,14 +163,18 @@ def run(url: str, model: str, limit: int = 5000, prefixes: str = "", engine: str
                                        "machine": me, "at": time.strftime("%FT%T%z"), "model": model})
     pq.write_table(tab, tmp)
     dest = f"relic5/vectors/{model}/"
-    subprocess.run(["rsync", "-a", "--timeout=120", tmp, f"{HUB}:{dest}.{name}"], check=True)
+    hubssh.put(tmp, f"{dest}.{name}")   # a plain copy when this machine is the hub (hub-ssh: local)
     # publish by rename on the hub, so the index never reads half a shard
     # the vector tables rebuild on the hub after this returns (index --wait queues behind a running one); waiting
     # here made a 100-chunk embed a 60 s step (2026-10-24). RELIC5_EMBED_WAIT=1 keeps the old, blocking behaviour.
-    index = "cd ~/relic5/app && docker compose run --rm index relic5 index --root /data --vectors --wait >/dev/null 2>&1"
+    # RELIC5_HUB_INDEX_VECTORS wins. On the hub itself: this same program. Elsewhere: the hub's own checkout.
+    index = os.environ.get("RELIC5_HUB_INDEX_VECTORS") or (
+        f"'{os.path.abspath(sys.argv[0])}' index --root '{os.path.expanduser(os.environ.get('RELIC5_ROOT', '~/relic5'))}' --vectors --wait >/dev/null 2>&1"
+        if hubssh.is_local(hubssh.need(), os.environ.get("RELIC5_MACHINE", ""))
+        else "~/relic5/app/.venv/bin/relic5 index --root ~/relic5 --vectors --wait >/dev/null 2>&1")
     if os.environ.get("RELIC5_EMBED_WAIT") != "1":
         index = f"nohup sh -c '{index}' >/dev/null 2>&1 </dev/null &"
-    subprocess.run(["ssh", "-o", "BatchMode=yes", HUB, f"mv ~/{dest}.{name} ~/{dest}{name} && {index}"], check=True)
+    hubssh.sh(f"mv ~/{dest}.{name} ~/{dest}{name} && {index}", check=True)
     os.remove(tmp)
     log(f"embed: {len(rows):,} chunks on {engine} in {time.time() - t0:.0f}s -> {dest}{name}")
     return len(rows)

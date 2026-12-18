@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# relic5-hub-to: point THIS machine at another hub. Dry by default: it prints what would change and why.
+#
+#   relic5-hub-to <ssh target of the new hub> [url] [apply]
+#
+# Two files decide where a machine reads and pushes (nothing else, no built-in hub):
+#   ~/.config/relic5/hub-url   the hub's HTTP address (search, status, MCP)
+#   ~/.config/relic5/hub-ssh   the hub's ssh target (push, import, index); `local` on the hub itself
+# The url, when not given, is the new hub's tailnet name on port 8795. With `apply` both files are rewritten, the old
+# ones kept beside them (.prev). Run it on every machine that pushes. The token file is not touched: when the new
+# hub holds the same tokens as the old one, a token already here keeps working if it is not bound to the old address.
+set -euo pipefail
+target=${1:-}; target=${target#host=}; url=""; apply=""
+for a in "${@:2}"; do case "$a" in apply|apply=apply|apply=1) apply=1;; url=*) url=${a#url=};; "" ) ;; *) url=$a;; esac; done
+die() { echo "relic5-hub-to: $*" >&2; exit 2; }
+[ -n "$target" ] || die "usage: relic5-hub-to <ssh target of the new hub> [url] [apply]"
+case "$target" in -*|*[!A-Za-z0-9@._-]*) die "the target must be a plain ssh name";; esac
+CONF=${RELIC5_CONF_DIR:-$HOME/.config/relic5}
+PORT=${RELIC5_PORT:-8795}
+remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$target" "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; $1"; }
+machine=$( [ -s "$CONF/machine" ] && head -1 "$CONF/machine" | tr -d ' \n' || hostname -s | tr 'A-Z' 'a-z')
+cur() { [ -s "$CONF/$1" ] && head -1 "$CONF/$1" | tr -d ' \n' || echo "(not set)"; }
+
+remote true || die "cannot ssh to $target"
+name=$(remote "tailscale status --json 2>/dev/null" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
+[ -n "$url" ] || { [ -n "$name" ] || die "the new hub's tailnet name is unknown: give the url"; url="http://$name:$PORT"; }
+here=$(remote "hostname -s" | tr 'A-Z' 'a-z')
+ssh_new=$target; [ "$here" = "$(hostname -s | tr 'A-Z' 'a-z')" ] && ssh_new=local
+
+ok=1
+st=$(remote "curl -fsS -m 20 http://127.0.0.1:$PORT/api/status" 2>/dev/null) || { st=""; ok=0; }
+echo "new hub $target"
+if [ -n "$st" ]; then
+  printf '%s' "$st" | python3 -c '
+import json, sys
+d = json.load(sys.stdin); r = d.get("rows", {}); c = d.get("code", {}); m = d.get("months", {})
+print("  answers on its loopback: relic5 %s, hub_machine %s, %s text rows, %s sealed months" % (c.get("version"), d.get("hub_machine"), format(r.get("text", 0), ","), m.get("sealed")))'
+else
+  echo "  ✗ no hub answers on its loopback port $PORT (start it first)"
+fi
+if remote "test -d \$HOME/relic5/parts/$machine"; then echo "  holds parts/$machine"; else echo "  ✗ holds no parts/$machine: a push from here would be refused as a new machine"; ok=0; fi
+tok=""; [ -s "$CONF/token" ] && tok=$(head -1 "$CONF/token" | tr -d ' \n')
+code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' ${tok:+-H "Authorization: Bearer $tok"} "$url/api/status" || true)
+case "$code" in 200) echo "  $url answers this machine (http 200)";; *) echo "  ✗ $url answers this machine with http ${code:-none} (token or tailnet door)"; ok=0;; esac
+echo "this machine ($machine)"
+echo "  hub-url  $(cur hub-url)  ->  $url"
+echo "  hub-ssh  $(cur hub-ssh)  ->  $ssh_new"
+if [ -z "$apply" ]; then
+  echo "dry run: nothing changed. Add 'apply' to write both files."; [ "$ok" = 1 ] || echo "fix the ✗ lines first."
+  exit 0
+fi
+[ "$ok" = 1 ] || die "not applied: fix the ✗ lines first"
+mkdir -p "$CONF"
+for f in hub-url hub-ssh; do [ -e "$CONF/$f" ] && cp -p "$CONF/$f" "$CONF/$f.prev"; done
+printf '%s\n' "$url" > "$CONF/hub-url"; printf '%s\n' "$ssh_new" > "$CONF/hub-ssh"
+echo "applied. Back: cp $CONF/hub-url.prev $CONF/hub-url; cp $CONF/hub-ssh.prev $CONF/hub-ssh"

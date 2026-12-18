@@ -1,6 +1,7 @@
 """window.py: since / until / horizon, read the way relic3 reads them (agent-relic-v3 src/contracts/window.ts @9f0bdb5).
 
-  YYYY-MM-DD   a UTC day: since = 00:00:00Z of it, until = through 23:59:59.999Z of it
+  YYYY-MM-DD   a Bangkok day (+07, the fleet's clock, as `at` and ts_th; #325): since = 00:00 +07 of it
+               (17:00:00Z the day before), until = through 23:59:59.999 +07 of it
   ISO time     as given (2026-10-23T10:00:00Z, or with an offset)
   Nd / Nh / Nm N days / hours / minutes before now (1m = one minute, as relic3)
   Nw / Nmo     N weeks / months (30 days) before now (#95: `--since 3m` meant 3 minutes and found nothing)
@@ -11,6 +12,9 @@ parts' ts column, so a bound compares as text.
 """
 import os, re
 from datetime import datetime, timedelta, timezone
+
+DAY_TZ = timezone(timedelta(hours=7))
+"""The zone a bare day is read in: Asia/Bangkok, which has no daylight saving."""
 
 HORIZONS = {"7d": 7, "15d": 15, "1m": 30, "3m": 90, "archive": None}
 
@@ -42,14 +46,14 @@ def bound(v: str | None, end: bool = False, now: datetime | None = None) -> str 
         return iso(now - timedelta(**{{"d": "days", "h": "hours", "m": "minutes", "w": "weeks"}[u]: n}))
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
         try:
-            d = datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            d = datetime.strptime(v, "%Y-%m-%d").replace(tzinfo=DAY_TZ)
         except ValueError:
             raise WindowError(f"{v}: not a day")
         return iso(d + timedelta(days=1) - timedelta(milliseconds=1)) if end else iso(d)
     try:
         d = datetime.fromisoformat(v.replace("Z", "+00:00"))
     except ValueError:
-        raise WindowError(f"{v}: expected YYYY-MM-DD (a UTC day), an ISO time, or Nd/Nh/Nm/Nw/Nmo")
+        raise WindowError(f"{v}: expected YYYY-MM-DD (a Bangkok day), an ISO time, or Nd/Nh/Nm/Nw/Nmo")
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
     return iso(d)

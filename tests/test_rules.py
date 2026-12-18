@@ -232,3 +232,185 @@ def test_rule_through_mcp_and_api(root, monkeypatch):
             "params": {"name": "relic_rule", "arguments": {"phrase": "tailscale only", "forbids": FORBIDS}}}
     res = c.post("/mcp", json=body, headers=h).json()["result"]
     assert not res.get("isError") and "candidates 9" in res["content"][0]["text"]
+
+
+# ---- #270: the rule's own chain (ruleevents.py), its state, its proposals ----
+
+NOW = "2026-10-30T00:00:00Z"
+RID = "net/tailscale-only"
+
+
+def tree(root):
+    """md5 of every file under root except the rule log: what a read, a proposal or an event must leave alone."""
+    out = {}
+    for d, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(d, f)
+            if not p.endswith(os.path.join("logs", "rules.jsonl")):
+                out[p] = hashlib.md5(open(p, "rb").read()).hexdigest()
+    return out
+
+
+def test_a_chain_accumulates_and_supersession_keeps_the_old_wording(tmp_path, monkeypatch):
+    """Acceptance 1 + 7: three events of one rule are one chain in order, each naming its ancestor, none lost or
+    rewritten; the superseded wording is still there with its date."""
+    from relic5 import ruleevents as E
+    root = str(tmp_path)
+    fleet(root)
+    texts = ["No more black: tailscale.", "NetBird is retired too: tailscale only.", "Tailscale is the only VPN: no NetBird, no WireGuard, no black."]
+    ids = []
+    for i, t in enumerate(texts):
+        monkeypatch.setenv("RELIC5_NOW", f"2026-10-2{i}T03:00:00Z")
+        ids.append(E.event(root, RID, t, goal="one rule, one identity", found="widened", phrase="tailscale only", forbids=FORBIDS if i == 2 else None)["id"])
+    ch = E.chain(root, RID)
+    assert [e["text"] for e in ch["events"]] == texts and [e["supersedes"] for e in ch["events"]] == [None, ids[0], ids[1]]
+    assert [e["superseded_by"] for e in ch["events"]] == [ids[1], ids[2], None]
+    assert [e["at"][:10] for e in ch["events"]] == ["2026-10-20", "2026-10-21", "2026-10-22"]
+    assert ch["phrase"] == "tailscale only" and ch["forbids"] == FORBIDS and ch["current"]["text"] == texts[2]
+    assert len(open(os.path.join(root, "logs/rules.jsonl")).read().splitlines()) == 3
+    assert E.listing(root) == [{"rule": RID, "events": 3, "first": "2026-10-20T03:00:00Z", "unexplained": 3, "last": "2026-10-22T03:00:00Z", "text": texts[2]}]
+    import pytest
+    from relic5.query import UsageError
+    with pytest.raises(UsageError, match="not an event of"):
+        E.event(root, RID, "x", supersedes="deadbeef00")
+    with pytest.raises(UsageError, match="an id like"):
+        E.event(root, "Not A Rule", "x")
+
+
+def test_the_why_survives_or_the_event_is_unexplained(tmp_path, monkeypatch):
+    """Acceptance 2: a why link comes back when the rule is read; an event without one takes the bound note's
+    originSessionId when that session's thinking is on the hub, and is reported unexplained when it is not."""
+    from relic5 import ruleevents as E
+    root = str(tmp_path)
+    fleet(root)
+    note(root, "laris-co/neo-oracle", "tailscale-with-origin", "2026-10-25T00:00:00Z", "Tailscale only, decided in session.", origin="5e55-1")
+    note(root, "laris-co/neo-oracle", "tailscale-origin-gone", "2026-10-26T00:00:00Z", "Tailscale only, session not on the hub.", origin="5e55-2")
+    memory.build(root)
+    monkeypatch.setenv("RELIC5_NOW", NOW)
+    think = lambda sid: {"5e55-1": 12}.get(sid)
+    a = E.event(root, RID, "Tailscale only.", why="relic5://2026-10/abc123", phrase="tailscale only")
+    b = E.event(root, RID, "Tailscale only (neo).", binds=[link_of(root, "tailscale-with-origin")], thinking=think)
+    c = E.event(root, RID, "Tailscale only (again).", binds=[link_of(root, "tailscale-origin-gone")], thinking=think)
+    d = E.event(root, RID, "Tailscale only (bare).")
+    assert (a["why"], a["why_from"], a["unexplained"]) == ("relic5://2026-10/abc123", "given", False)
+    assert (b["why"], b["why_from"]) == ("relic5://session/5e55-1", "originSessionId of tailscale-with-origin")
+    assert c["unexplained"] and c["why"] is None and "unexplained" in c["note"] and d["unexplained"]
+    r = rules.rule(root, "", rule_id=RID)
+    assert [e["why"] for e in r["chain"]] == ["relic5://2026-10/abc123", "relic5://session/5e55-1", None, None]
+    assert r["unexplained"] == [c["id"], d["id"]]
+    by = {x["name"]: x for x in r["restatements"]}
+    assert by["tailscale-with-origin"]["bound"] == b["id"] and by["tailscale-only-vpn"]["bound"] is None
+    assert r["triple"]["reissued"] == 4 and r["triple"]["candidates"] == len(r["restatements"]) - 2   # unbound ones stay visible
+    import pytest
+    from relic5.query import UsageError
+    with pytest.raises(UsageError, match="already bound"):
+        E.event(root, RID, "again", binds=[link_of(root, "tailscale-with-origin")])
+
+
+def test_digs_are_counted_from_real_chains_for_a_rule_id(tmp_path, monkeypatch):
+    """Acceptance 3: M comes from the stored search chains, c15b98d7c4 among them; a rule nobody searched for scores 0."""
+    from relic5 import ruleevents as E
+    root = str(tmp_path)
+    fleet(root)
+    monkeypatch.setenv("RELIC5_NOW", NOW)
+    vpn = link_of(root, "tailscale-only-vpn")
+    queries(root, [{"id": "c15b98d7c4", "root": "c15b98d7c4", "parent": None, "at": "2026-10-29T03:10:00Z", "tool": "relic_search",
+                    "query": "netbird retired", "args": {}, "hits": 10, "top": [{"link": vpn}], "client": "claude"}])
+    E.event(root, RID, "Tailscale is the only VPN.", binds=[vpn], phrase="tailscale only", forbids=FORBIDS)
+    E.event(root, "ops/gb300-power-cap", "Cap gb300 at 240 W.", phrase="gb300 power cap")
+    r = rules.rule(root, "", rule_id=RID)
+    assert [d["root"] for d in r["digs"]] == ["c15b98d7c4"] and r["triple"]["dug"] == 1 and r["forbids"] == FORBIDS
+    assert rules.rule(root, "", rule_id="ops/gb300-power-cap")["triple"]["dug"] == 0
+
+
+def test_promotion_fires_when_unreachable_and_not_when_already_loaded(tmp_path, monkeypatch):
+    """Acceptance 4: restated often where no loading CLAUDE.md carries it -> a promotion proposal naming the target
+    scope (the nearest file that loads at all those places). Restated often where a loading file already carried it
+    -> no promotion, and the answer says wording or placement."""
+    root = str(tmp_path)
+    for i, repo in enumerate(("laris-co/alpha-oracle", "laris-co/beta-oracle", "laris-co/gamma-oracle")):
+        note(root, repo, f"pnpm-only-{i}", f"2026-10-2{i}T03:00:00Z", "Use pnpm only, never npm install.")
+        put_config(root, "m5", "beta", f"ghq/github.com/{repo}/CLAUDE.md", f"# {repo}\n\nrepo rules")
+    put_config(root, "m5", "beta", "home/claude/CLAUDE.md", "# global\n\n## Style\n\nBe brief.")
+    memory.build(root)
+    config.build(root)
+    monkeypatch.setenv("RELIC5_NOW", NOW)
+    before = tree(root)
+    r = rules.rule(root, "pnpm only")
+    assert r["state"]["name"] == "unreachable" and r["reachability"]["carried_now"] == []
+    p = [x for x in r["proposals"] if x["kind"] == "promote"]
+    assert len(p) == 1 and p[0]["target"] == "ghq/github.com/laris-co/CLAUDE.md" and "org" in p[0]["what"]
+    assert len(p[0]["from"]) == 3 and p[0]["edits"].startswith("none")
+    assert tree(root) == before                                         # acceptance 6: a proposal edits nothing
+
+    # the same rule, now carried by the global file since before the notes: restating it is not a reach problem
+    put_config(root, "m5", "beta", "home/claude/CLAUDE.md", "# global\n\n## Packages (Nat, 2026-10-01)\n\nUse pnpm only.")
+    config.build(root)
+    r = rules.rule(root, "pnpm only")
+    assert r["state"]["name"] == "not-landing" and not [x for x in r["proposals"] if x["kind"] == "promote"]
+    assert "wording or placement" in r["state"]["evidence"] and "beta:home/claude/CLAUDE.md" in r["state"]["evidence"]
+
+    # all in one repo -> that repo's own file; spanning orgs -> the host's; one outside the code tree -> the home file
+    from relic5 import ruleevents as E
+    assert E.target(["github.com/laris-co/x", "github.com/laris-co/x/wt/y"])[0] == "ghq/github.com/laris-co/x/CLAUDE.md"
+    assert E.target(["github.com/laris-co/x", "github.com/other/y"])[0] == "ghq/github.com/CLAUDE.md"
+    assert E.target(["github.com/laris-co/x", None])[0] == "home/CLAUDE.md"
+
+
+def test_quiet_is_working_or_dormant_by_relevance_and_never_dormant_when_contradicted(tmp_path, monkeypatch):
+    """Acceptance 5, with relevance as the fourth input: quiet with the subject still in the work is `working`, a state
+    of its own with its evidence; quiet with the subject gone is `dormant` (propose history); N = 0 with K > 0 is
+    `contradicted`, never proposed for history."""
+    root = str(tmp_path)
+    fleet(root)
+    monkeypatch.setenv("RELIC5_NOW", "2027-06-01T00:00:00Z")           # seven months after the last restatement
+    before = tree(root)
+    r = rules.rule(root, "tailscale only", forbids=FORBIDS)
+    assert r["state"]["inputs"]["reissued"] == 0 and r["triple"]["contradicted"] == 2
+    assert r["state"]["name"] == "contradicted" and not [x for x in r["proposals"] if x["kind"] == "history"]
+    assert [x["kind"] for x in r["proposals"]] == ["flag", "flag"] and all(x["edits"].startswith("none") for x in r["proposals"])
+    gap = next(g for g in r["gaps"] if g["kind"] == "commit")           # scope 5: said on, done on, both named
+    assert (gap["said"], gap["did"], gap["days_after"], gap["term"]) == ("2026-09-26", "2026-10-08", 12, "netbird")
+
+    quiet = rules.rule(root, "tailscale only")                          # no forbids: K is not computed
+    assert quiet["state"]["name"] == "dormant" and quiet["state"]["inputs"]["relevance"] == 0
+    h = [x for x in quiet["proposals"] if x["kind"] == "history"]
+    assert len(h) == 1 and "beta:home/claude/CLAUDE.md" in h[0]["target"] and "nothing is deleted" in h[0]["edits"]
+
+    commit(root, "github.com/laris-co/homelab", "9f8e7d6", "2027-05-20T03:00:00Z", "serve: bind the tailscale address", "Bind the tailscale address only.")
+    work = rules.rule(root, "tailscale only")
+    assert work["state"]["name"] == "working" and work["proposals"] == [] and work["relevance"]["commits"] == 1
+    assert "doing its job" in work["state"]["evidence"] and work["line"].endswith("· state working")
+    assert {p: v for p, v in tree(root).items() if "_git" not in p} == {p: v for p, v in before.items() if "_git" not in p}   # only the test's own commit row changed
+
+
+def test_rule_events_through_mcp_edit_nothing_but_the_rule_log(root, monkeypatch):
+    """Acceptance 6 end to end: an event written through the hub touches logs/rules.jsonl and no CLAUDE.md, memory
+    note or index file; relic_rule {rule} reads it back; with no text the tool lists and reads."""
+    from fastapi.testclient import TestClient
+    from relic5.api import make_app
+    from relic5.doors import Doors
+    monkeypatch.setenv("RELIC5_WARM", "0")
+    monkeypatch.setenv("RELIC5_NOW", NOW)
+    fleet(root)
+    c = TestClient(make_app(root, {"m5": "t"}, Doors({"m5": "t"}, enabled=False)))
+    h = {"Authorization": "Bearer t"}
+    def call(name, args):
+        res = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}, headers=h).json()["result"]
+        return res.get("isError"), json.loads(res["content"][0]["text"]) if not res.get("isError") else res["content"][0]["text"]
+    skip = lambda t: {p: v for p, v in t.items() if "/logs/" not in p and "/.cache" not in p}
+    before = skip(tree(root))
+    err, ev = call("relic_rule_event", {"rule": RID, "text": "Tailscale is the only VPN.", "goal": "bind the eight notes", "found": "one identity",
+                                        "binds": [link_of(root, "tailscale-only-vpn")], "phrase": "tailscale only", "forbids": FORBIDS})
+    assert not err and ev["noted"] and ev["events"] == 1 and ev["unexplained"] and ev["supersedes"] is None
+    err, r = call("relic_rule", {"rule": RID})
+    assert not err and r["rule"] == RID and r["triple"]["reissued"] == 1 and r["triple"]["candidates"] == 8 and r["chain"][0]["by"]
+    assert r["state"]["name"] == "contradicted" and "re-issued 1 bound · candidates 8" in r["line"]
+    err, ch = call("relic_rule_event", {"rule": RID})
+    assert not err and len(ch["events"]) == 1
+    err, ls = call("relic_rule_event", {})
+    assert not err and [x["rule"] for x in ls["rules"]] == [RID]
+    assert call("relic_rule_event", {"rule": "x", "text": "t"})[0]
+    assert skip(tree(root)) == before
+    api = c.get("/api/rule", params={"rule": RID, "window": 30}, headers=h).json()
+    assert api["rule"] == RID and api["state"]["window_days"] == 30

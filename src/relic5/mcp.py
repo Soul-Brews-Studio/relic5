@@ -33,8 +33,8 @@ SEARCH_PROPS = {
               "literal string (an id, a filename, an error), not topic words (relic3's measured advice). With semantic: meaning."},
     "sort": {**STR, "enum": ["relevant", "newest"], "description": "relevant (default) | newest: the most relevant 600, newest first"},
     "horizon": {**STR, "description": "7d | 15d | 1m | 3m | archive: search only that window. Default (none): widen 7d -> 15d -> 1m -> 3m -> archive until 10 hits, then add the best older hits after them (older_hits, note), so every month is searched; exclusive with since/until"},
-    "since": {**STR, "description": "YYYY-MM-DD (from 00:00:00Z of that UTC day), an ISO time, or Nd/Nh/Nm before now (1m = one minute)"},
-    "until": {**STR, "description": "YYYY-MM-DD (through 23:59:59Z of that UTC day), an ISO time, or Nd/Nh/Nm before now"},
+    "since": {**STR, "description": "YYYY-MM-DD (from 00:00 of that day in Bangkok, +07), an ISO time, or Nd/Nh/Nm before now (1m = one minute)"},
+    "until": {**STR, "description": "YYYY-MM-DD (through 23:59:59 of that day in Bangkok, +07), an ISO time, or Nd/Nh/Nm before now"},
     "repo": STR, "session": {**STR, "description": "session uuid prefix"}, "role": STR, "tier": STR,
     "via": {**STR, "description": "channel the session came in by, substring, case-blind (discord matches plugin:discord:discord)"},
     "chat": {**STR, "description": "the chat / room / thread id, substring"},
@@ -146,6 +146,20 @@ TOOLS = [
      "since/until, project (substring), contains (a path substring, e.g. 'relic5/src' or '.md'); top (default 30).",
      "inputSchema": {"type": "object", "properties": {"since": STR, "until": STR, "project": STR, "contains": STR, "top": INT},
                      "additionalProperties": False}},
+    {"name": "relic_skills", "description": "The skills a human TYPED (/name, or $name in Codex) in the prompts of main "
+     "sessions, each prompt once per session, relays and scheduled runs left out, checked against every SKILL.md relic5 "
+     "indexes (plus built-in commands, kind builtin): per skill prompts, sessions, days, first and last (Bangkok), machines, "
+     "projects, launched (the agents' Skill tool calls) and months {YYYY-MM: prompts} for its evolution. sessions=true: one "
+     "row per session, newest first, with the skills typed in it; session=<uuid prefix>: that session's prompts that typed "
+     "a skill, in order. ai=true: the skills an AI launched ON ITS OWN (a Skill tool call with no human /name typed "
+     "before it in that session), per skill launched / ai / share / never_typed / before_typed, plus by_model, "
+     "by_project and by_month. Filters since/until, project, machine, contains (a substring of the skill name, e.g. "
+     "'book'); top (default 30); all=true keeps unknown /words; auto=true keeps scheduled runs.",
+     "inputSchema": {"type": "object", "properties": {"since": STR, "until": STR, "project": STR, "machine": STR, "contains": STR,
+                                                      "top": INT, "sessions": {"type": "boolean"}, "session": STR,
+                                                      "all": {"type": "boolean"}, "auto": {"type": "boolean"},
+                                                      "ai": {"type": "boolean"}},
+                     "additionalProperties": False}},
     {"name": "relic_team", "description": "Sessions started per project per Bangkok day over the last N days (default 90), "
      "and which projects ran on the same days (pairs): who worked with whom, for a timeline or a co-activity chart.",
      "inputSchema": {"type": "object", "properties": {"days": INT}, "additionalProperties": False}},
@@ -175,12 +189,30 @@ TOOLS = [
      "parent chain, then and now; with forbids (the retired things: netbird, 192.168., black.local), every note or config "
      "section after the term's retirement that names one as a place in use, with its reason, and whether it is marked "
      "superseded; the search chains that dug for it. triple: re-issued (bound) · candidates · dug for · contradicted live "
-     "(of flagged). Read-only: it never edits a file. The rule still lives in CLAUDE.md, not here.",
-     "inputSchema": {"type": "object", "properties": {"phrase": STR, "forbids": {"type": "array", "items": STR}, "since": STR,
+     "(of flagged). rule: an id that has a chain (relic_rule_event): its events come back, each restatement says which "
+     "event bound it, and phrase and forbids default to the chain's. Every answer ends with state over the last window "
+     "days (default 90): contradicted | unreachable (propose promotion, with the target file) | not-landing (loaded and "
+     "still re-argued: wording or placement) | active | working (quiet, and its subject is still in the work) | dormant "
+     "(quiet and the subject is gone: propose history), with its evidence, the proposals, and gaps (said on, done on). "
+     "Read-only: it never edits a file. The rule still lives in CLAUDE.md, not here.",
+     "inputSchema": {"type": "object", "properties": {"phrase": STR, "rule": STR, "window": {"type": "integer", "minimum": 1},
+                     "forbids": {"type": "array", "items": STR}, "since": STR,
                      "until": STR, "retired_at": {"type": "object", "additionalProperties": STR, "description":
                      "a retired thing's date when the data cannot tell it ({\"wireguard\": \"2026-10-22\"}); otherwise each "
                      "term's date is its first negated restatement or the config section that names it"}},
-                     "required": ["phrase"], "additionalProperties": False}},
+                     "additionalProperties": False}},
+    {"name": "relic_rule_event", "description": "Write one event of a rule's chain (append-only; the hub's record, never a "
+     "CLAUDE.md): the rule was issued, restated, widened or reworded. rule: its id (net/tailscale-only). text: the "
+     "wording as it stands now. goal / how / found: what changed and why, as in relic_found. binds: the relic5:// links of "
+     "the memory notes or sections this event is (a relic_rule candidate becomes re-issued once bound). why: a link to "
+     "the thinking or session that produced it; without one, a bound note's originSessionId is used when that "
+     "session's thinking is on the hub, else the event is reported unexplained. supersedes: an earlier event's id "
+     "(default: the rule's newest; the old wording stays readable). phrase, forbids, retired_at: what relic_rule "
+     "{rule} should search with. With no text: the rule's chain, or every rule that has one.",
+     "inputSchema": {"type": "object", "properties": {"rule": STR, "text": STR, "goal": STR, "how": STR, "found": STR,
+                     "supersedes": STR, "binds": {"type": "array", "items": STR}, "why": STR, "phrase": STR,
+                     "forbids": {"type": "array", "items": STR}, "retired_at": {"type": "object", "additionalProperties": STR}},
+                     "additionalProperties": False}},
     {"name": "relic_searched", "description": "Search what was already searched, before searching again: with query, the past "
      "searches, found notes (goal, how, found) and tags whose words match, grouped by chain, the ones that found something "
      "first, each with its queries, best hit count, first links and found notes. With link (a relic5:// link or a msgkey): "
@@ -210,6 +242,11 @@ TOOLS = [
      "relic-scan's user@host, sessions, messages and first/last time: nat's ~/.claude, beta's, ~/.claude1, a project's own "
      ".claude. Use a home with relic_search or relic_sessions (home=).",
      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "relic_hub_memory", "description": "The hub's DuckDB memory cap (default 6GB): with no arguments, the live "
+     "value, the saved one (~/.config/relic5/hub.json) and the default. set='8GB' changes it on the running hub (no restart) "
+     "and saves it for the next start unless persist=false; a change is only accepted from the hub itself or Nat's "
+     "tailnet (a tokenless door), never with a client token.",
+     "inputSchema": {"type": "object", "properties": {"set": STR, "persist": {"type": "boolean"}}, "additionalProperties": False}},
     {"name": "relic_status", "description": "Months, per-machine watermarks, totals, jobs and warnings (StatusReport).",
      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
     {"name": "relic_artifact_put", "description": "Keep something you made for an oracle on the hub: an image (png jpg webp gif svg), "
@@ -287,14 +324,29 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
             raise UsageError(str(ex))
     if name == "relic_rule":
         from . import rules
-        _check(a, ["phrase", "forbids", "since", "until", "retired_at"])
+        _check(a, ["phrase", "rule", "window", "forbids", "since", "until", "retired_at"])
         fb = a.get("forbids") or []
         ra = a.get("retired_at") or {}
         if not isinstance(fb, list) or not all(isinstance(x, str) for x in fb):
             raise UsageError("forbids: a list of strings")
         if not isinstance(ra, dict) or not all(isinstance(v, str) for v in ra.values()):
             raise UsageError("retired_at: {term: date}")
-        return rules.rule(relic.parts.root, _str(a, "phrase") or "", fb, _str(a, "since"), _str(a, "until"), retired_at=ra)
+        return rules.rule(relic.parts.root, _str(a, "phrase") or "", fb, _str(a, "since"), _str(a, "until"), retired_at=ra,
+                          rule_id=_str(a, "rule"), window=_int(a, "window", 1) or 90)
+    if name == "relic_rule_event":
+        from . import ruleevents
+        _check(a, ["rule", "text", "goal", "how", "found", "supersedes", "binds", "why", "phrase", "forbids", "retired_at"])
+        root = relic.parts.root
+        if not a.get("text"):   # read: one rule's chain, or the rules that have one
+            return ruleevents.chain(root, (_str(a, "rule") or "").strip().lower()) if a.get("rule") else {"rules": ruleevents.listing(root)}
+        def thinking(sid: str) -> int | None:
+            try:
+                return int(relic.session(sid)["counts"].get("thinking") or 0)
+            except (NotFound, UsageError):
+                return None
+        return ruleevents.event(root, _str(a, "rule") or "", _str(a, "text") or "", _str(a, "goal"), _str(a, "how"), _str(a, "found"),
+                                _str(a, "supersedes"), a.get("binds"), _str(a, "why"), _str(a, "phrase"), a.get("forbids"),
+                                a.get("retired_at"), door, thinking)
     if name == "relic_searched":
         from . import trace
         from .window import WindowError
@@ -446,6 +498,15 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
         _check(a, ["since", "until", "project", "contains", "top"])
         return activity.files(relic, _str(a, "since"), _str(a, "until"), _str(a, "project"), _str(a, "contains"),
                               min(_int(a, "top", 1) or 30, 500))
+    if name == "relic_skills":
+        from . import skills
+        _check(a, ["since", "until", "project", "machine", "contains", "top", "sessions", "session", "all", "auto", "ai"])
+        for k in ("sessions", "all", "auto", "ai"):
+            if a.get(k) is not None and not isinstance(a[k], bool):
+                raise UsageError(f"{k} must be true or false")
+        return skills.skills(relic, _str(a, "since"), _str(a, "until"), _str(a, "project"), _str(a, "machine"), _str(a, "contains"),
+                             min(_int(a, "top", 1) or 30, 1000), bool(a.get("sessions")), _str(a, "session"),
+                             bool(a.get("all")), bool(a.get("auto")), bool(a.get("ai")))
     if name == "relic_team":
         from . import family
         _check(a, ["days"])
@@ -482,6 +543,17 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
     if name == "relic_homes":
         _check(a, [])
         return relic.homes()
+    if name == "relic_hub_memory":
+        from . import hubmem
+        _check(a, ["set", "persist"])
+        if a.get("persist") is not None and not isinstance(a["persist"], bool):
+            raise UsageError("persist must be true or false")
+        if not _str(a, "set"):
+            return hubmem.status(relic.con)
+        try:
+            return hubmem.change(relic.con, _str(a, "set") or "", door, a.get("persist") is not False)
+        except (PermissionError, ValueError) as ex:
+            raise UsageError(str(ex)) from ex
     if name == "relic_status":
         _check(a, [])
         return {"you": door, **status(relic.parts.root)}

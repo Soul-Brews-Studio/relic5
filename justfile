@@ -8,6 +8,11 @@ default:
 test:
     uv run pytest -q
 
+# the next version by the /calver scheme (v{yy}.{m}.{d}-alpha.{HMM}, Bangkok): `just calver` shows it, `just calver --apply`
+# writes pyproject.toml, uv.lock and the site page, and stops. A bump is its own PR, never mixed with code.
+calver *args:
+    bin/relic5-calver {{args}}
+
 # Linux: build the image with this user's uid/gid
 build:
     UID=$(id -u) GID=$(id -g) docker compose build
@@ -34,7 +39,7 @@ index:
 
 # what the hub says about itself, from this machine
 status:
-    curl -s http://white.follow-rankine.ts.net:8795/api/status | python3 -m json.tool | head -60
+    curl -s "${RELIC5_URL:-http://m5.follow-rankine.ts.net:8795}/api/status" | python3 -m json.tool | head -60
 
 # push this machine's parts (Mac native; white uses RELIC5_HUB=local)
 push:
@@ -44,8 +49,8 @@ push:
 web:
     cd web && bun install --frozen-lockfile && bun run build
 
-# The UI with hot reload, its /api proxied to a hub (default white).
-web-dev hub="http://white.follow-rankine.ts.net:8795":
+# The UI with hot reload, its /api proxied to a hub (default: the hub on m5, since 2026-11-13).
+web-dev hub="http://m5.follow-rankine.ts.net:8795":
     cd web && RELIC5_DEV_HUB={{hub}} bun run dev
 
 # Pet Studio (pet-studio/, from esp32-oracle): the desk-pet designer + its MCP, on the Mac that holds the pets.
@@ -56,19 +61,24 @@ pet-studio:
 # ~/.local/bin/relic5 (the uv tool writes a Python `relic5` there too; the Rust one replaces it). Rerun after
 # `uv tool upgrade relic5`, which puts the Python one back. A Mac gets the `embed` extra (torch): without it
 # `relic5 embed` dies at `import torch` (m5, 2026-10-29).
-cli:
+[arg("engine", long="engine", pattern="py|rs")]
+cli engine="rs":
     @PATH="$HOME/.cargo/bin:$PATH" command -v cargo >/dev/null || { echo "cargo not found: nothing installed (uv would replace the Rust relic5 and cli-bin could not put it back)" >&2; exit 1; }
     if [ "$(uname)" = Darwin ]; then uv tool install --force --reinstall "$(pwd)[embed,ane2]"; else uv tool install --force --reinstall "$(pwd)"; fi
-    just cli-bin
+    just cli-bin --engine {{engine}}
     @command -v relic5-core && relic5-core --version
 
 # The Rust binary only (the hub: its core is ~/relic5/app/.venv/bin/relic5-core). cargo install, not a copy of
 # cli/target: a machine may build elsewhere (white sets build.target-dir in ~/.cargo/config.toml). The replaced file
 # is kept as relic5.bak-<its version>.
-cli-bin:
+# --engine rs (#311, `just cli`'s default): the same relic5 with a Rust engine for a no-hub `search` (no Python, ~4x
+# faster to start); the binary is ~200 MB and the first build takes ~25 min (lance + datafusion). py (cli-bin's
+# default, the hub's): every no-hub read goes to relic5-core. Either way `relic5 --version` says which, and RELIC5_LOCAL_ENGINE=py sends search to the core.
+[arg("engine", long="engine", pattern="py|rs")]
+cli-bin engine="py":
     @PATH="$HOME/.cargo/bin:$PATH" command -v cargo >/dev/null || { echo "cargo not found (not in ~/.cargo/bin nor on PATH)" >&2; exit 1; }
-    @f="$HOME/.local/bin/relic5"; [ -e "$f" ] && cp -p "$f" "$f.bak-$("$f" --version 2>/dev/null | sed 's/^[^ ]* //')"; rm -f "$f"
-    PATH="$HOME/.cargo/bin:$PATH" cargo install --quiet --locked --force --path cli --root "$HOME/.local"
+    @f="$HOME/.local/bin/relic5"; [ -e "$f" ] && cp -p "$f" "$f.bak-$("$f" --version 2>/dev/null | awk '{print $2}')"; rm -f "$f"
+    if [ "{{engine}}" = rs ]; then PATH="$HOME/.cargo/bin:$PATH" cargo install --quiet --locked --force --path cli --profile native --features native --root "$HOME/.local"; else PATH="$HOME/.cargo/bin:$PATH" cargo install --quiet --locked --force --path cli --root "$HOME/.local"; fi
     @"$HOME/.local/bin/relic5" --version
 
 # Rust CLI against the Python CLI on a test hub (same output, same exit codes)
@@ -91,3 +101,23 @@ bench-embed-gb300 TEXTS:
 
 bench-embed-compare IDLE="":
     uv run --quiet --with numpy python embed/bench_embed.py --compare /tmp/bench-embed {{ if IDLE != "" { "--idle-watts " + IDLE } else { "" } }}
+
+# mirror hub: a second, read-only copy of this hub on another machine (docs/SELF-HOSTING.md). host = an ssh name
+# copy the store to the mirror; run again any time, only changes move. prune=prune also removes what the hub dropped
+mirror-sync host prune="":
+    bin/relic5-mirror sync {{host}} {{prune}}
+
+# put the mirror on this hub's code version and start its serve (launchd); rev overrides the version tag
+mirror-serve host rev="":
+    bin/relic5-mirror serve {{host}} {{rev}}
+
+mirror-stop host:
+    bin/relic5-mirror stop {{host}}
+
+# compare row and month counts of both hubs; fails when they differ
+mirror-status host:
+    bin/relic5-mirror status {{host}}
+
+# point THIS machine at another hub (hub-url + hub-ssh). Dry unless the last word is apply: just hub-switch user@host apply
+hub-switch host *args:
+    bin/relic5-hub-to {{host}} {{args}}

@@ -77,3 +77,23 @@ def test_hub_keeps_both_notes(root):
     fts.build(root, con, log=lambda s: None)
     ok, r = mcp.call_tool(Relic5(root, con), "relic_search", {"query": "hub", "semantic": True, "limit": 1}, "loopback")
     assert ok and r["note"].startswith("semantic needs the query embedded")
+
+
+def test_a_query_tries_the_neural_engine_in_process_first(tmp_path, monkeypatch):
+    """Default order: ane2-ane (packages in this process), then the ANEEmbedBar app, then the GPU; the first that answers wins."""
+    import relic5.encode as E, relic5.worker as W
+    monkeypatch.setattr(W, "CONFIG", str(tmp_path / "none.toml"))   # the defaults, not this machine's config
+    assert W.policy()["query"] == ["ane2-ane", "ane", "mps"]
+    tried = []
+    def enc(texts, model, engine):
+        tried.append(engine)
+        if engine != "mps":
+            raise FileNotFoundError("no ANEEmbed packages on this machine")
+        return [[0.6, 0.8]]
+    monkeypatch.setattr(E, "encode", enc)
+    m = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "relic_search", "arguments": {"query": "x", "semantic": True}}}
+    assert shim.add_vector(m)["params"]["arguments"]["vector"] == [0.6, 0.8]
+    assert tried == ["ane2-ane", "ane", "mps"]
+    tried.clear()
+    monkeypatch.setattr(E, "encode", lambda texts, model, engine: tried.append(engine) or [[1.0, 0.0]])
+    assert shim.add_vector(m)["params"]["arguments"]["vector"] == [1.0, 0.0] and tried == ["ane2-ane"]

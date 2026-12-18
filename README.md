@@ -1,7 +1,8 @@
 # relic5
 
-One hub on white for every machine's extracted history: push, month store, MCP. Embedding comes next. See
-[BRIEF.md](BRIEF.md) for the why.
+One hub for every machine's extracted history: push, month store, MCP. Embedding comes next. See
+[BRIEF.md](BRIEF.md) for the why. The hub ran on white until 2026-11-13 and runs on m5 since
+(`http://m5.follow-rankine.ts.net:8795`, the clients' default); white's old port answers 403 "switched to m5".
 
 ```
  m5 / mba / …                                         white (white.follow-rankine.ts.net, tailscale)
@@ -9,6 +10,9 @@ One hub on white for every machine's extracted history: push, month store, MCP. 
                                                         relic5 index ─► ~/relic5/index/YYYY-MM/manifest.json
  any machine ◄──── MCP POST /mcp · GET /api/* (token) ── relic5 serve 100.103.52.67:8795
 ```
+
+Not on the owner's tailnet? Start at [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md); the hub's input is in
+[docs/PARTS.md](docs/PARTS.md).
 
 ## Pieces
 
@@ -22,6 +26,7 @@ One hub on white for every machine's extracted history: push, month store, MCP. 
 | `src/relic5/gitlog.py` | git commits of every ghq repo as the `git` search layer (`relic_search with: "git"`): the record from 2025-03-25, the first Claude commit, back to before the oldest surviving transcript (2025-09-19). Our identities in the hub's `git-own` file; open-source clones keep only our commits | new |
 | `src/relic5/config.py` | the config files that load into sessions as the `config` layer (`relic_search with: "config"`, issue #269): every CLAUDE.md / AGENTS.md of the ghq tree (its root, hosts and orgs too, in no repo) and of `~/.claude*`, every SKILL.md of `~/.claude*/skills` and installed plugins, one row per `## ` section, ts = the rule's own date. Memory says where a rule is remembered, config where it is enforced. An edited section stays as history (`current = false`). Only those three names are read; a file holding anything key-shaped is refused whole, by `relic5-push` before it leaves the machine and again at index (`config.key_shaped`, `relic_status` counts the refused) | new |
 | `src/relic5/rules.py` | `relic_rule {phrase, forbids}` (issue #269): one rule's chain from what the hub holds. The memory notes about it (key word in title or first paragraph), oldest first, as candidates until #270 binds them. The config sections that carry it, dated by heading or seen since. Whether each restatement was reachable then and now, over the config files that load at its cwd, walked up the real parent chain. With `forbids`, every memory note, config section of the fleet's own repos and git commit that names a retired thing as a place in use after that term's own retirement date, each with its reason, and acknowledged when the note marks itself superseded. The search chains that dug for it. Read-only. Live: `bin/relic5-rule-check` | new |
+| `src/relic5/ruleevents.py` | `relic_rule_event` and `relic_rule {rule}` (issue #270): a rule's own chain in `logs/rules.jsonl`, append-only. Each event carries the wording, what changed and why, the event it supersedes, the notes it binds (a candidate becomes re-issued) and a why link (given, else the bound note's originSessionId when that session's thinking is on the hub, else reported unexplained). `judge` names the rule's state over a window from four inputs (re-issued, dug for, contradicted, and relevance: is the subject still in the work): contradicted, unreachable (propose promotion, with the target file), not-landing (loaded and still re-argued), active, working, dormant (propose history). Proposals and the said/done gaps are text for a person; nothing is edited. Live check: `RULE=<id> bin/relic5-rule-check` | new |
 | `src/relic5/discord.py` | our Discord servers (neo's maw atlas backups on m5, the servers its manifest marks verified; text and file names only, via `bin/relic5-discord-export` in `relic5-push`) as the `discord` layer: `relic_search with: "discord"` alone, never mixed with talk nor part of `all`. **Never through the public MCP** (Nat, 2026-10-26): the public host and OAuth connectors get no `discord` in the tool list and a usage error if they ask | new |
 | `deploy/systemd/relic5-serve.service` | the serve unit on white | agent-relic-v3 `hub/systemd/relic3-serve.service` |
 
@@ -51,18 +56,40 @@ cp deploy/systemd/relic5-serve.service ~/.config/systemd/user/ && systemctl --us
 On a machine that pushes and reads:
 
 ```sh
-(umask 077; ssh nat@white.follow-rankine.ts.net '~/relic5/app/.venv/bin/relic5 token add mba' > ~/.config/relic5/token)
+# on the owner's tailnet no token is needed; elsewhere, one line `<hub url> <token>` (`relic5 token add <name>` on the hub)
+(umask 077; echo "https://relic5.example <token>" >> ~/.config/relic5/token)
 bin/relic5-push                          # waits out relic-extract's lock (exit 75 while it runs)
 ssh nat@white.follow-rankine.ts.net '~/relic5/app/.venv/bin/relic5 index'
-uv run relic5 search ภาษาไทย --limit 5   # RELIC5_URL defaults to http://white.follow-rankine.ts.net:8795
+uv run relic5 search ภาษาไทย --limit 5   # RELIC5_URL, else ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795
 ```
+
+### Install the CLI, and pick how it reads
+
+Needs `git`, `just`, `uv` and Rust (`cargo`). From a checkout:
+
+```sh
+just cli                 # relic5 + relic5-core; engine rs (default): ~200 MB, the first build takes ~25 min
+just cli --engine py     # the small binary (~2.6 MB): a no-hub search goes through Python
+relic5 --version         # "... (engine rs)" on the rs build
+git pull && just cli     # update
+```
+
+Two choices, both changeable later:
+
+| choice | when | how |
+|---|---|---|
+| **engine** (how a no-hub `search` runs) | at install; switch any time | `rs`: Rust, ~0.3 s, no Python needed. `py`: the Python core, ~1 s. `relic5 engine` shows it, `relic5 engine py\|rs\|default` switches it (rs needs the rs build) |
+| **store or hub** (where reads come from) | per command | a store on this machine (`~/relic5`, or `--root DIR`) is read by default, no `relic5 serve`. `--hub` asks the hub (every machine's newest pushes), `--local` never does. `export RELIC5_HUB=1` / `RELIC5_LOCAL=1` makes either the default |
+
+No store on the machine: every read goes to the hub (token in `~/.config/relic5/token`). `relic5 status` says which
+was used (`mode`). The details: [docs/CLI.md](docs/CLI.md#install).
 
 MCP is the easy way: an agent calls `relic_search`, `relic_show`, `relic_sessions`, `relic_session`, `relic_trace`,
 `relic_saved`, `relic_asked`, `relic_tag`, `relic_tags`, `relic_found` and `relic_status` directly. Register it once per machine. `bin/relic5-mcp-headers` reads the 0600 token file, so the token
 never sits in `~/.claude.json`:
 
 ```sh
-claude mcp add-json -s user relic5 '{"type":"http","url":"http://white.follow-rankine.ts.net:8795/mcp",
+claude mcp add-json -s user relic5 '{"type":"http","url":"http://m5.follow-rankine.ts.net:8795/mcp",
   "headersHelper":"'"$PWD"'/bin/relic5-mcp-headers"}'
 claude mcp get relic5        # Status: ✔ Connected (m5, 2026-10-23)
 ```
@@ -122,6 +149,10 @@ Search is keyword: every word must occur, with ILIKE over the parquet in place. 
 - `docs/RETIRED.md`: the trinity rule (cease as active, keep as record, name what succeeded it) and the ledger of
   everything relic5 retired. Read it before you unload, remove or move anything.
 - `docs/APPS.md`: every session-history app, with its verdict (keep, merge, retire).
+- `docs/SELF-HOSTING.md`: running relic5 on your own machines: what you bring, and every setting whose default names
+  the owner's hosts (#286).
+- `docs/PARTS.md`: the parquet files the hub reads (layout, columns, a minimal extractor), kept honest by
+  `tests/test_parts_contract.py` (#277).
 - `docs/RESTORE.md`: the nightly backup and how to restore white.
 
 ## Next

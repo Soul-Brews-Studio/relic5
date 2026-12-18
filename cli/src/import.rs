@@ -34,6 +34,7 @@ struct Ctx {
     log: String,
     fails: u32,
     path: String,
+    hub_ssh: String,   // what the push is told (RELIC5_HUB_SSH): the resolved target, `local` when it is this machine
 }
 
 impl Ctx {
@@ -45,6 +46,9 @@ impl Ctx {
     fn cmd(&self, prog: &str) -> Command {
         let mut c = Command::new(prog);
         c.env("PATH", &self.path).env("RELIC5_MACHINE", &self.machine).env("RELIC5_HUB_URL", hub::url()).env_remove("RELIC5_HUB");
+        if !self.hub_ssh.is_empty() {
+            c.env("RELIC5_HUB_SSH", &self.hub_ssh);   // the push goes where the index goes
+        }
         c
     }
     /// run one stage under a spinner; its output goes to the log, its last line shows on failure
@@ -80,6 +84,27 @@ impl Ctx {
         }
         print!("\x1b[?25h");
         (rc, out)
+    }
+}
+
+/// How the index stage runs: on this machine with the core, or over ssh on the hub.
+#[derive(Debug, PartialEq)]
+enum IndexPlan {
+    Local(String, String),   // core binary, store root
+    Ssh(String),             // command line for the hub's shell
+}
+
+const HUB_INDEX_DEFAULT: &str = "~/relic5/app/.venv/bin/relic5 index --wait";
+
+/// RELIC5_HUB_INDEX first; then local when the hub names this machine as itself and both the store root and the
+/// core are known; else the hub's default checkout over ssh.
+fn index_plan(env_cmd: Option<String>, hub_machine: Option<&str>, machine: &str, root: Option<&str>, core: Option<&str>) -> IndexPlan {
+    if let Some(cmd) = env_cmd.filter(|c| !c.trim().is_empty()) {
+        return IndexPlan::Ssh(cmd);
+    }
+    match (hub_machine, root, core) {
+        (Some(h), Some(r), Some(c)) if h == machine && !r.is_empty() && !r.contains("://") => IndexPlan::Local(c.into(), r.into()),
+        _ => IndexPlan::Ssh(HUB_INDEX_DEFAULT.into()),
     }
 }
 
@@ -132,7 +157,7 @@ pub fn main(args: &[String]) -> i32 {
     let log = std::env::var("RELIC_CHAIN_LOG").unwrap_or_else(|_| {
         if cfg!(target_os = "macos") { format!("{home}/Library/Logs/relic-chain.log") } else { format!("{home}/.local/state/relic-chain.log") }
     });
-    let mut c = Ctx { machine: machine.clone(), log, fails: 0, path };
+    let mut c = Ctx { machine: machine.clone(), log, fails: 0, path, hub_ssh: String::new() };
     // relic5-push: beside the core's checkout (bin/), else on PATH
     let push = [std::env::var("RELIC5_PUSH_BIN").unwrap_or_default(), "/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/relic5-push".into(),
         format!("{home}/relic5/app/bin/relic5-push"), format!("{home}/.local/bin/relic5-push")]
@@ -140,8 +165,14 @@ pub fn main(args: &[String]) -> i32 {
     .find(|p| !p.is_empty() && std::path::Path::new(p).is_file())
     .unwrap_or_else(|| "relic5-push".into());
     let hub_url = hub::url();
-    let hub_host = hub_url.split("://").nth(1).unwrap_or(&hub_url).split([':', '/']).next().unwrap_or("").to_string();
-    let hub_ssh = std::env::var("RELIC5_HUB_SSH").unwrap_or_else(|_| format!("nat@{hub_host}"));
+    // one place names the hub for the push and the index: RELIC5_HUB_SSH or ~/.config/relic5/hub-ssh. No default.
+    let Some(hub_ssh) = hub::hub_ssh() else {
+        eprintln!("relic5 import: no hub ssh target. Write it (user@host, or 'local' on the hub itself) to {}", hub::hub_ssh_file());
+        return 2;
+    };
+    let hostname = run({ let mut x = Command::new("hostname"); x.arg("-s"); x }).1.trim().to_string();
+    let hub_here = hub::ssh_is_here(&hub_ssh, &machine, &hostname);
+    c.hub_ssh = if hub_here { "local".into() } else { hub_ssh.clone() };
     let t0 = Instant::now();
     let start_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 
@@ -185,11 +216,28 @@ pub fn main(args: &[String]) -> i32 {
     // what this push carries: the sync below waits for the hub to hold at least this much
     let pushed = mine(&c);
     c.stage("push", |c| run(c.cmd(&push)));
-    c.stage("index", |_| run({
-        let mut x = Command::new("ssh");
-        x.args(["-o", "BatchMode=yes", &hub_ssh, "~/relic5/app/.venv/bin/relic5 index --wait"]);
-        x
+    // the hub's index command. RELIC5_HUB_INDEX wins (run over ssh, as before). Without it: when this machine IS the
+    // hub (hub-ssh names it, or the hub's /api/status names it as hub_machine), index here with the core, no ssh
+    // (root: RELIC5_ROOT, else the hub's own answer, else ~/relic5); otherwise the
+    // hub's own checkout over ssh. (2026-12-18: the hub on m5 imported itself and the ssh default ran
+    // /Users/nat/relic5/app/.venv/bin/relic5 on m5: rc=127.)
+    let st = hub::peek("/api/status", 20);
+    let local_root = format!("{home}/relic5");
+    let plan = index_plan(
+        std::env::var("RELIC5_HUB_INDEX").ok(),
+        if hub_here { Some(machine.as_str()) } else { st.as_ref().and_then(|s| s["hub_machine"].as_str()) },
+        &machine,
+        std::env::var("RELIC5_ROOT").ok().as_deref().or(st.as_ref().and_then(|s| s["home"].as_str())).or(if hub_here { Some(local_root.as_str()) } else { None }),
+        crate::core::find().as_deref().and_then(|p| p.to_str()),
+    );
+    let index_where = match &plan { IndexPlan::Local(..) => "here".to_string(), IndexPlan::Ssh(_) => hub_ssh.clone() };
+    let (index_rc, index_out) = c.stage("index", |c| run(match &plan {
+        IndexPlan::Local(core, root) => { let mut x = c.cmd(core); x.args(["index", "--root", root, "--wait"]); x }
+        IndexPlan::Ssh(cmd) => { let mut x = Command::new("ssh"); x.args(["-o", "BatchMode=yes", &hub_ssh, cmd]); x }
     }));
+    if index_rc != 0 {
+        c.log(&format!("{} index FAILED rc={index_rc} on {index_where}: {}", stamp(), index_out.lines().last().unwrap_or("").trim()));
+    }
     let on_ac = run({ let mut x = Command::new("pmset"); x.args(["-g", "batt"]); x }).1.contains("AC Power");
     let mut emb = "embed skipped (battery)".to_string();
     if on_ac && crate::core::find().is_some() {
@@ -248,12 +296,17 @@ pub fn main(args: &[String]) -> i32 {
     }
 
     // the box
-    let f = hub::peek("/api/status", 10).map(|s| s["freshness"]["machines"][&machine].clone()).unwrap_or(Value::Null);
+    let last = hub::peek("/api/status", 10);
+    let f = last.as_ref().map(|s| s["freshness"]["machines"][&machine].clone()).unwrap_or(Value::Null);
+    // the hub by its own name (hub_machine), else the host in its url: the label said this machine's name before
+    let hub_name = last.as_ref().and_then(|s| s["hub_machine"].as_str().map(String::from)).unwrap_or_else(|| {
+        hub_url.split("://").nth(1).unwrap_or(&hub_url).split([':', '/']).next().unwrap_or("").split('.').next().unwrap_or("").to_string()
+    });
     let ok = c.fails == 0 && sync_rc == 0;
     let n = |i: usize| commas(&Value::from(got[i].unwrap_or(0)));
     let sx = |v: &Value| v.as_str().map(String::from).unwrap_or_else(|| v.to_string());
     let lines = [
-        format!("hub {machine} · text {} · thinking {} · tools {}", n(0), n(1), n(2)),
+        format!("hub {hub_name} · {machine}: text {} · thinking {} · tools {}", n(0), n(1), n(2)),
         scan_line,
         format!("{cut} · {emb}"),
         format!(
@@ -275,4 +328,40 @@ pub fn main(args: &[String]) -> i32 {
     }
     println!("{}", b(&format!("╰{}╯", "─".repeat(w + 2))));
     if c.fails > 0 { 1 } else { sync_rc }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn index_runs_here_when_this_machine_is_the_hub() {
+        let p = index_plan(None, Some("m5"), "m5", Some("/Users/beta/relic5"), Some("/x/relic5-core"));
+        assert_eq!(p, IndexPlan::Local("/x/relic5-core".into(), "/Users/beta/relic5".into()));
+    }
+
+    #[test]
+    fn index_goes_over_ssh_otherwise() {
+        let ssh = IndexPlan::Ssh(HUB_INDEX_DEFAULT.into());
+        assert_eq!(index_plan(None, Some("white"), "m5", Some("/home/nat/relic5"), Some("/x/core")), ssh);   // another machine is the hub
+        assert_eq!(index_plan(None, None, "m5", None, Some("/x/core")), ssh);                                // hub did not answer
+        assert_eq!(index_plan(None, Some("m5"), "m5", Some("/r"), None), ssh);                               // no core here
+        assert_eq!(index_plan(None, Some("m5"), "m5", Some("s3://bucket/relic5"), Some("/x/core")), ssh);    // a store this path cannot name
+    }
+
+    #[test]
+    fn a_target_that_names_this_machine_is_here() {
+        assert!(hub::ssh_is_here("local", "m5", "m5"));
+        assert!(hub::ssh_is_here("beta@m5.example.ts.net", "m5", "Nats-Mac"));     // by machine name
+        assert!(hub::ssh_is_here("beta@Nats-Mac", "m5", "nats-mac.local"));        // by hostname
+        assert!(!hub::ssh_is_here("nat@white.example.ts.net", "m5", "m5"));
+        assert!(!hub::ssh_is_here("", "m5", "m5"));
+    }
+
+    #[test]
+    fn the_setting_wins() {
+        let p = index_plan(Some("my index".into()), Some("m5"), "m5", Some("/r"), Some("/x/core"));
+        assert_eq!(p, IndexPlan::Ssh("my index".into()));
+        assert_eq!(index_plan(Some(" ".into()), Some("m5"), "m5", Some("/r"), Some("/x/core")), IndexPlan::Local("/x/core".into(), "/r".into()));
+    }
 }

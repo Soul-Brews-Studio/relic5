@@ -27,7 +27,7 @@ def hub(root, tmp_path):
             break
         time.sleep(0.05)
     tok = tmp_path / "token"
-    tok.write_text("tok-m5\n")
+    tok.write_text(f"http://127.0.0.1:{port} tok-m5\n")   # a token is sent only to its own origin (#324)
     # RELIC5_CORE: the Rust CLI hands hub-side commands to this same Python CLI
     core = tmp_path / "relic5-core"
     core.write_text(f"#!/bin/sh\nexec {sys.executable} -m relic5.cli \"$@\"\n")
@@ -87,3 +87,169 @@ def test_version_is_pyprojects(hub):
     from relic5 import __version__
     out = subprocess.run([RUST, "--version"], capture_output=True, text=True).stdout
     assert out == f"relic5 {__version__}\n"
+
+
+def test_embedded_mode_matches_python(hub):
+    """RELIC5_LOCAL=1 (#311): the Rust CLI goes through the core's local-call, the Python CLI reads in-process; both print
+    the same bytes and exit codes, the hub never asked."""
+    env = hub | {"RELIC5_LOCAL": "1", "RELIC5_URL": "http://127.0.0.1:9"}
+    for args in (["search", "hub"], ["search", "hub", "--json"], ["search", "hub", "--limit", "2"], ["show", "f" * 32],
+                 ["show", "0" * 32], ["recap", "s1-aaaa"], ["conversation", "s1-aaaa"], ["search", ""]):
+        py, rs = both(env, *args)
+        assert py == rs, args
+    py, rs = both(env, "status")   # its ages move between two runs: the same keys and the same mode
+    p_, r_ = json.loads(py[1]), json.loads(rs[1])
+    assert list(p_) == list(r_) and p_["mode"] == r_["mode"] == {"used": "local", "why": "RELIC5_LOCAL=1", "root": hub["RELIC5_ROOT"], "engine": "py"}
+    # no token, no hub, but a store: both fall back on their own
+    py, rs = both(hub | {"RELIC5_URL": "http://127.0.0.1:9", "RELIC5_TOKEN_FILE": "/nonexistent"}, "search", "hub")
+    assert py == rs and py[0] == 0
+
+
+RS = os.path.join(os.path.dirname(__file__), "..", "cli", "target", "native", "relic5")
+
+
+@pytest.mark.skipif(not os.path.exists(RS), reason="the rs engine is not built (cargo build --profile native --features native)")
+def test_native_engine_matches_the_core(hub, monkeypatch):
+    """The rs build (just cli --engine rs) answers search in Rust (native.rs, #311); RELIC5_LOCAL_ENGINE=py asks the Python core. Same bytes, same
+    exit codes, for plain queries, phrases, Thai, layers, windows, sort, paging and the filters it hands back to the core."""
+    import duckdb
+    from relic5 import fts
+    from relic5.parts import Parts
+    root = hub["RELIC5_ROOT"]
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")
+    con = duckdb.connect()
+    Parts(root).index(con, log=lambda s: None)
+    fts.build(root, con, log=lambda s: None)
+    env = hub | {"RELIC5_LOCAL": "1", "RELIC5_URL": "http://127.0.0.1:9", "RELIC5_NOW": "2026-10-23T14:00:00Z"}
+    cases = [["hub"], ["hub", "--limit", "2"], ["hub", "shared"], ['"hub shared"'], ["ภาษาไทย"], ["rg", "--with", "tools"],
+             ["hub", "--with", "all"], ["hub", "--since", "2026-10-01"], ["hub", "--since", "30d"], ["hub", "--until", "2026-10-22"],
+             ["hub", "--horizon", "7d"], ["hub", "--role", "user"], ["hub", "--session", "s1-"], ["chunk", "long"],
+             ["nothingmatchesthis"], ["hub", "--repo", "relic5"], ["hub", "--since", "bogus"], ["hub", "--limit", "0"]]
+    assert subprocess.run([RS, "--version"], capture_output=True, text=True).stdout.endswith(" (engine rs)\n")
+    native_answered = 0
+    for c in cases:
+        rs = subprocess.run([RS, "search", *c, "--json"], env=env, capture_output=True, text=True, timeout=120)
+        py = subprocess.run([RS, "search", *c, "--json"], env=env | {"RELIC5_LOCAL_ENGINE": "py"}, capture_output=True, text=True, timeout=120)
+        if (rs.returncode, rs.stdout, rs.stderr) != (py.returncode, py.stdout, py.stderr) and os.environ.get("RELIC5_DEBUG_DIR"):
+            for n_, r_ in (("rs", rs), ("py", py)):
+                open(os.path.join(os.environ["RELIC5_DEBUG_DIR"], n_ + ".out"), "w").write(f"{r_.returncode}\n{r_.stdout}\n{r_.stderr}")
+        assert (rs.returncode, rs.stdout, rs.stderr) == (py.returncode, py.stdout, py.stderr), c
+        pyc = subprocess.run([sys.executable, "-m", "relic5.cli", "search", *c, "--json"], env=env, capture_output=True, text=True, timeout=120)
+        assert (rs.returncode, rs.stdout) == (pyc.returncode, pyc.stdout), c
+        native_answered += rs.returncode == 0 and "--repo" not in c
+    assert native_answered >= 14
+    # the text view too
+    rs = subprocess.run([RS, "search", "hub"], env=env, capture_output=True, text=True)
+    py = subprocess.run([sys.executable, "-m", "relic5.cli", "search", "hub"], env=env, capture_output=True, text=True)
+    assert rs.stdout == py.stdout and rs.returncode == 0
+
+
+def test_engine_switch(hub, tmp_path):
+    """`relic5 engine` (#311): a py build refuses rs with the install command; an rs build switches, kept in the file,
+    RELIC5_LOCAL_ENGINE wins for one command, `default` goes back to the build's own."""
+    env = dict(os.environ, RELIC5_ENGINE_FILE=str(tmp_path / "engine"))
+    env.pop("RELIC5_LOCAL_ENGINE", None)
+    r = subprocess.run([RUST, "engine"], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.startswith("engine py ") and "this build has: py\n" in r.stdout
+    r = subprocess.run([RUST, "engine", "rs"], env=env, capture_output=True, text=True)
+    assert r.returncode == 2 and "just cli --engine rs" in r.stderr and not (tmp_path / "engine").exists()
+    if not os.path.exists(RS):
+        return
+    run = lambda *a, **e: subprocess.run([RS, "engine", *a], env=env | e, capture_output=True, text=True).stdout
+    assert run().startswith("engine rs   (this build's default)") and "this build has: rs, py" in run()
+    assert run("py").startswith("engine py ") and (tmp_path / "engine").read_text() == "py\n"
+    assert run().startswith("engine py ") and run(RELIC5_LOCAL_ENGINE="rs").startswith("engine rs   (RELIC5_LOCAL_ENGINE)")
+    assert run("default").startswith("engine rs ") and not (tmp_path / "engine").exists()
+    assert subprocess.run([RS, "engine", "go"], env=env, capture_output=True, text=True).returncode == 2
+    status = lambda: json.loads(subprocess.run([RS, "status"], env=hub | {"RELIC5_ENGINE_FILE": env["RELIC5_ENGINE_FILE"]},
+                                               capture_output=True, text=True).stdout)["mode"]
+    assert status()["engine"] == "rs"
+    run("py")
+    assert status()["engine"] == "py"
+    run("default")
+
+
+def stub(code, body, ctype="text/plain"):
+    """A server that answers every GET like white's Caddy stub after the move (or any proxy): not relic5."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            b = body.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}", seen
+
+
+def test_moved_hub_stub_and_tokens(hub, tmp_path):
+    """#322/#326: a stub that is not relic5 falls back to the store when there is one, else says where the hub went.
+    #323/#324: a bare token is not sent to another hub; with no token line the request goes out with none, and a 401
+    says which line to add. Both CLIs, the same bytes."""
+    srv, url, seen = stub(403, "relic5 (switched to m5): not allowed")
+    try:
+        bare = tmp_path / "bare"
+        bare.write_text("tok-m5\n")
+        env = hub | {"RELIC5_URL": url, "RELIC5_TOKEN_FILE": str(bare), "RELIC5_HUB_URL_FILE": str(tmp_path / "none")}
+        py, rs = both(env, "search", "hub", "--hub")
+        assert py == rs and py[0] == 0, py   # the store answered
+        py, rs = both(env, "status")
+        assert py[0] == rs[0] == 0 and json.loads(py[1])["mode"] == json.loads(rs[1])["mode"]   # its ages move: the mode
+        assert json.loads(py[1])["mode"]["why"] == "hub answered 403 (not relic5): read the local store"
+        py, rs = both(env | {"RELIC5_ROOT": str(tmp_path / "nostore")}, "search", "hub", "--hub")
+        assert py == rs and py[0] == 1 and "the hub moved: export RELIC5_URL=http://m5:" in py[2], py
+        assert set(seen) == {None}   # the bare token never left for the stub
+    finally:
+        srv.shutdown()
+    # the real (test) hub wants a token, and the file has none for its origin: 401, with the line to add
+    env = hub | {"RELIC5_TOKEN_FILE": str(bare), "RELIC5_HUB_URL_FILE": str(tmp_path / "none"), "RELIC5_ROOT": str(tmp_path / "nostore")}
+    py, rs = both(env, "search", "hub")
+    assert py == rs and py[0] == 1 and f"put the line `{hub['RELIC5_URL']}" in py[2], py
+
+
+def test_no_store_tui_and_tail_follow(hub, tmp_path):
+    """#318 no store under --local; #328 tui with no terminal; #320 tail -f into a pipe shows rows at once."""
+    py, rs = both(hub, "search", "hub", "--local", "--root", str(tmp_path / "nope"))
+    assert py == rs and py[0] == 1 and py[2].startswith("relic5: no store at "), py
+    t = subprocess.run([sys.executable, "-m", "relic5.cli", "tui"], env=hub, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    assert t.returncode == 2 and "needs a terminal" in t.stderr
+    for cmd in ([sys.executable, "-m", "relic5.cli"], [RUST]):
+        p = subprocess.Popen([*cmd, "tail", "-f", "--n", "2"], env=hub, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            got = []
+            t0 = time.time()
+            while len(got) < 2 and time.time() - t0 < 20:
+                got.append(p.stdout.readline())
+            assert len([g for g in got if g.strip()]) == 2, (cmd, got)
+        finally:
+            p.kill()
+
+
+def test_search_options_usage_and_paging(hub):
+    """#316 an unknown option is refused; #319 a command without its argument prints its usage line; #317 the text view
+    prints the next page as a command, and running it gives page 2. Both CLIs, the same bytes."""
+    for args in (["search", "hub", "--limt", "1"], ["search", "hub", "--sort"], ["search"], ["show"], ["recap"], ["conversation"],
+                 ["handoff"], ["chain"], ["at"], ["arc"]):
+        py, rs = both(hub, *args)
+        assert py == rs and py[0] == 2, (args, py)
+        assert "unknown command" not in py[2], (args, py)
+    py, rs = both(hub, "search", "hub", "--limit", "1")
+    assert py == rs and py[0] == 0, py
+    more = re.search(r"\(more: relic5 (search .*)\)", py[1])
+    assert more, py
+    import shlex
+    nxt = shlex.split(more.group(1))
+    assert nxt[-2] == "--cursor"
+    p2, r2 = both(hub, *nxt)
+    assert p2 == r2 and p2[0] == 0 and p2[1].splitlines()[0] != py[1].splitlines()[0], (py, p2)
+    py, rs = both(hub, "search", "hub", "--sort", "newest", "--json")
+    assert py == rs and py[0] == 0

@@ -1,8 +1,17 @@
 #!/bin/sh
 # headersHelper for an MCP client (Claude Code): print the Authorization header from the 0600 token file, so the
 # token never sits in ~/.claude.json.
-#   claude mcp add-json -s user relic5 '{"type":"http","url":"http://white.follow-rankine.ts.net:8795/mcp",
+#   claude mcp add-json -s user relic5 '{"type":"http","url":"http://m5.follow-rankine.ts.net:8795/mcp",
 #     "headersHelper":"/path/to/relic5/bin/relic5-mcp-headers"}'
+# The token file (#324): one bare token (the default hub's), and/or `<origin> <token>` lines. With RELIC5_MCP_ORIGIN
+# (e.g. https://relic5.example) the line for that origin is used; else the bare token. No match: no header at all,
+# which the hub's tokenless doors (loopback, the owner's tailnet) accept.
 f="${RELIC5_TOKEN_FILE:-$HOME/.config/relic5/token}"
-[ -r "$f" ] || { echo "no token file $f" >&2; exit 1; }
-printf '{"Authorization": "Bearer %s"}\n' "$(tr -d ' \n' < "$f")"
+[ -r "$f" ] || { echo '{}'; exit 0; }
+want="${RELIC5_MCP_ORIGIN%/}"
+tok=$(awk -v want="$want" '
+  /^[[:space:]]*(#|$)/ { next }
+  want != "" && NF >= 2 { o = $1; sub(/\/+$/, "", o); if (o == want) { print $2; exit } }
+  want == "" && NF == 1 { print $1; exit }
+' "$f")
+if [ -n "$tok" ]; then printf '{"Authorization": "Bearer %s"}\n' "$tok"; else echo '{}'; fi

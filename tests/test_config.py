@@ -171,8 +171,12 @@ def test_key_shaped_named_rules_and_false_alarms():
                  "https://www.facebook.com/x/posts/pfbid0aBcD3EfGh5IjKl7MnOp9QrSt1UvWx3YzAb5CdEf7GhIj9",
                  "commit 3f786850e387550fdab836ed7e6dc881de23001b", "session 50cb5858-2e10-447f-8aa7-d6c0420d6ddd",
                  "\\cite{PLACEHOLDER_NOT_VERIFIED_2024}", "same token = non-deterministic routing",
-                 "/opt/Code/github.com/Soul-Brews-Studio/relic5/wt/rule-chains-relic5-29oct-thu2026"):
+                 "/opt/Code/github.com/Soul-Brews-Studio/relic5/wt/rule-chains-relic5-29oct-thu2026",
+                 '<script src="https://cdn.jsdelivr.net/npm/chart.js" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"></script>'):
         assert config.key_shaped(text) is None, text
+    # #295: only a digest right after an SRI prefix is skipped; the same run elsewhere is still refused
+    assert (config.key_shaped("secret jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ") or "").startswith("high-entropy")
+    assert (config.key_shaped("md5-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ") or "").startswith("high-entropy")
 
 
 def test_push_carries_the_same_check():

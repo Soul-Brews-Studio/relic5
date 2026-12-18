@@ -45,7 +45,9 @@ def finish(root: str, qid: str, t0: float, result: object = None, args: Json | N
         q = RUNNING.pop(qid, {})
     args = args or {}
     r: Json = result if isinstance(result, dict) else {}
-    line = q | {"ms": round((time.time() - t0) * 1000), "hits": len(r.get("hits", [])) if "hits" in r else None,
+    h = r.get("hits")   # a list of rows, or a count (arc returns "hits": len(rows)), issue #296
+    line = q | {"ms": round((time.time() - t0) * 1000),
+                "hits": len(h) if isinstance(h, list) else h if isinstance(h, int) and not isinstance(h, bool) else None,
                 "mode": ("hybrid" if r.get("hybrid") else "semantic") if r.get("semantic") else ("keyword" if "hits" in r else None),
                 "horizon": r.get("horizon"), "vector": "vector" in args, "error": (error or "")[:200] or None}
     top = None
@@ -254,10 +256,20 @@ def resources() -> Json:
     return out
 
 
+LOW_FREE_B = 100e9   # a big disk at 19 % still has terabytes free (m5: 1.6 TB, 2026-11-13): low = few percent AND few GB
+
+
+def disk_low(disk: Json, pct: float = 20) -> bool:
+    """Low only when both the share and the bytes left are small."""
+    return bool(disk["free_pct"] < pct and disk.get("free", 0) < LOW_FREE_B)
+
+
 def warnings(st: Json, res: Json) -> list[str]:
     w = []
-    if st["disk"]["free_pct"] < 20:
-        w.append(f"disk: only {st['disk']['free_pct']}% free on the hub (relic5 itself: {st.get('total', 0) / 1e9:.1f} GB; "
+    if disk_low(st["disk"]):
+        from .status import hub_machine
+        w.append(f"disk: only {st['disk']['free_pct']}% ({st['disk']['free'] / 1e9:.0f} GB) free on {hub_machine()} "
+                 f"(relic5 itself: {st.get('total', 0) / 1e9:.1f} GB; "
                  "`relic5 gc` lists what else is big)")
     if res["load"][2] > (res["cpus"] or 1) * 0.8:
         w.append(f"load: {res['load'][2]:.1f} over 15 min on {res['cpus']} cpus")
