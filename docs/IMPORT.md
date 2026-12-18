@@ -28,7 +28,7 @@ relic-chain's steps, once, with one push:
 | scan | `relic-scan run` | finds every agent home, parses new and grown transcripts, writes `~/.relic-scan/meta` and the map. Draws its own RELIC·SCAN box on the terminal; the import reads the run's summary from the last `job: "index"` line of `~/.relic-scan/_scans.jsonl` |
 | extract | `relic-extract run` | cuts the new rows into chunks. Its `after` hook is not used: on m5 it is commented out in `~/.arra/relic.toml` (old line kept there, backup `relic.toml.bak-20261026-after`) |
 | push | `bin/relic5-push` | sends this machine's parts to white (only changed months move) |
-| index | `ssh nat@white relic5 index --wait` | the hub takes the push into its index, so the sync below sees it at once |
+| index | on the hub: `relic5 index --wait` | the hub takes the push into its index, so the sync below sees it at once. When this machine is the hub (`hub_machine` in its `/api/status`), the index runs here with the core, no ssh; otherwise over ssh (`RELIC5_HUB_SSH`) with the hub's checkout, or the command in `RELIC5_HUB_INDEX` when set |
 | embed | `relic5 embed --limit 20000` | vectors for chunks that have none, on the ANE. AC power only; skipped on battery |
 | sync | `relic-extract status --json` against `/api/status` | waits (up to 3 minutes) until, for each of text, thinking and tools, the hub holds at least what this run pushed and at most what this machine holds now (another pass may cut more beside this one). A stream that reports `error` never matches |
 
