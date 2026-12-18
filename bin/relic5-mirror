@@ -65,7 +65,14 @@ PY
   echo "1/2 data (pointer files held back)"
   rsync -a --partial --stats ${del[@]+"${del[@]}"} "${keep[@]}" --exclude='/index/_search/*.json' "$ROOT/" "$host:relic5/" | grep -E 'files transferred|transferred file size|^Total file size' || true
   echo "2/2 search index pointers (as they were when this sync began)"
+  before=$(remote "cksum < \$HOME/relic5/index/_search/current.json 2>/dev/null" || true)
   rsync -a "$snap/" "$host:relic5/index/_search/"
+  after=$(remote "cksum < \$HOME/relic5/index/_search/current.json 2>/dev/null" || true)
+  # a serve that met a pointer to a missing generation keeps answering with nothing until it starts again (seen
+  # 2026-12-18), so when the pointers changed and the mirror's serve is running, start it again
+  if [ "$before" != "$after" ]; then
+    remote "D=gui/\$(id -u); launchctl print \$D/$LABEL >/dev/null 2>&1 || D=user/\$(id -u); launchctl print \$D/$LABEL >/dev/null 2>&1 && launchctl kickstart -k \$D/$LABEL && echo 'index pointers changed: mirror serve started again'" || true
+  fi
   echo "synced to $host:relic5/ ($(date '+%F %T'))"
   ;;
 serve)
