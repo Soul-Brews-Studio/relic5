@@ -20,6 +20,10 @@
 # Settings: RELIC5_ROOT (the hub's store here, default ~/relic5) · RELIC5_HUB (the hub's loopback URL, default
 # http://127.0.0.1:8795) · RELIC5_MIRROR_PORT (default 8795) · RELIC5_MIRROR_REPO (default: this checkout's origin).
 #
+# RELIC5_MIRROR_EXTRAS="embed ane2": the extras `serve` installs on the mirror (a Mac that embeds on its own chips).
+# RELIC5_MIRROR_PYTHON (default 3.12): the mirror's Python. uv would take the newest one, and on 2026-12-18 that was
+# 3.15, for which the embed extra (torch) had no wheel.
+#
 # Tokens are not part of the store and are not copied by sync. RELIC5_MIRROR_TOKENS=<folder on this machine holding
 # the hub's tokens.json> makes `serve` copy that folder's tokens.json and tokens to the mirror's ~/.config/relic5-hub/
 # (0600, contents never shown) and start the mirror with them, so every token the hub accepts works on the mirror.
@@ -81,6 +85,8 @@ serve)
   repo=${RELIC5_MIRROR_REPO:-$(git -C "$HERE" remote get-url origin)}
   case "$rev$repo" in *[!A-Za-z0-9@:/._-]*) die "rev and repo must be plain names";; esac
   echo "hub runs relic5 $ver; mirror gets $rev"
+  py=${RELIC5_MIRROR_PYTHON:-3.12}; case "$py" in *[!0-9.]*) die "bad python version $py";; esac
+  extras=""; for e in ${RELIC5_MIRROR_EXTRAS:-}; do case "$e" in *[!a-z0-9]*) die "bad extra $e";; esac; extras="$extras --extra $e"; done
   tokenv=""
   if [ -n "${RELIC5_MIRROR_TOKENS:-}" ]; then
     [ -f "$RELIC5_MIRROR_TOKENS/tokens.json" ] || die "no tokens.json in $RELIC5_MIRROR_TOKENS"
@@ -99,7 +105,7 @@ serve)
     [ -d \$A/.git ] || git clone -q '$repo' \$A
     git -C \$A fetch -q --tags origin
     git -C \$A checkout -q --detach '$rev'
-    (cd \$A && uv sync -q --no-dev --frozen)
+    (cd \$A && uv sync -q --python $py --no-dev --frozen --inexact $extras)   # --inexact: extras added on the mirror by hand stay
     IP=\$(tailscale ip -4 2>/dev/null | head -1 || true)
     HOSTS=127.0.0.1\${IP:+,\$IP}
     mkdir -p \$HOME/relic5/logs \$HOME/Library/LaunchAgents
