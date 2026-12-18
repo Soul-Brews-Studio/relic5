@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# relic5-mirror: keep a second, read-only copy of the hub on another machine and serve it there.
+#
+#   relic5-mirror sync   <host> [prune]   rsync the store to <host>:relic5/ (run again any time; only changes move)
+#   relic5-mirror serve  <host> [rev]     put the mirror on the hub's code version and start `relic5 serve` (launchd)
+#   relic5-mirror stop   <host>           stop the mirror's serve
+#   relic5-mirror status <host>           compare /api/status of the hub and the mirror; exit 1 when they differ
+#
+# <host> is an ssh name. Everything on the mirror is done over ssh as that login; both hubs are asked on their own
+# loopback, so no token is sent, stored or printed.
+#
+# Sealed months: a sealed month's files no longer change, so rsync's size + time check skips them; in practice each
+# moves once. The open month and the search index are re-sent as they change. The search index is a set of
+# generation folders plus pointer files (index/_search/*.json); the pointers are read first and sent last, so the
+# mirror never points at a generation it does not hold.
+#
+# Never copied: app/ (the mirror's own code checkout), logs/ (each hub keeps its own), switch/, backups/. The mirror
+# makes no backups and no offsite copies; it is rebuilt from the hub by running sync again.
+#
+# Settings: RELIC5_ROOT (the hub's store here, default ~/relic5) · RELIC5_HUB (the hub's loopback URL, default
+# http://127.0.0.1:8795) · RELIC5_MIRROR_PORT (default 8795) · RELIC5_MIRROR_REPO (default: this checkout's origin).
+#
+# Tokens are not part of the store and are not copied by sync. RELIC5_MIRROR_TOKENS=<folder on this machine holding
+# the hub's tokens.json> makes `serve` copy that folder's tokens.json and tokens to the mirror's ~/.config/relic5-hub/
+# (0600, contents never shown) and start the mirror with them, so every token the hub accepts works on the mirror.
+set -euo pipefail
+cmd=${1:-}; host=${2:-}; arg=${3:-}
+host=${host#host=}; arg=${arg#prune=}; arg=${arg#rev=}   # `just mirror-sync host=box` passes the words as they are
+ROOT=${RELIC5_ROOT:-$HOME/relic5}
+HUB=${RELIC5_HUB:-http://127.0.0.1:8795}
+PORT=${RELIC5_MIRROR_PORT:-8795}
+LABEL=studio.soulbrews.relic5-mirror
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+die() { echo "relic5-mirror: $*" >&2; exit 2; }
+[ -n "$cmd" ] && [ -n "$host" ] || die "usage: relic5-mirror sync|serve|stop|status <host> [prune|rev]"
+case "$host" in -*|*[!A-Za-z0-9@._-]*) die "host must be a plain ssh name";; esac
+# the mirror's shell: homebrew and ~/.local/bin are not on a non-login ssh PATH
+remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; $1"; }
+hub_status() { curl -fsS -m 20 "$HUB/api/status"; }
+mirror_status() { remote "curl -fsS -m 20 http://127.0.0.1:$PORT/api/status"; }
+
+case "$cmd" in
+sync)
+  [ -d "$ROOT/index" ] && [ -d "$ROOT/parts" ] || die "$ROOT is not a hub store (no index/ and parts/)"
+  [ -z "$arg" ] || [ "$arg" = prune ] || die "sync takes 'prune' or nothing"
+  running=$(hub_status 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("jobs",{}).get("running",[])))' 2>/dev/null || echo "?")
+  [ "$running" = 0 ] || echo "note: hub jobs running: $running. Files they are writing may arrive half-done; run sync again when they finish."
+  python3 - "$ROOT/index/_seals/months.json" <<'PY' || true
+import json, sys
+try:
+    m = json.load(open(sys.argv[1]))["months"]
+except (OSError, ValueError, KeyError):
+    sys.exit(0)
+sealed = [x["month"] for x in m if x.get("state") != "open"]
+print(f"months: {len(sealed)} sealed (unchanged files are skipped), open: {', '.join(x['month'] for x in m if x.get('state') == 'open') or 'none'}")
+PY
+  keep=(--exclude=/app --exclude=/logs --exclude=/switch --exclude=/backups --exclude=.DS_Store)
+  del=(); [ "$arg" = prune ] && del=(--delete)
+  remote "mkdir -p \$HOME/relic5"
+  # the pointers as they are NOW: they name generations that exist at this moment. The hub may build a new
+  # generation while the data pass runs; rsync listed its files before that, so pointers read afterwards would name
+  # a generation the mirror did not get (seen on the first real run, 2026-12-18: every search came back empty).
+  snap=$(mktemp -d); trap 'rm -rf "$snap"' EXIT
+  cp -p "$ROOT"/index/_search/*.json "$snap"/ 2>/dev/null || true
+  echo "1/2 data (pointer files held back)"
+  rsync -a --partial --stats ${del[@]+"${del[@]}"} "${keep[@]}" --exclude='/index/_search/*.json' "$ROOT/" "$host:relic5/" | grep -E 'files transferred|transferred file size|^Total file size' || true
+  echo "2/2 search index pointers (as they were when this sync began)"
+  before=$(remote "cksum < \$HOME/relic5/index/_search/current.json 2>/dev/null" || true)
+  rsync -a "$snap/" "$host:relic5/index/_search/"
+  after=$(remote "cksum < \$HOME/relic5/index/_search/current.json 2>/dev/null" || true)
+  # a serve that met a pointer to a missing generation keeps answering with nothing until it starts again (seen
+  # 2026-12-18), so when the pointers changed and the mirror's serve is running, start it again
+  if [ "$before" != "$after" ]; then
+    remote "D=gui/\$(id -u); launchctl print \$D/$LABEL >/dev/null 2>&1 || D=user/\$(id -u); launchctl print \$D/$LABEL >/dev/null 2>&1 && launchctl kickstart -k \$D/$LABEL && echo 'index pointers changed: mirror serve started again'" || true
+  fi
+  echo "synced to $host:relic5/ ($(date '+%F %T'))"
+  ;;
+serve)
+  ver=$(hub_status | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"]["version"])') || die "the hub at $HUB did not answer /api/status"
+  rev=${arg:-v$(echo "$ver" | sed -E 's/a([0-9]+)$/-alpha.\1/')}
+  repo=${RELIC5_MIRROR_REPO:-$(git -C "$HERE" remote get-url origin)}
+  case "$rev$repo" in *[!A-Za-z0-9@:/._-]*) die "rev and repo must be plain names";; esac
+  echo "hub runs relic5 $ver; mirror gets $rev"
+  tokenv=""
+  if [ -n "${RELIC5_MIRROR_TOKENS:-}" ]; then
+    [ -f "$RELIC5_MIRROR_TOKENS/tokens.json" ] || die "no tokens.json in $RELIC5_MIRROR_TOKENS"
+    remote "umask 077; mkdir -p \$HOME/.config/relic5-hub"
+    for f in tokens.json tokens; do
+      [ -f "$RELIC5_MIRROR_TOKENS/$f" ] && rsync -a --chmod=F600 "$RELIC5_MIRROR_TOKENS/$f" "$host:.config/relic5-hub/$f"
+    done
+    remote "touch \$HOME/.config/relic5-hub/tokens; chmod 700 \$HOME/.config/relic5-hub; chmod 600 \$HOME/.config/relic5-hub/*"
+    tokenv="<key>RELIC5_TOKENS_JSON</key><string>\$HOME/.config/relic5-hub/tokens.json</string><key>RELIC5_TOKENS</key><string>\$HOME/.config/relic5-hub/tokens</string>"
+    echo "tokens: the hub's token files copied to the mirror (names: relic5 token list)"
+  fi
+  remote "set -e
+    [ \"\$(uname)\" = Darwin ] || { echo 'mirror-serve starts a launchd agent (macOS). On Linux use deploy/systemd.' >&2; exit 2; }
+    [ -d \$HOME/relic5/index ] || { echo 'no store at ~/relic5: run sync first' >&2; exit 2; }
+    A=\$HOME/relic5/app
+    [ -d \$A/.git ] || git clone -q '$repo' \$A
+    git -C \$A fetch -q --tags origin
+    git -C \$A checkout -q --detach '$rev'
+    (cd \$A && uv sync -q --no-dev --frozen)
+    IP=\$(tailscale ip -4 2>/dev/null | head -1 || true)
+    HOSTS=127.0.0.1\${IP:+,\$IP}
+    mkdir -p \$HOME/relic5/logs \$HOME/Library/LaunchAgents
+    P=\$HOME/Library/LaunchAgents/$LABEL.plist
+    cat > \$P <<PLIST
+<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">
+<!-- written by bin/relic5-mirror serve; a mirror hub, read-only copy of another hub's store -->
+<plist version=\"1.0\"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>WorkingDirectory</key><string>\$A</string>
+  <key>ProgramArguments</key><array>
+    <string>\$(command -v uv)</string><string>run</string><string>--quiet</string><string>--no-dev</string><string>--frozen</string>
+    <string>relic5</string><string>serve</string><string>--root</string><string>\$HOME/relic5</string>
+    <string>--host</string><string>\$HOSTS</string><string>--port</string><string>$PORT</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    $tokenv
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>\$HOME/relic5/logs/mirror-serve.log</string>
+  <key>StandardErrorPath</key><string>\$HOME/relic5/logs/mirror-serve.log</string>
+</dict></plist>
+PLIST
+    D=gui/\$(id -u); launchctl print \$D >/dev/null 2>&1 || D=user/\$(id -u)
+    launchctl bootout \$D/$LABEL 2>/dev/null || true
+    launchctl bootstrap \$D \$P
+    curl -fs -m 10 --retry 30 --retry-delay 2 --retry-connrefused -o /dev/null http://127.0.0.1:$PORT/api/status
+    echo \"mirror serves on \$HOSTS port $PORT (launchd \$D/$LABEL), code \$(git -C \$A describe --tags --always)\""
+  ;;
+stop)
+  remote "D=gui/\$(id -u); launchctl print \$D >/dev/null 2>&1 || D=user/\$(id -u); launchctl bootout \$D/$LABEL && echo stopped"
+  ;;
+status)
+  a=$(mktemp); b=$(mktemp); trap 'rm -f "$a" "$b"' EXIT
+  hub_status > "$a" || die "the hub at $HUB did not answer"
+  mirror_status > "$b" || die "the mirror on $host did not answer on its loopback port $PORT (run serve)"
+  python3 - "$a" "$b" "$host" <<'PY'
+import json, sys
+hub, mir = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+def facts(d):
+    f = {"code": d.get("code", {}).get("version")}
+    f.update({f"rows.{k}": v for k, v in (d.get("rows") or {}).items()})
+    m = d.get("months") or {}
+    f.update({"months.total": m.get("total"), "months.sealed": m.get("sealed"), "months.open": m.get("open")})
+    for x in m.get("list", []):
+        f[f"{x['month']}{'' if x.get('sealed') else ' (open)'}"] = sum((x.get("rows") or {}).values())
+    return f
+h, m = facts(hub), facts(mir)
+bad = 0
+print(f"{'':22}{'hub':>14}{sys.argv[3]:>14}")
+for k in list(h) + [k for k in m if k not in h]:
+    same = h.get(k) == m.get(k)
+    bad += not same
+    if not same or not k[:2].isdigit():
+        print(f"{k:22}{str(h.get(k)):>14}{str(m.get(k)):>14}{'' if same else '   differs'}")
+months = sum(1 for k in h if k[:2].isdigit())
+print(f"{months} months compared; " + ("the mirror matches the hub" if not bad else f"{bad} line(s) differ: run sync, then compare again"))
+sys.exit(1 if bad else 0)
+PY
+  ;;
+*) die "unknown command '$cmd' (sync, serve, stop, status)";;
+esac

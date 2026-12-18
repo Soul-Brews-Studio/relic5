@@ -54,6 +54,38 @@ machines), `deploy/launchd/`, `feeder/` (a macOS menu-bar app), `embed/hindsight
 the same login as the hub itself. Everyone else sends `Authorization: Bearer <token>`. Do not put a reverse proxy on
 the same box in front of the hub: every caller would arrive as 127.0.0.1 and walk in through the loopback door.
 
+## A mirror hub on a second machine
+
+A mirror is a second machine that holds a copy of the hub's store and serves it read-only. Nothing pushes to it; it
+is refreshed from the hub. Run these on the hub, with `host` an ssh name of the mirror (macOS, with `uv` and `git`):
+
+```
+just mirror-sync mini      # rsync the store to mini:relic5/
+just mirror-serve mini     # same code version as the hub, then `relic5 serve` under launchd
+just mirror-status mini    # row and month counts of both hubs, side by side; fails when they differ
+just mirror-stop mini
+```
+
+- **Sealed months move once.** A sealed month's files no longer change, so rsync's size and time check skips them.
+  The open month and the search index are sent again as they change. Run `mirror-sync` as often as you like;
+  `just mirror-sync mini prune` also removes files the hub has dropped (old index generations).
+- **Order.** The search index is a set of generation folders and pointer files. The pointers are read when the sync
+  begins and sent last, so the mirror never points at a generation it does not hold, even when the hub builds a new
+  one during the copy. A sync taken while a hub job is running says so; run it
+  again when the job ends.
+- **Not copied:** `app/` (the mirror's code checkout, `~/relic5/app`), `logs/`, `switch/`, `backups/`. The mirror
+  makes no backups and no offsite copies. It is rebuilt by running `mirror-sync` again.
+- **Code version.** `mirror-serve` reads the version the hub runs (`/api/status`), checks out that release tag on the
+  mirror and runs `uv sync --no-dev --frozen`. Pass a commit as the second word (`just mirror-serve mini <commit>`) when the hub runs an unreleased commit.
+- **Who gets in.** The mirror opens loopback and its own tailnet address. The tokenless doors are the mirror's own:
+  its loopback and the tailnet nodes of the mirror's own login. Every other machine needs a token made on the
+  mirror, including the hub when it is shared in from another tailnet. `mirror-sync` copies no tokens (they live
+  outside the store), and `mirror-status` asks each hub on its own loopback, so it needs none.
+  To let the hub's own tokens work on the mirror, start it with
+  `RELIC5_MIRROR_TOKENS=<folder with the hub's tokens.json> just mirror-serve mini`: the token files are copied
+  (0600, never shown) and the mirror reads them.
+- Searching by meaning needs an embedding service the mirror can reach; without one a search is by words only.
+
 ## Moving the hub
 
 Two files on each machine say where the hub is: `~/.config/relic5/hub-url` (reading) and `~/.config/relic5/hub-ssh`
