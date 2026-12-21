@@ -155,7 +155,7 @@ def test_native_engine_matches_the_core(hub, monkeypatch):
     Parts(root).index(con, log=lambda s: None)
     fts.build(root, con, log=lambda s: None)
     env = hub | {"RELIC5_LOCAL": "1", "RELIC5_URL": "http://127.0.0.1:9", "RELIC5_NOW": "2026-10-23T14:00:00Z"}
-    cases = [["hub"], ["hub", "--limit", "2"], ["hub", "shared"], ['"hub shared"'], ["ภาษาไทย"], ["rg", "--with", "tools"],
+    cases = [["hub"], ["hub", "--limit", "2"], ["hub", "shared"], ['"hub shared"'], ["ภาษาไทย"], ["rg", "--with", "tools"], ["rg", "--with", "self"],
              ["hub", "--with", "all"], ["hub", "--since", "2026-10-01"], ["hub", "--since", "30d"], ["hub", "--until", "2026-10-22"],
              ["hub", "--horizon", "7d"], ["hub", "--role", "user"], ["hub", "--session", "s1-"], ["chunk", "long"],
              ["nothingmatchesthis"], ["hub", "--repo", "relic5"], ["hub", "--since", "bogus"], ["hub", "--limit", "0"]]

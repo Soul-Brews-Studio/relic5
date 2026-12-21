@@ -19,7 +19,7 @@ import base64, hashlib, json, os, re, time
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
-from .parts import STREAMS, Parts
+from .parts import LAYER_WHERE, STREAMS, Parts
 from .types_ import Json
 from .window import window
 from . import store as rfs
@@ -280,8 +280,8 @@ class Relic5:
         if with_ == "all":
             streams = list(STREAMS)
         for s in streams:
-            if s not in STREAMS:
-                raise UsageError(f"with {s}: one of tools, thinking, vault, all")
+            if s not in STREAMS and s != "self":
+                raise UsageError(f"with {s}: one of tools, self, thinking, vault, all")
         try:
             lo, hi, hz = window(since, until, horizon)
         except ValueError as ex:
@@ -318,8 +318,11 @@ class Relic5:
                 assert c["q"] == sig
             except Exception:
                 raise UsageError("bad cursor: it belongs to another query")
-        srcs = [(s, self.parts.source(s)) for s in streams]
-        srcs = [(s, x) for s, x in srcs if x]
+        srcs: list[tuple[str, str]] = []
+        for s in dict.fromkeys(streams):
+            x = self.parts.source("tools" if s == "self" else s)
+            if x:   # relic's own calls are the layer self, not tools (#357), as in the index
+                srcs.append((s, f"(SELECT * FROM {x} WHERE {LAYER_WHERE[s]})" if s in LAYER_WHERE else x))
         hits: list[Json] = []
         months: list[str] = []
         if srcs:

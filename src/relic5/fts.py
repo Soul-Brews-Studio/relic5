@@ -7,7 +7,8 @@ the open week, so a new line rebuilds only the small table. relic5 does the same
   index/_search/<gen>/<layer>_open.lance       the open month
   index/_search/current.json                   {table: "<gen>/<layer>_<part>.lance"}: written last, by rename
 
-layer = prose (text stream + ψ notes, role note, as relic3's prose), tools, thinking. Rows are folded by (msgkey, chunk)
+layer = prose (text stream + ψ notes, role note, as relic3's prose), tools, thinking, and self: the tools rows that are
+relic's own MCP calls, kept out of tools so a search does not find earlier searches (#357, parts.LAYER_WHERE). Rows are folded by (msgkey, chunk)
 across machines before they go in, with `machines` = every machine that sent the row. A table is rebuilt only when
 one of its months' manifests changed since it was built. The newest 3 generations are kept; a table still named by
 current.json is never removed. Tokenizer settings are relic3's, as relic4 carries them (agent-relic-v4
@@ -18,7 +19,7 @@ from collections.abc import Callable, Collection, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, TypedDict
 
-from .parts import Parts, sql_list, this_month
+from .parts import LAYER_WHERE, Parts, sql_list, this_month
 from .types_ import Json
 from . import store as rfs
 
@@ -39,7 +40,7 @@ class FtsSettings(TypedDict):
 
 FTS_SETTINGS = FtsSettings(base_tokenizer="icu", stem=False, remove_stop_words=False, max_token_length=128,
                     with_position=True)   # positions: exact-phrase hits rank first (eval 2026-10-23: common-word misses)
-LAYERS = {"prose": ("text", "vault"), "tools": ("tools",), "thinking": ("thinking",), "memory": ("memory",), "git": ("git",), "discord": ("discord",), "config": ("config",)}
+LAYERS = {"prose": ("text", "vault"), "tools": ("tools",), "self": ("tools",), "thinking": ("thinking",), "memory": ("memory",), "git": ("git",), "discord": ("discord",), "config": ("config",)}
 SIDE = {"memory": ("_memory", "notes.parquet"), "config": ("_config", "sections.parquet"), "git": ("_git", "commits.parquet"), "discord": ("_discord", "messages.parquet")}
 """Layers built from a table the hub folds itself (memory.py, config.py, gitlog.py, discord.py), not from month parts: history only."""
 COLS = ["uid", "msgkey", "chunk", "key", "month", "sid", "ts", "ts_th", "role", "engine", "cat", "layer", "machines", "text", "title"]
@@ -165,6 +166,7 @@ def _select(parts: Parts, layer: str, months: Collection[str], con: "duckdb.Duck
         return f"""SELECT msgkey AS uid, msgkey, chunk, key, month, sid, ts, ts_th, role, engine, cat, '{layer}' AS layer,
                    machines, text, title, NULL::VARCHAR AS home, NULL::VARCHAR AS homes, NULL::VARCHAR AS agent
                    FROM read_parquet({sql_list([p])}) ORDER BY ts, msgkey"""
+    only = f" AND {LAYER_WHERE[layer]}" if layer in LAYER_WHERE else ""
     srcs: list[str] = []
     for s in LAYERS[layer]:
         fs = [p for _, mon, p in parts.files(s) if (s == "vault" and "history" in months) or mon in months]
@@ -175,7 +177,7 @@ def _select(parts: Parts, layer: str, months: Collection[str], con: "duckdb.Duck
                    ("src_agent AS agent" if "src_agent" in have else "NULL::VARCHAR AS agent")
             srcs.append(f"""SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, msgkey, chunk, key,
                 coalesce(month, substr(ts_th, 1, 7)) AS month, sid, ts, ts_th, role, engine, cat, '{layer}' AS layer, text, {title}, {home}
-                FROM read_parquet({sql_list(fs)}, union_by_name = true, filename = true) WHERE text IS NOT NULL AND text <> ''""")
+                FROM read_parquet({sql_list(fs)}, union_by_name = true, filename = true) WHERE text IS NOT NULL AND text <> ''{only}""")
     if not srcs:
         return None
     u = " UNION ALL BY NAME ".join(srcs)
@@ -190,13 +192,16 @@ def _select(parts: Parts, layer: str, months: Collection[str], con: "duckdb.Duck
 
 def _sig(parts: Parts, layer: str, months: Collection[str]) -> Json:
     """What a table was built from: per month, the manifest entry of the layer's own streams (files, sizes, mtimes,
-    rows per machine), so a new tools part does not rebuild prose."""
+    rows per machine), so a new tools part does not rebuild prose; and the layer's row rule where it has one, so a
+    changed rule rebuilds an index made under the old one."""
     sig: Json = {}
     for m in months:
         p = parts.manifest_path(m)
         if rfs.exists(p):
             st = rfs.read_json(p)["streams"]
             sig[m] = {s: st[s] for s in LAYERS[layer] if s in st}
+    if layer in LAYER_WHERE:
+        sig["where"] = LAYER_WHERE[layer]
     return sig
 
 
@@ -235,7 +240,8 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
                     continue
                 sig = side_sig[layer]
             sig = json.loads(json.dumps(sig))
-            if force or state.get(name, {}).get("sig") != sig or name not in current(root):
+            was = state.get(name, {})   # rows 0: built from these inputs and empty, so no table is right (a hub nobody asked yet)
+            if force or was.get("sig") != sig or (name not in current(root) and was.get("rows") != 0):
                 plan[name] = (layer, ms + (["history"] if part == "history" else []), sig)
     from . import vec as V
     for model in (V.models(root) if lane == "vectors" else ()):
