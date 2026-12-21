@@ -93,6 +93,16 @@ TOOLS = [
      "before/after: how many each side (default 3). Use it for 'what happened around this session' and /time-travel --chain.",
      "inputSchema": {"type": "object", "properties": {"id": STR, "before": INT, "after": INT, "scope": STR,
                      "gap_hours": {"type": "number", "minimum": 0}, "parent": PARENT}, "required": ["id"], "additionalProperties": False}},
+    {"name": "relic_context", "description": "Where the last sessions in one project left off, for the start of a new "
+     "session (the SessionStart hook prints the same block): at most limit (default 5) top-level sessions from the last "
+     "days (default 14; 0 = all time), newest first, each with its age, machine, title, relic5://session/<sid> link, the "
+     "human's last ask and the start of the agent's last reply, clipped; text is that block in plain text under 2 KB "
+     "('' when the project has none). project: an absolute folder (the repo; a worktree under <repo>/wt/ or "
+     "<repo>/.claude/worktrees/ counts as the repo; the same github.com/<org>/<repo> on other machines matches too), "
+     "or github.com/<org>/<repo>. Open one with relic_recap or relic_conversation.",
+     "inputSchema": {"type": "object", "properties": {"project": STR, "days": INT,
+                     "limit": {"type": "integer", "minimum": 1, "maximum": 20}, "parent": PARENT},
+                     "required": ["project"], "additionalProperties": False}},
     {"name": "relic_at", "description": "Time travel to one moment: give a hit (relic5:// link or uid) or a Bangkok time "
      "'YYYY-MM-DD HH:MM'. Returns, for span either side (default 30m; 2h, 1d): the readings whose windows hold the moment "
      "(15m, 1h, 3h, day, each model), every session running then with what it last said, the commits, the searches made of "
@@ -454,6 +464,12 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
         b, f = _int(a, "before"), _int(a, "after")
         return timetravel.chain(relic, _str(a, "id") or "", 3 if b is None else min(b, 50), 3 if f is None else min(f, 50),
                                 _str(a, "scope") or "auto", float(gh))
+    if name == "relic_context":
+        from . import context
+        _check(a, ["project", "days", "limit"])
+        d, lim = _int(a, "days"), _int(a, "limit", 1)
+        return context.context(relic, _str(a, "project") or "", context.DAYS if d is None else min(d, 3650),
+                               context.LIMIT if lim is None else min(lim, 20))
     if name == "relic_at":
         from . import timetravel
         _check(a, ["moment", "span", "limit"])

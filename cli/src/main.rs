@@ -1,5 +1,5 @@
 //! relic5: the command line. The hub client is here, in Rust: search, show, recap, conversation, readings, handoff,
-//! tail, pending, status, searched, trace, --version, `import` (one manual import), `memory` (relic5's memory notes) and `hindsight` (the Hindsight bank). Every other command (index, serve, seals,
+//! context, tail, pending, status, searched, trace, --version, `import` (one manual import), `memory` (relic5's memory notes) and `hindsight` (the Hindsight bank). Every other command (index, serve, seals,
 //! seal-day, token, embed, mcp, tui, eval, gc, log, import repair-meta|relic3|relic3-links|jsonl-truth, --help) is
 //! handed, with the same arguments (chain, at and arc too), to the Python core `relic5-core`, which stays the one implementation of the hub.
 //! Output, flags and exit codes match the Python CLI (src/relic5/cli.py); tests/test_rust_cli.py compares the two.
@@ -36,7 +36,7 @@ fn main() {
     let mut rest: Vec<String> = argv[1..].to_vec();
     let json = rest.iter().any(|a| a == "--json");
     rest.retain(|a| a != "--json");
-    if matches!(cmd.as_str(), "search" | "show" | "conversation" | "readings" | "recap" | "handoff" | "pending" | "tail" | "status" | "searched" | "trace") {
+    if matches!(cmd.as_str(), "search" | "show" | "conversation" | "readings" | "recap" | "handoff" | "pending" | "tail" | "status" | "searched" | "trace" | "context") {
         // embedded mode (#311): --local reads this machine's store with no hub, --hub asks the hub; --root names the store
         let local = rest.iter().any(|a| a == "--local");
         let hub_ = rest.iter().any(|a| a == "--hub");
@@ -71,6 +71,8 @@ fn main() {
         "tail" => cmds::tail(Args(rest)),
         "status" => cmds::status(),
         "engine" => cmds::engine(Args(rest)),
+        // where the last sessions of this repo left off, for a SessionStart hook (#352)
+        "context" => cmds::context(Args(rest), json),
         // search what was already searched, and read trace chains (Nat, 2026-10-27)
         "searched" => searched::searched(Args(rest), json),
         "trace" => searched::trace(Args(rest), json),

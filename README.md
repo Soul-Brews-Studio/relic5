@@ -165,6 +165,8 @@ rows in m5's store, 2026-12-21), so earlier search results do not. Default searc
 
 ## Docs
 
+- `docs/CLI.md`: the `relic5` command line, and "Start every session where the last one left off": `relic5 context`
+  and the `SessionStart` hook `bin/relic5-session-start` (#352).
 - `docs/RETIRED.md`: the trinity rule (cease as active, keep as record, name what succeeded it) and the ledger of
   everything relic5 retired. Read it before you unload, remove or move anything.
 - `docs/APPS.md`: every session-history app, with its verdict (keep, merge, retire).

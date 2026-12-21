@@ -30,6 +30,9 @@
                                   what gb300 / z.ai made of each window (relic-extract's readings on the hub)
   relic5 readings --kind sessions [--q words]   one reading per whole session (relic-extract session_readings.py)
   relic5 handoff <session> [--role user]   paste-ready block for a new session's first prompt (relic3 tail --handoff)
+  relic5 context [--project PATH] [--days 14] [--limit 5] [--json]   where the last sessions of this repo left off
+                                  (default: the git repo of the current folder; a worktree counts as its repo): short
+                                  plain text for a new session's start; prints nothing and exits 0 when the hub is down
   relic5 chain <session> [--before 3] [--after 3] [--scope auto|worktree|repo|branch] [--gap-hours 6]
                                   time travel: the sessions before and after one, same worktree; gaps and parallel runs marked
   relic5 at <relic5://… | uid | 'YYYY-MM-DD HH:MM'> [--span 30m]   everything around one moment: readings, sessions
@@ -51,8 +54,8 @@ Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url
 RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
 hub; a hub with no token line gets none, which loopback and the owner's tailnet need none of).
 No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly;
---hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp` and `status` ask the
-hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
+--hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp`, `status` and `context` ask
+the hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
 Hub settings: RELIC5_ROOT (default ~/relic5), RELIC5_TOKENS (default ~/.config/relic5/tokens: `<machine> <token>` lines).
 """
 import json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
@@ -154,7 +157,7 @@ MODE: Json = {}
 """How the last call() was answered: {"used": "hub" | "local", "why": ..., "url" | "root": ...} (relic5 status shows it)."""
 
 
-def call(path: str, params: dict[str, str]) -> Json:
+def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
     """GET a hub route, or answer it from this machine's store (local.py, #311): with RELIC5_LOCAL=1, by default when a
     store is here (local_first), and when no hub can be reached."""
     from . import local
@@ -170,15 +173,15 @@ def call(path: str, params: dict[str, str]) -> Json:
     url = URL.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             out: Json = json.load(r)
     except urllib.error.HTTPError as ex:
         body = ex.read()
         if local.has_store():   # #326: something that is not relic5 answered (a proxy, the moved hub's stub) ...
             if not _client.hub_json(body):
                 return _local(path, params, f"hub answered {ex.code} (not relic5): read the local store")
-            # ... or status, asked first by default, was refused: the store answers it as well
-            if ex.code in (401, 403) and path == "/api/status" and not local.hub_forced() and "RELIC5_URL" not in os.environ:
+            # ... or status / context, asked first by default, was refused: the store answers it as well
+            if ex.code in (401, 403) and path in local.HUB_FIRST and not local.hub_forced() and "RELIC5_URL" not in os.environ:
                 return _local(path, params, f"hub answered {ex.code}: read the local store")
         raise urllib.error.HTTPError(ex.url, ex.code, ex.msg, ex.hdrs, io.BytesIO(body)) from None
     except urllib.error.URLError as ex:   # never reached the hub (refused, no route, connect timeout)
@@ -203,6 +206,56 @@ def _local(path: str, params: dict[str, str], why: str) -> Json:
     if status != 200:
         raise urllib.error.HTTPError(path, status, "embedded", None, io.BytesIO(local.error_text(body).encode()))  # type: ignore[arg-type]
     return body
+
+
+def git_project(cwd: str | None = None) -> str:
+    """The repo a folder is in: the main checkout of its git repo (a linked worktree's common dir is <repo>/.git), else
+    its toplevel, else the folder itself. cli/src/cmds.rs git_project() keeps the same rule."""
+    import subprocess
+    here = os.path.abspath(cwd or os.getcwd())
+    try:
+        r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], cwd=here,
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return here
+    lines = r.stdout.splitlines() if r.returncode == 0 else []
+    if len(lines) == 2:
+        common, top = lines
+        return os.path.dirname(common) if os.path.basename(common) == ".git" else top
+    return here
+
+
+def context_project(value: str | None) -> str:
+    """What --project names, as the hub reads it: a host/org/repo tail (github.com/org/repo) as typed; a folder on this
+    machine ('.', a subfolder, a worktree) as its repo (git_project); anything else as typed. None: the current folder's
+    repo. cli/src/cmds.rs context_project() keeps the same rule."""
+    if not value:
+        return git_project()
+    if not re.fullmatch(r"[^/]+\.[^/]+/[^/]+/[^/]+", value.strip().strip("/")) and os.path.isdir(value):
+        return git_project(os.path.realpath(value))
+    return value
+
+
+def _context(rest: list[str], as_json: bool) -> None:
+    """relic5 context: never fails a session start. Bad flags exit 2; a hub that is down, slow or refuses prints one
+    line on stderr and nothing on stdout, exit 0."""
+    p = {"project": context_project(_opt(rest, "--project")), "days": _opt(rest, "--days", "14"), "limit": _opt(rest, "--limit", "5")}
+    for k in ("days", "limit"):
+        if not p[k].isdigit() or (k == "limit" and int(p[k]) < 1):
+            print(f"relic5: --{k} must be a whole number" + (" >= 1" if k == "limit" else ""), file=sys.stderr)
+            sys.exit(EXIT_USAGE)
+    try:
+        r = call("/api/context", p, timeout=float(os.environ.get("RELIC5_CONTEXT_TIMEOUT") or 5))
+    except urllib.error.HTTPError as ex:
+        print(f"relic5 context: the hub answered {ex.code}", file=sys.stderr)
+        return
+    except (OSError, ValueError) as ex:   # URLError, a timeout, a reset, an answer that is not JSON
+        print(f"relic5 context: hub unreachable ({URL}): {getattr(ex, 'reason', ex)}", file=sys.stderr)
+        return
+    if as_json:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+    elif r.get("text"):
+        sys.stdout.write(r["text"])
 
 
 def _th(ts: str | None) -> str:
@@ -241,7 +294,7 @@ USAGE = {ln.split()[1]: re.split(r" {3,}", ln.strip())[0] for ln in (__doc__ or 
 """usage: lines from the help above, by command (#319): a known command without its argument prints its own line."""
 
 CLIENT = {"search", "show", "conversation", "readings", "recap", "chain", "at", "arc", "skills", "handoff", "pending",
-          "tail", "status", "mcp"}
+          "tail", "status", "mcp", "context"}
 """Commands that read through call() (or the MCP shim): they take --local, --hub and --root (embedded mode, #311)."""
 
 # Exit codes, as relic3: 0 ok · 1 error · 2 usage · 3 parity refused (embed) · 75 locked · 130 cancelled
@@ -686,6 +739,8 @@ def _main(argv: list[str] | None = None) -> None:
                 kind = "" if x["kind"] == "skill" else f" ({x['kind']})"
                 print(f"  {x['sessions']:>8} {x['prompts']:>7} {x['launched']:>8} {x.get('ai', 0):>6}  {x['first'][:10]:<10} "
                       f"{x['last'][:10]:<10}  /{x['skill']}{kind}  {' '.join(x['machines'])}  | {months}")
+    elif cmd == "context":
+        _context(rest, as_json)
     elif cmd == "handoff" and rest:
         print(call("/api/handoff", {"id": rest[0], "user_only": "1" if "--role" in rest else "0"})["text"])
     elif cmd == "pending":   # relic3 `pending`: what is not searchable yet, by lane

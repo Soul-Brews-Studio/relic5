@@ -1,0 +1,37 @@
+#!/bin/sh
+# relic5-session-start: a SessionStart hook (Claude Code; Codex hooks too). Prints where the last sessions in this
+# project left off (`relic5 context`, #352), which the agent adds to the new session's context: at most 5 sessions
+# from the last 14 days, under 2 KB, pointers and not transcripts.
+#
+# It never gets in the way of a session: no relic5 installed, no hub, a slow hub, a project with no sessions, all
+# print nothing, and the script always exits 0. Modelled on Wake's plugins/wake/scripts/session-start.
+#
+# ~/.claude/settings.json (docs/CLI.md, "Start every session where the last one left off"):
+#   "hooks": {"SessionStart": [{"matcher": "startup|clear", "hooks": [
+#     {"type": "command", "command": "<relic5 checkout>/bin/relic5-session-start", "timeout": 15}]}]}
+#
+# RELIC5_CONTEXT_TIMEOUT  seconds the hub may take (default 5); the whole run is cut 3 s after that
+# RELIC5_CONTEXT_ARGS     extra arguments for relic5 context (e.g. "--days 7 --limit 3")
+# RELIC5_BIN              the relic5 to run (default: relic5 on PATH)
+cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
+R="${RELIC5_BIN:-relic5}"
+command -v "$R" >/dev/null 2>&1 || exit 0
+T="${RELIC5_CONTEXT_TIMEOUT:-5}"
+case "$T" in '' | *[!0-9]*) T=5 ;; esac
+export RELIC5_CONTEXT_TIMEOUT="$T"
+CUT=$((T + 3))
+# shellcheck disable=SC2086  # RELIC5_CONTEXT_ARGS is split into words on purpose
+if command -v timeout >/dev/null 2>&1; then
+  out=$(timeout "$CUT" "$R" context $RELIC5_CONTEXT_ARGS </dev/null 2>/dev/null)
+elif command -v perl >/dev/null 2>&1; then
+  # macOS has no timeout(1): perl runs it in its own process group and ends the whole group when it hangs
+  out=$(perl -e '$t = shift; $pid = fork // exit 1;
+    if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    $SIG{ALRM} = sub { kill "TERM", -$pid; exit 124 }; alarm $t; waitpid($pid, 0); exit($? >> 8)' \
+    "$CUT" "$R" context $RELIC5_CONTEXT_ARGS </dev/null 2>/dev/null)
+else
+  out=$("$R" context $RELIC5_CONTEXT_ARGS </dev/null 2>/dev/null)
+fi
+# a run that was cut or failed prints nothing, never half a block
+[ $? -eq 0 ] && [ -n "$out" ] && printf '%s\n' "$out"
+exit 0
