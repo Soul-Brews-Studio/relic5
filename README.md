@@ -2,14 +2,15 @@
 
 One hub for every machine's extracted history: push, month store, MCP. Semantic and hybrid search run over the
 `vec_*` tables once vectors are built. See
-[BRIEF.md](BRIEF.md) for the why. The main hub is arra since 2026-12-18 (`http://mac-mini--arra.tail29c2c7.ts.net:8795`).
+[BRIEF.md](BRIEF.md) for the why. The main hub is **m6** (Mac mini M6) since 2026-12-18 (`http://mac-mini--arra.tail29c2c7.ts.net:8795`; its tailnet
+name still says arra).
 It ran on white until 2026-11-13, then on m5; m5 still answers as a read-only fallback, and white's old port answers
 403 "switched to m5". A machine finds the hub in `~/.config/relic5/hub-url` (reads) and `~/.config/relic5/hub-ssh`
 (push, index): `just hub-switch <user>@mac-mini--arra.tail29c2c7.ts.net apply` writes both. With no hub-url file the
 clients still fall back to m5's address (`DEFAULT_URL` in `src/relic5/client.py` and `cli/src/hub.rs`).
 
 ```
- m5 / mba / …                                         arra (mac-mini--arra.tail29c2c7.ts.net, tailscale)
+ m5 / mba / …                                         m6 (mac-mini--arra.tail29c2c7.ts.net, tailscale)
  relic-scan ─► relic-extract ─► bin/relic5-push ─ssh─►  ~/relic5/parts/<machine>/{text,thinking,tools,vault,meta}
                                                         relic5 index ─► ~/relic5/index/YYYY-MM/manifest.json
  any machine ◄──── MCP POST /mcp · GET /api/* (token) ── relic5 serve :8795
