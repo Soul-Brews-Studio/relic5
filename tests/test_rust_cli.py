@@ -64,6 +64,9 @@ CASES = [
     ["tail", "--n", "5"],
     ["tail", "--n", "3", "--full"],
     ["show", "0" * 32],                         # 404: exit 2
+    ["show", "relic5://session/s1-aaaa#1"],     # a message by its place in the session (#353)
+    ["show", "relic5://session/s1-aaaa#1", "--json"],
+    ["show", "relic5://session/s1-aaaa#x"],     # a bad seq: 400, exit 2, the same message
     ["recap"],                                  # no id: unknown command, from the core
     ["nosuch"],
     ["log", "-n", "2"],                         # a hub-side command, through the core

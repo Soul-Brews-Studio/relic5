@@ -78,11 +78,38 @@ function HitRow({ h, q, active, onOpen, more, onMore }: { h: Hit; q: string; act
   );
 }
 
-/** The message and its neighbours (relic_show), in the reader pane or the drawer. */
+/** Bring the marked message to the middle of the box that scrolls it (the reader pane, a drawer), never the page itself
+ *  (#353, Wake's jump_seq). A box not on screen yet (a drawer about to open) waits until it has a size. -> a cleanup. */
+function center(el: HTMLElement): () => void {
+  let box = el.parentElement;
+  while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  if (!box || box.id === "main") return () => {};
+  const go = (b: HTMLElement) => {
+    const a = el.getBoundingClientRect(), c = b.getBoundingClientRect();
+    b.scrollTop += a.top - c.top - Math.max(0, (c.height - a.height) / 2);
+  };
+  if (box.clientHeight) { go(box); return () => {}; }
+  const b = box, ro = new ResizeObserver(() => { if (b.clientHeight) { go(b); ro.disconnect(); } });
+  ro.observe(b);
+  return () => ro.disconnect();
+}
+
+/** The message and its neighbours (relic_show), in the reader pane or the drawer: the reader scrolls to the message
+ *  and marks it; each message shows its #seq, the place relic5://session/<sid>#<seq> opens. */
 export function Context({ r, q }: { r: ShowResult; q: string }) {
+  const mark = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = mark.current;
+    if (!el) return;
+    let stop = () => {};
+    const f = requestAnimationFrame(() => { stop = center(el); });
+    return () => { cancelAnimationFrame(f); stop(); };
+  }, [r]);
   const one = (m: ShowResult["target"], target = false) => (
-    <div key={m.ts + m.role + (target ? "t" : "")} className={cx("rounded-xl px-5 py-3", target && "bg-amber-wash")}>
-      <div className="flex gap-3 text-xs text-muted"><time className="tabular-nums">{bkk(m.ts)}</time><Who role={m.role} /><span>{(m.machines ?? []).join(", ")}</span></div>
+    <div key={m.ts + m.role + (target ? "t" : "")} ref={target ? mark : undefined} aria-current={target || undefined} data-seq={m.seq ?? undefined}
+      className={cx("rounded-xl px-5 py-3", target && "bg-amber-wash shadow-[inset_3px_0_var(--amber)]")}>
+      <div className="flex gap-3 text-xs text-muted"><time className="tabular-nums">{bkk(m.ts)}</time><Who role={m.role} /><span>{(m.machines ?? []).join(", ")}</span>
+        {m.seq != null && <span className={cx("ml-auto font-mono", target ? "font-semibold text-amber" : "text-faint")} title={m.seq_link ?? undefined}>#{m.seq}</span>}</div>
       <div className="mt-1.5 max-w-[80ch] break-words"><Markdown text={m.text ?? ""} q={q} compact /></div>
     </div>
   );
@@ -378,6 +405,7 @@ export function SearchView({ st, setSt, machine, setMachine, machines, recent, t
             <div className="mt-0.5 truncate font-mono text-xs text-faint">{selected.link}</div>
           </div>
           <Btn type="button" onClick={() => copyText(selected.link)}>Copy link</Btn>
+          {selected.seq_link && <Btn type="button" onClick={() => copyText(selected.seq_link!)} title={`${selected.seq_link}: opens this message in its session`}>Copy #{selected.seq}</Btn>}
         </div>
         <Keep link={selected.link} query={st.q} parent={show?.r?.trace?.id ?? res?.trace?.id} title={`${selected.session_name ?? ""} ${selected.text_snippet.slice(0, 80)}`.trim()} />
         <div className="min-h-0 flex-1 overflow-y-auto">
