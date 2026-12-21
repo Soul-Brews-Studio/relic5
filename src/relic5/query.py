@@ -6,11 +6,14 @@ reads relic5 the same way. What differs, by design:
   partition  the Bangkok month YYYY-MM (relic3: an ISO week)
   link       relic5://<YYYY-MM>/<uid>
   machines   every machine that pushed the row (the first by name gave it)
-  score      the BM25 score (search.py); on the substring fallback, how many times the query's words occur
+  score      BM25 for keyword search; cosine for semantic (vector=), the RRF sum for hybrid (hybrid=); on the
+             substring fallback, how many times the query's words occur
 Search is BM25 over the published index (fts.py, search.py): ICU tokens, so Thai splits into words; any word may
-match, and a query of two or more words also runs as an exact phrase whose hits come first. search_ilike, a substring
-match over the parts (ILIKE: every word must occur, so a Thai substring matches), answers only when no index is built
-or the FTS engine cannot parse the query (then the answer carries `fallback`).
+match, and a query of two or more words also runs as an exact phrase whose hits come first. Semantic and hybrid
+search (vector=, hybrid=) read the vec_* tables over one window, archive by default, and do not widen. search_ilike, a
+substring match over the parts (ILIKE: every word must occur, so a Thai substring matches), is the fallback: with no
+index built it answers silently; when the FTS query fails (a parse error or any other engine error) the answer
+carries `fallback: "substring match (<error>)"`.
 """
 import base64, hashlib, json, os, re, time
 from collections.abc import Callable, Collection, Sequence
