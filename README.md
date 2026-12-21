@@ -2,7 +2,7 @@
 
 One hub for every machine's extracted history: push, month store, MCP. Semantic and hybrid search run over the
 `vec_*` tables once vectors are built. See
-[BRIEF.md](BRIEF.md) for the why. The main hub is **m6** (Mac mini M6) since 2026-12-18 (`http://mac-mini--arra.tail29c2c7.ts.net:8795`; its tailnet
+[BRIEF.md](BRIEF.md) for the why. The main hub is **m6** (Mac mini M6) since 2026-12-18 (`https://mac-mini--arra.tail29c2c7.ts.net:8796`; its tailnet
 name still says arra).
 It ran on white until 2026-11-13, then on m5; m5 still answers as a read-only fallback, and white's old port answers
 403 "switched to m5". A machine finds the hub in `~/.config/relic5/hub-url` (reads) and `~/.config/relic5/hub-ssh`
@@ -95,7 +95,7 @@ MCP is the easy way: an agent calls `relic_search`, `relic_show`, `relic_session
 never sits in `~/.claude.json`:
 
 ```sh
-claude mcp add-json -s user relic5 '{"type":"http","url":"http://mac-mini--arra.tail29c2c7.ts.net:8795/mcp",
+claude mcp add-json -s user relic5 '{"type":"http","url":"https://mac-mini--arra.tail29c2c7.ts.net:8796/mcp",
   "headersHelper":"'"$PWD"'/bin/relic5-mcp-headers"}'
 claude mcp get relic5        # Status: ✔ Connected (m5, 2026-10-23)
 ```

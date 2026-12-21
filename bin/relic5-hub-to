@@ -6,7 +6,8 @@
 # Two files decide where a machine reads and pushes (nothing else, no built-in hub):
 #   ~/.config/relic5/hub-url   the hub's HTTP address (search, status, MCP)
 #   ~/.config/relic5/hub-ssh   the hub's ssh target (push, import, index); `local` on the hub itself
-# The url, when not given, is the new hub's tailnet name on port 8795. With `apply` both files are rewritten, the old
+# The url, when not given, is https://<the new hub's tailnet name>:8796 (tailscale serve in front of the hub: tailnet
+# pages are HTTPS, Nat 2026-12-21; bin/relic5-mirror serve sets it up). With `apply` both files are rewritten, the old
 # ones kept beside them (.prev). Run it on every machine that pushes. The token file is not touched: when the new
 # hub holds the same tokens as the old one, a token already here keeps working if it is not bound to the old address.
 set -euo pipefail
@@ -23,7 +24,7 @@ cur() { [ -s "$CONF/$1" ] && head -1 "$CONF/$1" | tr -d ' \n' || echo "(not set)
 
 remote true || die "cannot ssh to $target"
 name=$(remote "tailscale status --json 2>/dev/null" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
-[ -n "$url" ] || { [ -n "$name" ] || die "the new hub's tailnet name is unknown: give the url"; url="http://$name:$PORT"; }
+[ -n "$url" ] || { [ -n "$name" ] || die "the new hub's tailnet name is unknown: give the url"; url="https://$name:$((PORT+1))"; }
 here=$(remote "hostname -s" | tr 'A-Z' 'a-z')
 ssh_new=$target; [ "$here" = "$(hostname -s | tr 'A-Z' 'a-z')" ] && ssh_new=local
 

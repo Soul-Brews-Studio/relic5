@@ -97,3 +97,28 @@ def test_a_query_tries_the_neural_engine_in_process_first(tmp_path, monkeypatch)
     tried.clear()
     monkeypatch.setattr(E, "encode", lambda texts, model, engine: tried.append(engine) or [[1.0, 0.0]])
     assert shim.add_vector(m)["params"]["arguments"]["vector"] == [1.0, 0.0] and tried == ["ane2-ane"]
+
+
+def test_forward_sends_this_hubs_token_only(monkeypatch, tmp_path):
+    """The stdio MCP sends the token the token file holds for this hub's origin, and nothing to another hub (#324)."""
+    import urllib.request
+    tok = tmp_path / "token"
+    tok.write_text("https://hub.example:8796 tok-hub\n")
+    monkeypatch.setenv("RELIC5_TOKEN_FILE", str(tok))
+    monkeypatch.delenv("RELIC5_USE_TOKEN", raising=False)
+    seen = []
+
+    class R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b'{"jsonrpc": "2.0", "id": 1, "result": {}}'
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=0: seen.append(req.get_header("Authorization")) or R())
+    shim.forward("https://hub.example:8796", {"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    shim.forward("https://other.example:8796", {"jsonrpc": "2.0", "id": 2, "method": "ping"})
+    assert seen == ["Bearer tok-hub", None]
