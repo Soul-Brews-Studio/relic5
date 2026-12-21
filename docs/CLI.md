@@ -91,6 +91,20 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
 
 `bin/relic5-mcp-headers` follows the same file: the bare token, or the line for `RELIC5_MCP_ORIGIN`, or no header.
 
+### Signing in from a browser
+
+- Opening the hub in a browser without a door shows a **sign-in page** (not a JSON error). Scripts, `/api/*` and `/mcp`
+  still get the JSON 401.
+- **Token box**: paste one of the hub's tokens (`relic5 token new <name>` on the hub). The browser keeps it as an
+  HttpOnly, SameSite=Strict cookie for 90 days (Secure on the https address). `GET /login?t=<token>` still works.
+- **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
+  the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
+  (`tailscale serve`), never on `http://` or an IP.
+- A passkey sign-in gives a 90-day session; the hub keeps only its sha256. Revoking a passkey signs its browsers out
+  at once.
+- On the hub: `relic5 passkey list` and `relic5 passkey revoke <name>`. The store is `~/.config/relic5/passkeys.json`
+  (0600, beside `tokens.json`; `RELIC5_PASSKEYS_JSON` moves it).
+
 ## Text output and days (#325)
 
 - Text output shows Bangkok time (`+07`, the fleet's clock) everywhere: `search`, `recap`, `conversation` now as `show`,
