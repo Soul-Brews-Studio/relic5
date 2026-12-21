@@ -11,6 +11,7 @@ dependencies = [
     "lancedb==0.40.0",
     "pylance==13.0.0", "numpy>=2",
     "uvicorn>=0.30",
+    "webauthn>=2.5",   # passkey sign-in (passkeys.py): py_webauthn checks the attestation and assertion signatures
 ]
 
 [project.optional-dependencies]

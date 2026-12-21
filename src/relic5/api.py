@@ -31,6 +31,8 @@ from . import swr
 from . import oauth
 from . import discord
 from . import seen
+from . import passkeys as passkeys_mod
+from . import signin
 
 if TYPE_CHECKING:
     from .doors import Doors
@@ -54,12 +56,15 @@ def reply(status: int, body: Json) -> Json | JSONResponse:
     return body if status == 200 else JSONResponse(body, status_code=status)
 
 
-def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None" = None, duck_mem: str | None = None) -> FastAPI:
-    """tokens: {machine: token}; doors: who needs none (doors.py; default: loopback + Nat's own tailnet nodes)."""
+def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None" = None, duck_mem: str | None = None,
+             passkeys: "passkeys_mod.Passkeys | None" = None) -> FastAPI:
+    """tokens: {machine: token}; doors: who needs none (doors.py; default: loopback + Nat's own tailnet nodes);
+    passkeys: the browser's passkey sign-in (passkeys.py; default: passkeys.json beside tokens.json)."""
     from .doors import Doors
     if not tokens and doors is None:
         raise SystemExit("no tokens: run `relic5 token new <name>` first")
     doors = doors if doors is not None else Doors(tokens)
+    PK = passkeys if passkeys is not None else passkeys_mod.Passkeys()
     # a memory limit: DuckDB takes up to 80% of the machine by default, and white's hub was OOM-killed (2026-10-25, 46 GB
     # box, serve at 24 GB beside an index); RELIC5_DUCK_MEM overrides
     # box, serve at 24 GB beside an index); serve --duck-mem, RELIC5_DUCK_MEM or ~/.config/relic5/hub.json override, and
@@ -104,7 +109,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     # site cannot send without a CORS preflight this hub never answers. The secret is returned once and never logged.
     def token_admin(request: Request) -> "tuple[Tokens | None, JSONResponse | None]":
         from .tokens import Tokens as T   # imported here: tokens.py reads its paths at import (see the top of this file)
-        if (request.state.door or "").startswith("token:") or not isinstance(tokens, T):
+        if (request.state.door or "").startswith(("token:", "passkey:")) or not isinstance(tokens, T):
             return None, JSONResponse({"error": "tokens are managed from the hub itself or Nat's tailnet, not with a token"}, status_code=403)
         if request.method == "POST" and (request.headers.get("x-relic5-request") != "1"
                                          or not request.headers.get("content-type", "").startswith("application/json")):
@@ -266,7 +271,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         Nat's tailnet (never with a token: this points the hub's data somewhere else), as a JSON POST with
         X-Relic5-Request: 1."""
         from . import mirror
-        if (request.state.door or "").startswith("token:"):
+        if (request.state.door or "").startswith(("token:", "passkey:")):
             return JSONResponse({"error": "storage is managed from the hub itself or Nat's tailnet, not with a token"}, status_code=403)
         if request.headers.get("x-relic5-request") != "1" or not request.headers.get("content-type", "").startswith("application/json"):
             return JSONResponse({"error": "needs Content-Type: application/json and X-Relic5-Request: 1"}, status_code=400)
@@ -461,6 +466,9 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         if got.startswith("r5o_"):   # an OAuth access token (oauth.py): claude.ai's connector, /mcp only
             name = oauth.check(got)
             return f"oauth:{name}" if name and request.url.path == "/mcp" else None
+        if got.startswith(passkeys_mod.PREFIX):   # a browser session from a passkey sign-in (passkeys.py)
+            pname = PK.check(got)
+            return f"passkey:{pname}" if pname else None
         srv = request.scope.get("server") or ("", 0)
         server = srv[0]
         client = request.client.host if request.client else ""
@@ -468,6 +476,62 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
             return doors.served(xff, request.headers.get("tailscale-user-login", ""), request.url.hostname)
         return doors.door(server, client, request.url.hostname, got)
+
+    def via_serve(request: Request) -> bool:
+        """The request came through `tailscale serve` (HTTPS on the tailnet) to the serve port on loopback."""
+        srv = request.scope.get("server") or ("", 0)
+        client = request.client.host if request.client else ""
+        return bool(SERVE_PORT) and len(srv) > 1 and srv[1] == SERVE_PORT and client in ("127.0.0.1", "::1")
+
+    def addr_of(request: Request) -> str:
+        """The caller's address for the sign-in limit: through the serve port, the one tailscaled names."""
+        if via_serve(request):
+            return request.headers.get("x-forwarded-for", "").split(",")[0].strip() or "serve"
+        return where(request)[0]
+
+    def same_origin(request: Request) -> bool:
+        """A state-changing POST from the hub's own page (its Origin names this host and port), or a script with a
+        Bearer header (a page on another site cannot send one without a CORS preflight this hub never answers)."""
+        if request.headers.get("authorization", "").startswith("Bearer "):
+            return True
+        o = urlparse(request.headers.get("origin", ""))
+        try:
+            # through tailscale serve the Host keeps the tailnet name; its port is the serve port's, so the name decides
+            return bool(o.hostname) and o.scheme in ("http", "https") and (o.hostname or "").lower() == (request.url.hostname or "").lower() \
+                and (via_serve(request) or o.port == request.url.port)
+        except ValueError:
+            return False
+
+    def rp_of(request: Request) -> tuple[str, str]:
+        """-> (rp_id, origin) for a passkey ceremony: the hub's own name (doors.names) and the page's https Origin on it."""
+        import ipaddress
+        rp = (request.url.hostname or "").lower()
+        names: set[str] = getattr(doors, "names", set())
+        try:
+            ipaddress.ip_address(rp.strip("[]"))
+            is_ip = True
+        except ValueError:
+            is_ip = False
+        if not rp or is_ip or rp not in names:
+            raise passkeys_mod.PasskeyError("passkeys work only on this hub's own name", 403)
+        origin = request.headers.get("origin", "")
+        try:
+            o = urlparse(origin)
+            oh = (o.hostname or "").lower()
+        except ValueError:
+            oh = ""
+        if not origin.startswith("https://") or oh != rp:
+            raise passkeys_mod.PasskeyError("passkeys need this hub's https:// address, opened in the browser", 403)
+        return rp, origin
+
+    def signin_page(request: Request, nxt: str, error: str = "", status: int = 401) -> HTMLResponse:
+        n = signin.nonce()
+        return HTMLResponse(signin.page(n, signin.safe_next(nxt), error), status_code=status, headers=signin.headers(n))
+
+    def with_cookie(resp: Response, request: Request, value: str) -> Response:
+        resp.set_cookie("relic5_t", value, httponly=True, samesite="strict", max_age=90 * 86400,
+                        secure=via_serve(request) or request.url.scheme == "https")
+        return resp
 
     @app.middleware("http")
     async def auth(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -478,8 +542,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
                             headers={"cache-control": "public, max-age=86400"})
         if (request.url.hostname or "").lower() in PUBLICS and not (path == "/mcp" or path.startswith(OPEN)):
             return JSONResponse({"error": "not found"}, status_code=404)   # the tunnel shows only the MCP door
-        if path == "/login" or path.startswith(OPEN):
-            return await call_next(request)   # they check the token themselves, or need none
+        if path == "/login" or path.startswith(OPEN) or path in ("/passkey/login/options", "/passkey/login/verify"):
+            return await call_next(request)   # they check the token or the passkey themselves, or need none
         if path.startswith("/arra/"):   # Studio's page is another origin: a preflight carries no credentials
             from .arra import cors
             h = cors(request.headers.get("origin"))
@@ -494,6 +558,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             resp.headers.update(h)
             return resp
         d = who(request)
+        if d is None and signin.wants_html(request.method, path, request.headers.get("accept", "")):
+            return signin_page(request, path)   # a browser: the sign-in page, not a bare JSON error (signin.py)
         if d is None:
             hdr = {"WWW-Authenticate": f'Bearer resource_metadata="{base_of(request)}/.well-known/oauth-protected-resource"'} if path == "/mcp" else {}
             return JSONResponse({"error": "missing or bad Authorization: Bearer token"}, status_code=401, headers=hdr)
@@ -582,13 +648,123 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         body = json.loads(await request.body() or b"{}")
         return JSONResponse({"revoked": oauth.revoke(str(body.get("client_id", "")))})
 
+    def token_door(t: str) -> str | None:
+        """A pasted hub token -> its door; an OAuth token or a passkey session is never one."""
+        return doors.door("", "", "", t) if t and not t.startswith(("r5o_", passkeys_mod.PREFIX)) else None
+
     @app.get("/login")
-    def login(t: str = "") -> Response:
-        if not t or not doors.door("", "", "", t):
+    def login(request: Request, t: str = "") -> Response:
+        if not token_door(t):
+            if signin.wants_html(request.method, request.url.path, request.headers.get("accept", "")):
+                return signin_page(request, "/", "That is not one of this hub's tokens." if t else "")
             return JSONResponse({"error": "bad token"}, status_code=401)
-        r = RedirectResponse("/", status_code=303)
-        r.set_cookie("relic5_t", t, httponly=True, samesite="strict", max_age=90 * 86400)
-        return r
+        return with_cookie(RedirectResponse("/", status_code=303), request, t)
+
+    @app.post("/login")
+    async def login_form(request: Request) -> Response:
+        """The sign-in page's token box: field t, and next (a path on this hub to land on)."""
+        if not same_origin(request):
+            return JSONResponse({"error": "a sign-in must come from this hub's own page"}, status_code=403)
+        form = _form(await request.body())
+        nxt, a = signin.safe_next(form.get("next")), addr_of(request)
+        if PK.limited(a):
+            return signin_page(request, nxt, "Too many failed sign-ins: wait a minute.", 429)
+        d = token_door(form.get("t", ""))
+        if not d:
+            PK.failed(a)
+            return signin_page(request, nxt, "That is not one of this hub's tokens.")
+        seen.touch(d, *where(request), "/login")
+        return with_cookie(RedirectResponse(nxt, status_code=303), request, form["t"])
+
+    # ---- passkeys (passkeys.py) ----
+    async def pk_body(request: Request) -> Json:
+        try:
+            b = json.loads(await request.body() or b"{}")
+        except ValueError:
+            raise passkeys_mod.PasskeyError("body is not JSON")
+        if not isinstance(b, dict):
+            raise passkeys_mod.PasskeyError("body is a JSON object")
+        return b
+
+    def pk_refused(ex: passkeys_mod.PasskeyError) -> JSONResponse:
+        return JSONResponse({"error": ex.message}, status_code=ex.status, headers={"cache-control": "no-store"})
+
+    def pk_register_door(request: Request) -> str:
+        d = str(getattr(request.state, "door", "") or "")
+        if not d or d.startswith("oauth:"):
+            raise passkeys_mod.PasskeyError("adding a passkey needs a sign-in first (a token, the tailnet or a passkey)", 403)
+        if not same_origin(request):
+            raise passkeys_mod.PasskeyError("a passkey change must come from this hub's own page", 403)
+        return d
+
+    @app.post("/passkey/register/options", response_model=None)
+    async def passkey_register_options(request: Request) -> Response:
+        try:
+            d = pk_register_door(request)
+            rp, origin = rp_of(request)
+            body = await pk_body(request)
+            out = PK.register_options(rp, origin, f"{addr_of(request)}|{d}", str(body.get("name") or ""))
+        except passkeys_mod.PasskeyError as ex:
+            return pk_refused(ex)
+        return JSONResponse(out, headers={"cache-control": "no-store"})
+
+    @app.post("/passkey/register/verify", response_model=None)
+    async def passkey_register_verify(request: Request) -> Response:
+        try:
+            d = pk_register_door(request)
+            rp, origin = rp_of(request)
+            body = await pk_body(request)
+            out = PK.register_verify(str(body.get("ceremony") or ""), body.get("credential"), rp, origin, f"{addr_of(request)}|{d}")
+        except passkeys_mod.PasskeyError as ex:
+            return pk_refused(ex)
+        from .jobs import emit
+        import socket as _so
+        emit(relic.parts.root, {"job": f"passkey-add-{out['name']}-{int(time.time())}", "verb": "passkey", "state": "done", "rc": 0,
+                                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": _so.gethostname(),
+                                "message": f"passkey {out['name']}: added (by {d})"})
+        return JSONResponse(out)
+
+    @app.post("/passkey/login/options", response_model=None)
+    async def passkey_login_options(request: Request) -> Response:
+        try:
+            if not same_origin(request):
+                raise passkeys_mod.PasskeyError("a sign-in must come from this hub's own page", 403)
+            rp, origin = rp_of(request)
+            out = PK.login_options(rp, origin, addr_of(request))
+        except passkeys_mod.PasskeyError as ex:
+            return pk_refused(ex)
+        return JSONResponse(out, headers={"cache-control": "no-store"})
+
+    @app.post("/passkey/login/verify", response_model=None)
+    async def passkey_login_verify(request: Request) -> Response:
+        a = addr_of(request)
+        try:
+            if not same_origin(request):
+                raise passkeys_mod.PasskeyError("a sign-in must come from this hub's own page", 403)
+            rp, origin = rp_of(request)
+            body = await pk_body(request)
+            name, secret = PK.login_verify(str(body.get("ceremony") or ""), body.get("credential"), rp, origin, a, a)
+        except passkeys_mod.PasskeyError as ex:
+            return pk_refused(ex)
+        seen.touch(f"passkey:{name}", *where(request), "/passkey/login/verify")
+        return with_cookie(JSONResponse({"name": name}, headers={"cache-control": "no-store"}), request, secret)
+
+    @app.get("/api/passkeys", response_model=None)
+    def passkeys_list() -> list[Json]:
+        return [r | seen.of("passkey:" + r["name"]) for r in PK.list()]
+
+    @app.delete("/api/passkeys/{name}", response_model=None)
+    def passkeys_revoke(name: str, request: Request) -> Response:
+        if not same_origin(request):
+            return JSONResponse({"error": "a passkey change must come from this hub's own page"}, status_code=403)
+        if not PK.revoke(name):
+            return JSONResponse({"error": f"no passkey {name}"}, status_code=404)
+        from .jobs import emit
+        import socket as _so
+        emit(relic.parts.root, {"job": f"passkey-revoke-{name}-{int(time.time())}", "verb": "passkey", "state": "done", "rc": 0,
+                                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": _so.gethostname(),
+                                "message": f"passkey {name}: revoked (by {request.state.door})"})
+        return JSONResponse({"name": name, "revoked": True})
 
     @app.get("/")
     def ui() -> HTMLResponse:

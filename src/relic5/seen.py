@@ -41,7 +41,7 @@ def _save() -> None:
 
 
 def touch(door: str, ip: str, via: str, path: str) -> None:
-    if not door.startswith(("token:", "oauth:")):
+    if not door.startswith(("token:", "oauth:", "passkey:")):
         return
     with _LOCK:
         _load()
@@ -69,14 +69,14 @@ def seed(root: str, days: int = 30) -> None:
         except (OSError, FileNotFoundError):
             continue
         for line in text.splitlines():
-            if '"token:' not in line and '"oauth:' not in line:
+            if '"token:' not in line and '"oauth:' not in line and '"passkey:' not in line:
                 continue
             try:
                 r = json.loads(line)
             except ValueError:
                 continue
             d, at = str(r.get("door") or ""), str(r.get("at") or "")[:19] + "Z"
-            if d.startswith(("token:", "oauth:")) and at > best.get(d, {}).get("at", ""):
+            if d.startswith(("token:", "oauth:", "passkey:")) and at > best.get(d, {}).get("at", ""):
                 best[d] = {"at": at, "ip": None, "via": None, "path": r.get("path") or ("/mcp " + r["tool"] if r.get("tool") else None)}
     with _LOCK:
         _load()

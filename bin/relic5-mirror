@@ -95,7 +95,7 @@ serve)
       [ -f "$RELIC5_MIRROR_TOKENS/$f" ] && rsync -a --chmod=F600 "$RELIC5_MIRROR_TOKENS/$f" "$host:.config/relic5-hub/$f"
     done
     remote "touch \$HOME/.config/relic5-hub/tokens; chmod 700 \$HOME/.config/relic5-hub; chmod 600 \$HOME/.config/relic5-hub/*"
-    tokenv="<key>RELIC5_TOKENS_JSON</key><string>\$HOME/.config/relic5-hub/tokens.json</string><key>RELIC5_TOKENS</key><string>\$HOME/.config/relic5-hub/tokens</string>"
+    tokenv="<key>RELIC5_TOKENS_JSON</key><string>\$HOME/.config/relic5-hub/tokens.json</string><key>RELIC5_TOKENS</key><string>\$HOME/.config/relic5-hub/tokens</string><key>RELIC5_PASSKEYS_JSON</key><string>\$HOME/.config/relic5-hub/passkeys.json</string>"
     echo "tokens: the hub's token files copied to the mirror (names: relic5 token list)"
   fi
   remote "set -e
