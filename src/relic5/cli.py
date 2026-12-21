@@ -54,8 +54,8 @@ Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url
 RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
 hub; a hub with no token line gets none, which loopback and the owner's tailnet need none of).
 No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly;
---hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp` and `status` ask the
-hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
+--hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp`, `status` and `context` ask
+the hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
 Hub settings: RELIC5_ROOT (default ~/relic5), RELIC5_TOKENS (default ~/.config/relic5/tokens: `<machine> <token>` lines).
 """
 import json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
@@ -180,8 +180,8 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
         if local.has_store():   # #326: something that is not relic5 answered (a proxy, the moved hub's stub) ...
             if not _client.hub_json(body):
                 return _local(path, params, f"hub answered {ex.code} (not relic5): read the local store")
-            # ... or status, asked first by default, was refused: the store answers it as well
-            if ex.code in (401, 403) and path == "/api/status" and not local.hub_forced() and "RELIC5_URL" not in os.environ:
+            # ... or status / context, asked first by default, was refused: the store answers it as well
+            if ex.code in (401, 403) and path in local.HUB_FIRST and not local.hub_forced() and "RELIC5_URL" not in os.environ:
                 return _local(path, params, f"hub answered {ex.code}: read the local store")
         raise urllib.error.HTTPError(ex.url, ex.code, ex.msg, ex.hdrs, io.BytesIO(body)) from None
     except urllib.error.URLError as ex:   # never reached the hub (refused, no route, connect timeout)
@@ -225,10 +225,21 @@ def git_project(cwd: str | None = None) -> str:
     return here
 
 
+def context_project(value: str | None) -> str:
+    """What --project names, as the hub reads it: a host/org/repo tail (github.com/org/repo) as typed; a folder on this
+    machine ('.', a subfolder, a worktree) as its repo (git_project); anything else as typed. None: the current folder's
+    repo. cli/src/cmds.rs context_project() keeps the same rule."""
+    if not value:
+        return git_project()
+    if not re.fullmatch(r"[^/]+\.[^/]+/[^/]+/[^/]+", value.strip().strip("/")) and os.path.isdir(value):
+        return git_project(os.path.realpath(value))
+    return value
+
+
 def _context(rest: list[str], as_json: bool) -> None:
     """relic5 context: never fails a session start. Bad flags exit 2; a hub that is down, slow or refuses prints one
     line on stderr and nothing on stdout, exit 0."""
-    p = {"project": _opt(rest, "--project") or git_project(), "days": _opt(rest, "--days", "14"), "limit": _opt(rest, "--limit", "5")}
+    p = {"project": context_project(_opt(rest, "--project")), "days": _opt(rest, "--days", "14"), "limit": _opt(rest, "--limit", "5")}
     for k in ("days", "limit"):
         if not p[k].isdigit() or (k == "limit" and int(p[k]) < 1):
             print(f"relic5: --{k} must be a whole number" + (" >= 1" if k == "limit" else ""), file=sys.stderr)

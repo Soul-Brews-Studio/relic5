@@ -23,17 +23,27 @@ if TYPE_CHECKING:
 DAYS, LIMIT = 14, 5
 MAX_BYTES = 2000
 TITLE_W, ASK_W, REPLY_W = 70, 160, 120
-WORKTREE = re.compile(r"/(?:wt|\.claude/worktrees)(?:/.*)?$")
+WORKTREE_IN_REPO = re.compile(r"^(.*?/[^/]+\.[^/]+/[^/]+/[^/]+)/(?:wt|\.claude/worktrees)(?:/|$)")
+"""A worktree folder inside a ghq repo (<host>/<org>/<repo>/wt/..., /.claude/worktrees/...): group 1 is the repo."""
+WORKTREE_AT_END = re.compile(r"/(?:wt|\.claude/worktrees)(?:/[^/]+)?$")
+"""Elsewhere only a worktree root at the end of the path (<repo>/wt/<slug>): a /srv/wt/repos/x is a folder, not one."""
 GHQ = re.compile(r"(?:^|/)([^/]+\.[^/]+/[^/]+/[^/]+)$")
 """The host/org/repo tail of a ghq path (github.com/Soul-Brews-Studio/relic5): the same repo on every machine."""
-NOISE = re.compile(r"^\s*(?:<[a-z_-]+>|\[Request interrupted|Caveat: The messages below)", re.I)
-"""A user row that is not something the human asked: a command's output tag, an interrupt marker, a caveat block."""
+NOISE_RE = r"^\s*(?:<[a-z_-]+>|\[Request interrupted|Caveat: The messages below)"
+NOISE = re.compile(NOISE_RE, re.I)
+"""A user row that is not something the human asked: a command's output tag, an interrupt marker, a caveat block.
+The same pattern runs in SQL (_exchanges), so a session ending in many such rows still shows the ask before them."""
 
 
 def project_of(path: str) -> str:
-    """The repo a folder belongs to: a worktree under <repo>/wt/ or <repo>/.claude/worktrees/ is its repo."""
+    """The repo a folder belongs to: a worktree under <repo>/wt/ or <repo>/.claude/worktrees/ is its repo. Under a ghq
+    path the cut is the first worktree folder after host/org/repo, so a ghq root or home under a folder named wt
+    (/srv/wt/..., /Users/wt/...) stays whole; outside one, only a worktree root that ends the path is cut."""
     p = path.strip().rstrip("/") or "/"
-    return WORKTREE.sub("", p) or "/"
+    m = WORKTREE_IN_REPO.match(p)
+    if m:
+        return m.group(1)
+    return WORKTREE_AT_END.sub("", p) or "/"
 
 
 def _dash(path: str) -> str:
@@ -100,10 +110,14 @@ def _exchanges(relic: "Relic5", sids: list[str], months: set[str]) -> dict[str, 
     if not src or not sids:
         return {}
     out: dict[str, Json] = {}
+    # the noise is left out before the window, not after it: a session that ends in ten task notifications still has
+    # the real ask that came before them
     rows = relic._rows(f"""SELECT sid, role, ts, text FROM (SELECT sid, role, ts, text, row_number() OVER
                                (PARTITION BY sid, role ORDER BY ts DESC, msgkey DESC) AS rn
-                           FROM {src} WHERE chunk = 0 AND role IN ('user', 'assistant') AND sid IN (SELECT unnest(?)))
-                           WHERE rn <= 8 ORDER BY sid, ts DESC""", [sids])
+                           FROM {src} WHERE chunk = 0 AND role IN ('user', 'assistant') AND sid IN (SELECT unnest(?))
+                             AND regexp_matches(coalesce(text, ''), '\\S')
+                             AND NOT (role = 'user' AND regexp_matches(text, ?, 'i')))
+                           WHERE rn <= 1 ORDER BY sid, ts DESC""", [sids, NOISE_RE])
     for r in rows:
         e = out.setdefault(r["sid"], {"asked": None, "reply": None})
         t = r["text"] or ""

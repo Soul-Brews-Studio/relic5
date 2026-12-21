@@ -31,7 +31,11 @@ def talk(sid, ts, asked, said):
 
 @pytest.fixture
 def hub(tmp_path):
-    root = str(tmp_path)
+    return build(str(tmp_path))
+
+
+def build(root):
+    """The test store: one repo with its worktrees, a Codex run, the same repo on the mba, and what must not count."""
     text = (talk("r1-main", "2026-10-30T10:00:00.000Z", "add the books MCP", "books MCP done: 7 tools")
             + talk("w1-wt", "2026-10-30T09:00:00.000Z", "covers in the worktree", "covers drawn")
             + talk("c1-claude-wt", "2026-10-29T09:00:00.000Z", "a claude worktree run", "ran it")
@@ -76,6 +80,13 @@ def test_a_worktree_is_its_repo():
     assert C.project_of(REPO + "/.claude/worktrees/wf_1/") == REPO
     assert C.project_of(REPO + "/") == REPO
     assert C.project_of(REPO + "/web/wtx") == REPO + "/web/wtx"     # only a folder named wt is a worktree
+    # a ghq root or a home under a folder named wt is not a worktree: only one inside the repo is
+    assert C.project_of("/srv/wt/repos/relic5") == "/srv/wt/repos/relic5"
+    assert C.project_of("/Users/wt/Code/github.com/o/r") == "/Users/wt/Code/github.com/o/r"
+    assert C.project_of("/Users/wt/Code/github.com/o/r/wt/a/src") == "/Users/wt/Code/github.com/o/r"
+    assert C.project_of("/srv/wt/repos/r/wt/slug") == "/srv/wt/repos/r"   # not a ghq path: a worktree root at the end
+    cond, params = C.match("/srv/wt/repos/relic5", True)
+    assert "/srv" not in params and "/srv/" not in params
 
 
 def test_repo_and_its_worktrees_newest_first(relic):
@@ -95,6 +106,22 @@ def test_repo_and_its_worktrees_newest_first(relic):
     # days 0 = all time: the 2026-09 session too; limit cuts newest first
     assert "old-1" in sids(C.context(relic, REPO, 0, 10))
     assert sids(C.context(relic, REPO, 14, 2)) == ["r1-main", "w1-wt"]
+
+
+def test_an_ask_before_many_notifications(hub, monkeypatch):
+    """The noise is left out before the newest rows are picked: ten task notifications after the ask do not hide it."""
+    monkeypatch.setenv("RELIC5_NOW", NOW)
+    rows = talk("bg-1", "2026-10-30T11:00:00.000Z", "run the index in the background", "started it")
+    rows += [row(f"<task-notification>job {i} done</task-notification>", f"2026-10-30T11:{10 + i:02d}:00.000Z", sid="bg-1")
+             for i in range(10)]
+    rows += [row("[Request interrupted by user]", "2026-10-30T11:30:00.000Z", sid="bg-1"),
+             row("  \n ", "2026-10-30T11:31:00.000Z", sid="bg-1")]
+    write_parquet(f"{hub}/parts/arra/text/2026-10.parquet", COLS, rows)
+    write_parquet(f"{hub}/parts/arra/meta/sessions.parquet", COLS_M, [m("bg-1", "2026-10-30T11:31:00.000Z")], types=TYPES)
+    out = C.context(Relic5(hub, duckdb.connect()), REPO, 14, 10)
+    bg = next(s for s in out["sessions"] if s["uuid"] == "bg-1")
+    assert bg["asked"] == "run the index in the background" and bg["reply"] == "started it"
+    assert sids(out)[0] == "bg-1"
 
 
 def test_text_block(relic):
@@ -179,6 +206,76 @@ def test_cli_reads_the_store_and_prints_the_block(hub):
     assert empty.returncode == 0 and empty.stdout == ""
     bad = cli(["--days", "two"], env_for(hub, RELIC5_ROOT=hub, RELIC5_LOCAL="1"))
     assert bad.returncode == 2 and "--days must be a whole number" in bad.stderr
+
+
+def git_repo(path):
+    """A git repo with one commit, a subfolder src/ and a linked worktree wt/a: its real path."""
+    path.mkdir()
+    g = lambda *a: subprocess.run(["git", *a], cwd=path, check=True, capture_output=True)
+    g("init", "-q")
+    g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x")
+    g("worktree", "add", "-q", str(path / "wt" / "a"), "-b", "a")
+    (path / "src").mkdir()
+    return os.path.realpath(path)
+
+
+def test_cli_project_names_a_folder_as_its_repo(hub, tmp_path):
+    """--project '.', a subfolder or a worktree is sent as the repo it is in; a host/org/repo tail and a folder that is
+    not on this machine are sent as typed."""
+    real = git_repo(tmp_path / "repo")
+    env = env_for(hub, RELIC5_ROOT=hub, RELIC5_LOCAL="1")
+    project = lambda *a, cwd=None: json.loads(cli([*a, "--json"], env, cwd=cwd).stdout)["project"]
+    assert project("--project", ".", cwd=os.path.join(real, "src")) == real
+    assert project("--project", os.path.join(real, "src")) == real
+    assert project("--project", os.path.join(real, "wt", "a")) == real
+    assert project(cwd=os.path.join(real, "src")) == real                       # no --project: the current folder's repo
+    assert project("--project", "github.com/laris-co/book-library") == "github.com/laris-co/book-library"
+    assert project("--project", REPO) == REPO                                    # not here: as typed
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    """A hub over HTTP whose store has a session this machine's store does not (arra, newer): (url, url file, token file)."""
+    import socket, threading, time
+    import uvicorn
+    from relic5.api import make_app
+    from relic5.doors import Doors
+    monkeypatch.setenv("RELIC5_NOW", NOW)   # the hub runs in this process
+    monkeypatch.setenv("RELIC5_WARM", "0")
+    root = build(str(tmp_path / "hub-side"))
+    write_parquet(f"{root}/parts/arra/text/2026-10.parquet", COLS, talk("arra-new", "2026-10-30T11:50:00.000Z", "only the hub has this", "yes"))
+    write_parquet(f"{root}/parts/arra/meta/sessions.parquet", COLS_M, [m("arra-new", "2026-10-30T11:50:09.000Z")], types=TYPES)
+    tokens = {"m5": "tok-m5"}
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    srv = uvicorn.Server(uvicorn.Config(make_app(root, tokens, Doors(tokens, enabled=False)), host="127.0.0.1", port=port,
+                                        log_level="warning"))
+    threading.Thread(target=srv.run, daemon=True).start()
+    for _ in range(200):
+        if srv.started:
+            break
+        time.sleep(0.05)
+    url = f"http://127.0.0.1:{port}"
+    (tmp_path / "hub-url").write_text(url + "\n")
+    (tmp_path / "token").write_text(f"{url} tok-m5\n")
+    yield url, str(tmp_path / "hub-url"), str(tmp_path / "token")
+    srv.should_exit = True
+
+
+def test_cli_asks_the_hub_first_with_a_store_here(hub, served, tmp_path):
+    """#352: a store on this machine (days behind the hub) does not answer context while the default hub does; the
+    store answers when the hub refuses this machine, and --local still reads it."""
+    url, url_file, tok = served
+    env = env_for(hub, RELIC5_ROOT=hub, RELIC5_HUB_URL_FILE=url_file, RELIC5_TOKEN_FILE=tok)
+    r = cli(["--project", REPO, "--json"], env)
+    assert r.returncode == 0 and sids(json.loads(r.stdout))[0] == "arra-new", r.stderr
+    local_only = cli(["--project", REPO, "--json", "--local"], env)
+    assert "arra-new" not in sids(json.loads(local_only.stdout))
+    (tmp_path / "bad-token").write_text(f"{url} not-the-token\n")
+    refused = cli(["--project", REPO, "--json"], env | {"RELIC5_TOKEN_FILE": str(tmp_path / "bad-token")})
+    assert refused.returncode == 0 and sids(json.loads(refused.stdout))[0] == "r1-main", refused.stderr
 
 
 def test_cli_hub_down_exits_0_and_prints_nothing(tmp_path):

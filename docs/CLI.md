@@ -125,13 +125,18 @@ relic5: where the last sessions in this project left off (2 of 7, the last 14 da
 Read one: relic5 recap <id> (relic_recap tool); paste-ready: relic5 handoff <id>.
 ```
 
-- **Which repo:** `--project PATH`, else the git repo of the current folder. A linked worktree counts as its main
-  checkout (git's common dir), and the hub also folds `<repo>/wt/<slug>` and `<repo>/.claude/worktrees/<slug>` into
-  the repo, so a session in any worktree shows up. A path under `github.com/<org>/<repo>` matches that repo on every
+- **Which repo:** `--project PATH`, else the git repo of the current folder. A folder on this machine (`.`, a
+  subfolder, a worktree) is sent as the git repo it is in; `github.com/<org>/<repo>` is sent as typed. A linked
+  worktree counts as its main checkout (git's common dir), and the hub also folds `<repo>/wt/<slug>` and
+  `<repo>/.claude/worktrees/<slug>` into the repo, so a session in any worktree shows up (only a worktree folder
+  inside the repo: a ghq root under a folder named `wt` stays whole). A path under `github.com/<org>/<repo>` matches that repo on every
   machine (`/opt/Code/...` on m5, `~/Code/...` on the MBA); a machine whose meta has no `cwd` yet is matched by its
   Claude project folder (`-opt-Code-github-com-<org>-<repo>`, `...-wt-<slug>`).
-- **Never in the way:** a hub that is down, slow (`RELIC5_CONTEXT_TIMEOUT`, default 5 s) or refusing prints one line
-  on stderr and nothing on stdout, exit 0. Only a bad `--days` / `--limit` exits 2. `--days 0` is all time; `--json`
+- **The hub first:** context asks the hub even when this machine has a store (unlike search and the other reads),
+  since this machine's copy may be days behind the other machines' sessions. The store answers when the hub cannot
+  be reached or refuses this machine's token; `--local` reads only the store.
+- **Never in the way:** a hub that is down, slow (`RELIC5_CONTEXT_TIMEOUT`, default 5 s) or refusing, with no store
+  here, prints one line on stderr and nothing on stdout, exit 0. Only a bad `--days` / `--limit` exits 2. `--days 0` is all time; `--json`
   gives the same sessions as data.
 - **Same thing elsewhere:** `GET /api/context?project=<path>&days=14&limit=5` on the hub, and the MCP tool
   `relic_context {project, days, limit}`, whose `project` may also be `github.com/<org>/<repo>`.

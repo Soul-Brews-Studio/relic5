@@ -366,11 +366,31 @@ pub fn git_project(here: &std::path::Path) -> String {
 
 /// relic5 context (#352): never fails a session start. Bad flags exit 2; a hub that is down, slow or refuses prints
 /// one line on stderr and nothing on stdout, exit 0 (cli.py _context)
-pub fn context(mut a: Args, json: bool) -> Result<(), Fail> {
-    let project = match a.opt("--project")? {
-        Some(p) if !p.is_empty() => p,
-        _ => git_project(&std::env::current_dir().unwrap_or_else(|_| ".".into())),
+/// What --project names, as the hub reads it (cli.py context_project, the same rule): a host/org/repo tail
+/// (github.com/org/repo) as typed; a folder on this machine ('.', a subfolder, a worktree) as its repo; anything else
+/// as typed. None: the current folder's repo
+pub fn context_project(value: Option<String>) -> String {
+    let v = match value {
+        Some(v) if !v.is_empty() => v,
+        _ => return git_project(&std::env::current_dir().unwrap_or_else(|_| ".".into())),
     };
+    let parts: Vec<&str> = v.trim().trim_matches('/').split('/').collect();
+    let host = parts.first().copied().unwrap_or("");
+    let tail = parts.len() == 3
+        && parts.iter().all(|p| !p.is_empty())
+        && host.char_indices().any(|(i, c)| c == '.' && i > 0 && i + 1 < host.len());
+    if !tail {
+        if let Ok(dir) = std::path::Path::new(&v).canonicalize() {
+            if dir.is_dir() {
+                return git_project(&dir);
+            }
+        }
+    }
+    v
+}
+
+pub fn context(mut a: Args, json: bool) -> Result<(), Fail> {
+    let project = context_project(a.opt("--project")?);
     let days = a.opt_or("--days", "14")?;
     let limit = a.opt_or("--limit", "5")?;
     for (k, v) in [("days", &days), ("limit", &limit)] {
