@@ -1,14 +1,17 @@
 # relic5
 
 One hub for every machine's extracted history: push, month store, MCP. Embedding comes next. See
-[BRIEF.md](BRIEF.md) for the why. The hub ran on white until 2026-11-13 and runs on m5 since
-(`http://m5.follow-rankine.ts.net:8795`, the clients' default); white's old port answers 403 "switched to m5".
+[BRIEF.md](BRIEF.md) for the why. The main hub is arra since 2026-12-18 (`http://mac-mini--arra.tail29c2c7.ts.net:8795`).
+It ran on white until 2026-11-13, then on m5; m5 still answers as a read-only fallback, and white's old port answers
+403 "switched to m5". A machine finds the hub in `~/.config/relic5/hub-url` (reads) and `~/.config/relic5/hub-ssh`
+(push, index): `just hub-switch <user>@mac-mini--arra.tail29c2c7.ts.net apply` writes both. With no hub-url file the
+clients still fall back to m5's address (`DEFAULT_URL` in `src/relic5/client.py` and `cli/src/hub.rs`).
 
 ```
- m5 / mba / …                                         white (white.follow-rankine.ts.net, tailscale)
+ m5 / mba / …                                         arra (mac-mini--arra.tail29c2c7.ts.net, tailscale)
  relic-scan ─► relic-extract ─► bin/relic5-push ─ssh─►  ~/relic5/parts/<machine>/{text,thinking,tools,vault,meta}
                                                         relic5 index ─► ~/relic5/index/YYYY-MM/manifest.json
- any machine ◄──── MCP POST /mcp · GET /api/* (token) ── relic5 serve 100.103.52.67:8795
+ any machine ◄──── MCP POST /mcp · GET /api/* (token) ── relic5 serve :8795
 ```
 
 Not on the owner's tailnet? Start at [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md); the hub's input is in
@@ -45,7 +48,7 @@ Changed on purpose from the ports:
 
 ## Use
 
-On the hub (white):
+On a Linux hub with systemd (the way white ran it):
 
 ```sh
 git clone -b main https://github.com/Soul-Brews-Studio/relic5 ~/relic5/app && cd ~/relic5/app && uv sync --no-dev
@@ -59,7 +62,7 @@ On a machine that pushes and reads:
 # on the owner's tailnet no token is needed; elsewhere, one line `<hub url> <token>` (`relic5 token add <name>` on the hub)
 (umask 077; echo "https://relic5.example <token>" >> ~/.config/relic5/token)
 bin/relic5-push                          # waits out relic-extract's lock (exit 75 while it runs)
-ssh nat@white.follow-rankine.ts.net '~/relic5/app/.venv/bin/relic5 index'
+ssh "$(head -1 ~/.config/relic5/hub-ssh)" '~/relic5/app/.venv/bin/relic5 index'
 uv run relic5 search ภาษาไทย --limit 5   # RELIC5_URL, else ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795
 ```
 
@@ -89,7 +92,7 @@ MCP is the easy way: an agent calls `relic_search`, `relic_show`, `relic_session
 never sits in `~/.claude.json`:
 
 ```sh
-claude mcp add-json -s user relic5 '{"type":"http","url":"http://m5.follow-rankine.ts.net:8795/mcp",
+claude mcp add-json -s user relic5 '{"type":"http","url":"http://mac-mini--arra.tail29c2c7.ts.net:8795/mcp",
   "headersHelper":"'"$PWD"'/bin/relic5-mcp-headers"}'
 claude mcp get relic5        # Status: ✔ Connected (m5, 2026-10-23)
 ```
@@ -142,7 +145,18 @@ Tests: `uv run pytest` (33 tests: push against a fake hub, month manifests, fold
 | `relic_sessions` | 0.08 s, 11,613 main sessions |
 | `relic_status` | 0.01 s |
 
-Search is keyword: every word must occur, with ILIKE over the parquet in place. There is no cache, so expect about 1 s a query.
+These search timings are milestone 1's substring search (ILIKE over the parquet), measured before the BM25 index
+landed the same evening (df4b316). Search now goes through that index (`src/relic5/fts.py`, `src/relic5/search.py`):
+LanceDB full-text tables per layer (prose, tools, thinking, memory, config, git, discord), ICU tokens so Thai
+splits into words, no stemming, no stop words. Any word may match; a query of two or more words also runs as an exact
+phrase, and those hits come first. Hits are ranked by BM25 score, prose before tools and thinking, and folded (a repeat of the
+same time, role and text is dropped). With no window given, the search widens 7d, 15d, 1m, 3m, archive until it holds
+min(10, limit) hits, and the best older hits follow. The ILIKE path (every word must occur) is only the fallback: no
+index built yet, or a query the FTS engine cannot parse (the answer says `fallback`).
+
+`with: "tools"` (and `all`) also searches tool-call inputs, relic5's own MCP calls among them: a `relic_search` or
+`relic_found` call's query and goal text can come back as a hit. relic-extract writes tool calls only (no `result`
+rows in m5's store, 2026-12-21), so earlier search results do not. Default search (prose) holds neither.
 
 ## Docs
 
