@@ -11,6 +11,7 @@ embedder and the MCP server stay in Python, unchanged.
 |---|---|---|
 | `search`, `show`, `recap`, `conversation`, `readings`, `handoff`, `tail [-f] [--full]`, `pending`, `status`, `--version` | any machine, over the tailnet | **Rust** (`cli/src/cmds.rs`, line for line from `src/relic5/cli.py`) |
 | `searched <words>`, `searched --link relic5://…`, `trace [<id>]` | any machine | **Rust** (`cli/src/searched.rs`): search what was already searched (past queries, found notes, tags), the way back from a message to the searches that found it, a trace chain. Hub: `/api/searched`, MCP `relic_searched` |
+| `context [--project PATH] [--days 14] [--limit 5]` | any machine, at a session's start | **Rust** (`cli/src/cmds.rs`; the Python CLI has it too): where the last sessions of this repo left off, as short plain text for a `SessionStart` hook (#352, below). Hub: `/api/context`; MCP `relic_context`; the core: `src/relic5/context.py` |
 | `memory status \| list \| search` | any machine | **Rust** (`cli/src/notes.rs`): relic5's memory notes on the hub |
 | `hindsight …` | m5 | **Rust** (`cli/src/memory.rs`, `top.rs`): the Hindsight bank, its dispatcher workers, the live TUI (docs/HINDSIGHT.md) |
 | `import` (no subcommand) | each machine, by hand | **Rust** (`cli/src/import.rs`, docs/IMPORT.md); `bin/relic5-import` now calls it |
@@ -104,6 +105,63 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
 refused (exit 2); a literal `--word` is searched after a bare `--`. With more hits than `--limit`, the text view ends
 with the next page as a command: `N hits (more: relic5 search … --cursor …)`. A command called without what it needs
 (`relic5 show`, `relic5 recap`, an empty `search`) prints its usage line, exit 2.
+
+## Start every session where the last one left off (#352)
+
+A new Claude Code or Codex session knows nothing of the work before it. `relic5 context` prints, for the repo you are
+in, where the last sessions left off: at most 5 top-level sessions from the last 14 days, newest first, each with its
+age, machine, title, `relic5://session/<sid>` link, the human's last ask and the start of the agent's last reply, all
+clipped. The block stays under 2 KB (pointers, not transcripts); a repo with no sessions prints nothing.
+
+```
+relic5: where the last sessions in this project left off (2 of 7, the last 14 days, newest first):
+
+- 3h ago · m5 · "Build relic5 context" · relic5://session/0a1b2c3d-0000-4000-8000-000000000001
+  asked: "open the PR against alpha"
+  reply: "The PR is open: relic5 context, the hook script and the docs …"
+- 1d ago · mba codex · "Vector reads fit a small hub" · relic5://session/0a1b2c3d-0000-4000-8000-000000000002
+  asked: "why does the hub run out of memory on a small box?"
+
+Read one: relic5 recap <id> (relic_recap tool); paste-ready: relic5 handoff <id>.
+```
+
+- **Which repo:** `--project PATH`, else the git repo of the current folder. A linked worktree counts as its main
+  checkout (git's common dir), and the hub also folds `<repo>/wt/<slug>` and `<repo>/.claude/worktrees/<slug>` into
+  the repo, so a session in any worktree shows up. A path under `github.com/<org>/<repo>` matches that repo on every
+  machine (`/opt/Code/...` on m5, `~/Code/...` on the MBA); a machine whose meta has no `cwd` yet is matched by its
+  Claude project folder (`-opt-Code-github-com-<org>-<repo>`, `...-wt-<slug>`).
+- **Never in the way:** a hub that is down, slow (`RELIC5_CONTEXT_TIMEOUT`, default 5 s) or refusing prints one line
+  on stderr and nothing on stdout, exit 0. Only a bad `--days` / `--limit` exits 2. `--days 0` is all time; `--json`
+  gives the same sessions as data.
+- **Same thing elsewhere:** `GET /api/context?project=<path>&days=14&limit=5` on the hub, and the MCP tool
+  `relic_context {project, days, limit}`, whose `project` may also be `github.com/<org>/<repo>`.
+
+### The SessionStart hook
+
+`bin/relic5-session-start` runs `relic5 context` in the session's project folder (`$CLAUDE_PROJECT_DIR`) and prints
+what it printed. It is quiet and exits 0 when relic5 is not installed, the hub is unreachable, the run is cut (the
+timeout plus 3 s, by `timeout(1)` or, on a stock Mac, a perl watchdog that ends the whole process group), or the
+project has no sessions. Add it to `~/.claude/settings.json` (merge with the hooks you already have):
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear",
+        "hooks": [
+          {"type": "command", "command": "/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/relic5-session-start", "timeout": 15}
+        ]
+      }
+    ]
+  }
+}
+```
+
+Use your own checkout's path (`ghq root` differs per machine). `startup|clear` gives a fresh session the block;
+`resume` and `compact` already carry their history. Settings for the script: `RELIC5_CONTEXT_TIMEOUT` (seconds for
+the hub, default 5), `RELIC5_CONTEXT_ARGS` (e.g. `--days 7 --limit 3`), `RELIC5_BIN` (the relic5 to run). Try it by
+hand: `CLAUDE_PROJECT_DIR=$PWD bin/relic5-session-start`.
 
 ## Same as before, on purpose
 

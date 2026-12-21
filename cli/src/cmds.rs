@@ -339,6 +339,72 @@ pub fn handoff(a: Args) -> Result<(), Fail> {
     Ok(())
 }
 
+/// The repo a folder is in: the main checkout of its git repo (a linked worktree's common dir is <repo>/.git), else its
+/// toplevel, else the folder itself (cli.py git_project, the same rule)
+pub fn git_project(here: &std::path::Path) -> String {
+    let fallback = here.to_string_lossy().to_string();
+    let Ok(out) = std::process::Command::new("git")
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"])
+        .current_dir(here)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return fallback;
+    };
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let lines: Vec<&str> = text.lines().collect();
+    if !out.status.success() || lines.len() != 2 {
+        return fallback;
+    }
+    let common = std::path::Path::new(lines[0]);
+    match (common.file_name().and_then(|n| n.to_str()), common.parent()) {
+        (Some(".git"), Some(repo)) => repo.to_string_lossy().to_string(),
+        _ => lines[1].to_string(),
+    }
+}
+
+/// relic5 context (#352): never fails a session start. Bad flags exit 2; a hub that is down, slow or refuses prints
+/// one line on stderr and nothing on stdout, exit 0 (cli.py _context)
+pub fn context(mut a: Args, json: bool) -> Result<(), Fail> {
+    let project = match a.opt("--project")? {
+        Some(p) if !p.is_empty() => p,
+        _ => git_project(&std::env::current_dir().unwrap_or_else(|_| ".".into())),
+    };
+    let days = a.opt_or("--days", "14")?;
+    let limit = a.opt_or("--limit", "5")?;
+    for (k, v) in [("days", &days), ("limit", &limit)] {
+        let ok = !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()) && (k != "limit" || v.parse::<u64>().is_ok_and(|n| n >= 1));
+        if !ok {
+            return Err(Fail::Other(format!("relic5: --{k} must be a whole number{}", if k == "limit" { " >= 1" } else { "" }), 2));
+        }
+    }
+    let secs = std::env::var("RELIC5_CONTEXT_TIMEOUT").ok().and_then(|t| t.trim().parse::<f64>().ok()).filter(|t| *t > 0.0).unwrap_or(5.0);
+    let p = vec![kv("project", project), kv("days", days), kv("limit", limit)];
+    let r = match hub::call_within("/api/context", &p, secs.ceil() as u64) {
+        Ok(r) => r,
+        Err(Fail::Http(c, _)) => {
+            eprintln!("relic5 context: the hub answered {c}");
+            return Ok(());
+        }
+        Err(Fail::Unreachable(why)) => {
+            eprintln!("relic5 context: hub unreachable ({}): {why}", hub::url());
+            return Ok(());
+        }
+        Err(Fail::Other(m, _)) => {
+            eprintln!("relic5 context: {}", m.trim_start_matches("relic5: "));
+            return Ok(());
+        }
+        Err(Fail::Exit(_)) => return Ok(()),   // the core printed its error (embedded mode)
+    };
+    if json {
+        println!("{}", dumps(&r));
+    } else if let Some(t) = r.get("text").and_then(Value::as_str) {
+        print!("{t}");
+    }
+    Ok(())
+}
+
 pub fn pending() -> Result<(), Fail> {
     let st = hub::call("/api/status", &[])?;
     let empty = Value::Object(Default::default());

@@ -19,9 +19,11 @@ ROUTES = {"/api/search": "relic_search", "/api/show": "relic_show", "/api/sessio
           # time travel (timetravel.py, #278 #279 #281)
           "/api/chain": "relic_chain", "/api/at": "relic_at", "/api/arc": "relic_arc",
           # skills a human typed (skills.py, #299)
-          "/api/skills": "relic_skills"}
+          "/api/skills": "relic_skills",
+          # where the last sessions of a project left off, for a new session's start (context.py, #352)
+          "/api/context": "relic_context"}
 """GET routes that are one MCP tool each: the query string becomes the tool's arguments (args_of)."""
-INT_KEYS = {"limit", "seq", "before", "after", "cap", "top"}
+INT_KEYS = {"limit", "seq", "before", "after", "cap", "top", "days"}
 BOOL_KEYS = {"semantic", "by_repo", "sessions", "all", "auto", "ai"}
 STATUS_OF = {"usage": 400, "unavailable": 501, "not_found": 404, "failed": 500}
 

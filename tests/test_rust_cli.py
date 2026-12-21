@@ -5,7 +5,8 @@ import json, os, re, socket, subprocess, sys, threading, time
 
 import pytest
 
-RUST = os.path.join(os.path.dirname(__file__), "..", "cli", "target", "release", "relic5")
+# RELIC5_RUST_BIN: another build to compare (a debug build, a shared CARGO_TARGET_DIR)
+RUST = os.environ.get("RELIC5_RUST_BIN") or os.path.join(os.path.dirname(__file__), "..", "cli", "target", "release", "relic5")
 pytestmark = pytest.mark.skipif(not os.path.exists(RUST), reason="Rust CLI not built (cd cli && cargo build --release)")
 
 
@@ -67,6 +68,10 @@ CASES = [
     ["recap"],                                  # no id: unknown command, from the core
     ["nosuch"],
     ["log", "-n", "2"],                         # a hub-side command, through the core
+    ["context", "--project", "/opt/Code/github.com/laris-co/neo-oracle/wt/x", "--days", "0"],   # #352
+    ["context", "--project", "/opt/Code/github.com/laris-co/neo-oracle", "--days", "0", "--limit", "1", "--json"],
+    ["context", "--project", "/nowhere", "--days", "0"],   # no sessions: nothing printed, exit 0
+    ["context", "--days", "two"],               # usage: exit 2
 ]
 
 
@@ -74,6 +79,13 @@ CASES = [
 def test_same_as_python(hub, args):
     py, rs = both(hub, *args)
     assert rs == py
+
+
+def test_context_with_the_hub_down(hub):
+    """#352: the hub down and no store: both print nothing on stdout and exit 0 (the reason, on stderr, is each client's own)."""
+    env = hub | {"RELIC5_URL": "http://127.0.0.1:9", "RELIC5_ROOT": "/nonexistent", "RELIC5_CONTEXT_TIMEOUT": "2"}
+    py, rs = both(env, "context", "--project", "/opt/Code/github.com/laris-co/neo-oracle")
+    assert py[:2] == rs[:2] == (0, "") and "hub unreachable" in py[2] and "hub unreachable" in rs[2]
 
 
 def test_show_a_hit(hub):
