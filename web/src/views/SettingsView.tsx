@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { usePoll } from "../api";
 import { StoragePanel } from "../components/StoragePanel";
+import { Passkeys } from "../components/Passkeys";
 import { DataTable } from "../components/DataTable";
 import { LastUsedCell, Tokens, type LastUsed } from "./ConnectView";
 import { PageHead, SectionHead } from "../components/ui";
@@ -62,6 +63,10 @@ export function SettingsView({ theme, setTheme, layout, setLayout }: { theme: Th
       <section className="mb-10">
         <SectionHead sub="for clients outside the tailnet; on the tailnet no token is needed">Access tokens</SectionHead>
         <Tokens url={url} />
+      </section>
+      <section className="mb-10">
+        <SectionHead sub="sign in to this page with Touch ID or a phone; revoking one signs its browsers out at once">Passkeys</SectionHead>
+        <Passkeys />
       </section>
       <section className="mb-10">
         <SectionHead sub="claude.ai, ChatGPT and other apps that reach /mcp through the tunnel with OAuth; revoking one ends its tokens at once">Connectors</SectionHead>
