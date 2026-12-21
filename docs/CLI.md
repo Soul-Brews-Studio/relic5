@@ -168,6 +168,13 @@ Use your own checkout's path (`ghq root` differs per machine). `startup|clear` g
 the hub, default 5), `RELIC5_CONTEXT_ARGS` (e.g. `--days 7 --limit 3`), `RELIC5_BIN` (the relic5 to run). Try it by
 hand: `CLAUDE_PROJECT_DIR=$PWD bin/relic5-session-start`.
 
+**With relite on the same machine.** `relite hook --last` (Soul-Brews-Studio/relite) already runs on `startup|clear`
+on some machines: it reads the previous session in this folder straight from its JSONL, word for word, with no hub.
+The two do different jobs. relite gives one local session's last turns and works offline; `relic5 context` gives
+short pointers to sessions from every machine and needs the hub. Where relite's hook is installed, prefer calling the
+MCP tool `relic_context` when you need other machines' sessions, rather than adding a second `startup|clear` hook. If
+you do run both, the relic5 block starts with `relic5:` so the two lists are not mixed up.
+
 ## Same as before, on purpose
 
 - **Settings:** `RELIC5_URL` (default: `~/.config/relic5/hub-url`, else the hub on m5), `RELIC5_TOKEN_FILE` (default
