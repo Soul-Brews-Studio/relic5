@@ -254,3 +254,57 @@ def test_status_counts_sessions_once_indexed(client, root):
     from relic5.cli import main
     main(["index", "--root", root])
     assert client.get("/api/status", headers=H).json()["rows"]["sessions"] > 0
+
+
+HTML = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+
+def test_browser_gets_the_sign_in_page_and_scripts_keep_json(client):
+    r = client.get("/", headers=HTML)
+    assert r.status_code == 401 and r.headers["content-type"].startswith("text/html")
+    assert "Sign in to relic5" in r.text and 'name="t"' in r.text and "Sign in with passkey" in r.text
+    assert r.headers["cache-control"] == "no-store"
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'none'" in csp and "script-src 'nonce-" in csp and "frame-ancestors 'none'" in csp
+    assert "<script src" not in r.text and 'href="http' not in r.text and 'src="http' not in r.text           # self-contained: no external assets
+    # the API, MCP and plain clients keep the JSON 401
+    for path in ("/api/status", "/health"):
+        assert client.get(path).json() == {"error": "missing or bad Authorization: Bearer token"}
+    assert client.get("/api/status", headers=HTML).json() == {"error": "missing or bad Authorization: Bearer token"}
+    m = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}, headers=HTML)
+    assert m.status_code == 401 and "resource_metadata" in m.headers["www-authenticate"] and m.json()["error"]
+    assert client.post("/api/status", headers=HTML).status_code == 401           # only GET gets the page
+
+
+def test_post_login_form(client):
+    O = {"Origin": "http://testserver"}
+    bad = client.post("/login", data={"t": "nope", "next": "/"}, headers=O)
+    assert bad.status_code == 401 and "not one of this hub" in bad.text and "nope" not in bad.text
+    assert "relic5_t" not in bad.headers.get("set-cookie", "")
+    good = client.post("/login", data={"t": "tok-mba", "next": "/#/search?q=hub"}, headers=O, follow_redirects=False)
+    assert good.status_code == 303 and good.headers["location"] == "/"   # the fragment is not a path: refused, lands on /
+    sc = good.headers["set-cookie"].lower()
+    assert "httponly" in sc and "samesite=strict" in sc and "max-age=7776000" in sc and "secure" not in sc   # plain http here
+    assert client.get("/api/status").json()["you"] == "token:mba"
+    ok = client.post("/login", data={"t": "tok-mba", "next": "/settings?x=1"}, headers=O, follow_redirects=False)
+    assert ok.headers["location"] == "/settings?x=1"
+    for evil in ("//evil.example/", "https://evil.example/", "/\\evil.example", "javascript:alert(1)", "/login?t=x", " //evil.example"):
+        r = client.post("/login", data={"t": "tok-mba", "next": evil}, headers=O, follow_redirects=False)
+        assert r.headers["location"] == "/", evil
+    # CSRF: no Origin of ours, no Bearer -> refused before the token is even looked at
+    assert client.post("/login", data={"t": "tok-mba"}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/login", data={"t": "tok-mba"}).status_code == 403
+
+
+def test_post_login_secure_cookie_on_https(root):
+    tokens = {"m5": "tok-m5"}
+    c = TestClient(make_app(root, tokens, Doors(tokens, enabled=False)), base_url="https://hub.example")
+    r = c.post("/login", data={"t": "tok-m5"}, headers={"Origin": "https://hub.example"}, follow_redirects=False)
+    assert r.status_code == 303 and "secure" in r.headers["set-cookie"].lower()
+
+
+def test_post_login_failures_are_limited(client):
+    O = {"Origin": "http://testserver"}
+    for _ in range(10):
+        assert client.post("/login", data={"t": "nope"}, headers=O).status_code == 401
+    assert client.post("/login", data={"t": "tok-mba"}, headers=O).status_code == 429
