@@ -11,6 +11,8 @@
                                   from its parts (the old meta kept as sessions.parquet.bak-<stamp>)
   relic5 import relic3 [--weeks 2026W40-2026-09-28,...] [--all] [--out ~/.relic-import/relic3]
                                   old relic3 weeks -> relic-scan month files of the sessions no machine holds
+  relic5 passkey list | revoke <name>
+                                  on the hub: the page's passkeys (passkeys.json, 0600); add one in Settings, Passkeys
   relic5 tui [--token]            the hub in a terminal: status, live, search (+ show), jobs, queries
   relic5 mcp                      stdio MCP on a Mac: forwards to the hub, embeds semantic queries here;
                                   no hub reachable (or RELIC5_LOCAL=1): reads the local store itself (#311)
@@ -370,6 +372,22 @@ def _main(argv: list[str] | None = None) -> None:
                       + (f" rotating until {t['rotating_until']}" if t.get("rotating_until") else ""))
         else:
             sys.exit("relic5 token new <name> [--expires 90d] | list | rotate <name> [--grace 24h] | revoke <name>")
+    elif cmd == "passkey":   # passkeys.py: added from the page (Settings > Passkeys); listed and revoked here
+        from .passkeys import Passkeys
+        P, sub = Passkeys(), rest[:1]
+        if sub == ["list"]:
+            rows = P.list()
+            for pk_row in rows:
+                print(f"{pk_row['name']:<16} rp_id {pk_row.get('rp_id') or '-':<36} created {pk_row.get('created') or '-':<21} "
+                      f"last used {pk_row.get('last_used') or 'never'}")
+            if not rows:
+                print(f"no passkeys ({P.path}); add one in the page: Settings, Passkeys")
+        elif sub == ["revoke"] and len(rest) == 2:
+            if not P.revoke(rest[1]):
+                sys.exit(f"no passkey {rest[1]}")
+            print(f"revoked {rest[1]} (its browser sessions end at once)")
+        else:
+            sys.exit("relic5 passkey list | revoke <name>")
     elif cmd == "index":
         import duckdb
         from .parts import Parts
