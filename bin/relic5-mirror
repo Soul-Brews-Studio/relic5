@@ -106,8 +106,9 @@ serve)
     git -C \$A fetch -q --tags origin
     git -C \$A checkout -q --detach '$rev'
     (cd \$A && uv sync -q --python $py --no-dev --frozen --inexact $extras)   # --inexact: extras added on the mirror by hand stay
-    IP=\$(tailscale ip -4 2>/dev/null | head -1 || true)
-    HOSTS=127.0.0.1\${IP:+,\$IP}
+    # tailnet pages are HTTPS (Nat, 2026-12-21): serve binds loopback only; tailscale serve gives the tailnet
+    # https://<name>:$((PORT+1)) and forwards it to the serve port $((PORT+2)), where tailscaled names the caller (doors.served)
+    HOSTS=127.0.0.1
     mkdir -p \$HOME/relic5/logs \$HOME/Library/LaunchAgents
     P=\$HOME/Library/LaunchAgents/$LABEL.plist
     cat > \$P <<PLIST
@@ -124,6 +125,7 @@ serve)
   </array>
   <key>EnvironmentVariables</key><dict>
     <key>PATH</key><string>\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>RELIC5_SERVE_PORT</key><string>$((PORT+2))</string>
     $tokenv
   </dict>
   <key>RunAtLoad</key><true/>
@@ -137,7 +139,9 @@ PLIST
     # bootout returns before the old agent is gone, and a bootstrap in that moment fails (error 5, met 2026-12-18)
     n=0; until launchctl bootstrap \$D \$P 2>/dev/null; do n=\$((n+1)); [ \$n -lt 10 ] || { echo 'launchd would not load the agent' >&2; exit 1; }; sleep 1; done
     curl -fs -m 10 --retry 30 --retry-delay 2 --retry-connrefused -o /dev/null http://127.0.0.1:$PORT/api/status
-    echo \"mirror serves on \$HOSTS port $PORT (launchd \$D/$LABEL), code \$(git -C \$A describe --tags --always)\""
+    tailscale serve --bg --https=$((PORT+1)) http://127.0.0.1:$((PORT+2)) >/dev/null
+    N=\$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"Self\"][\"DNSName\"].rstrip(\".\"))')
+    echo \"mirror serves on https://\$N:$((PORT+1)) (tailscale serve -> 127.0.0.1:$((PORT+2))) and 127.0.0.1:$PORT (launchd \$D/$LABEL), code \$(git -C \$A describe --tags --always)\""
   ;;
 stop)
   remote "D=gui/\$(id -u); launchctl print \$D >/dev/null 2>&1 || D=user/\$(id -u); launchctl bootout \$D/$LABEL && echo stopped"

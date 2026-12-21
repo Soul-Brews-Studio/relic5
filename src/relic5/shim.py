@@ -26,7 +26,10 @@ MODEL = os.environ.get("RELIC5_MODEL", "unsloth--embeddinggemma-300m@806f5f90")
 def forward(url: str, msg: object) -> object:
     req = urllib.request.Request(f"{url}/mcp", data=json.dumps(msg).encode(), headers={"Content-Type": "application/json"})
     from . import client
-    tok = client.token_for(url) if os.environ.get("RELIC5_USE_TOKEN") else None   # only this hub's own token (#324)
+    # only this hub's own token (#324: token_for matches the origin). It was sent only with RELIC5_USE_TOKEN=1, which
+    # nothing set: fine while the hub let its owner's tailnet in without one (m5), a 401 on every call from m6, whose
+    # tailnet has another owner, so every machine needs its token there.
+    tok = client.token_for(url)
     if tok:
         req.add_header("Authorization", "Bearer " + tok)
     with urllib.request.urlopen(req, timeout=180) as r:
