@@ -70,7 +70,12 @@ mkdir -p "$SNAP.partial/config"
 # Privacy by the directories (700), not by file modes: a changed mode would defeat --link-dest (every file copied).
 chmod 700 "$SNAP.partial"
 # What the hub counted when this was taken: the restore test rebuilds from the snapshot and must match these.
-[ -z "$DRY" ] && { curl -fsS -m 30 "$STATUS_URL" > "$SNAP.partial/hub-status.json" || { echo "no hub status saved" >&2; rc=1; }; }
+# The hub wants a token on every request (m6: another tailnet owner, no tailnet door): this hub's line of the token
+# file (`<origin> <token>`), else a bare token, as client.token_for picks it; read from the file, never echoed.
+TOKFILE="${RELIC5_TOKEN_FILE:-$HOME/.config/relic5/token}"
+origin=$(printf '%s' "$STATUS_URL" | sed -E 's#^(https?://[^/]+).*#\1#')
+tok=$( [ -r "$TOKFILE" ] && awk -v o="$origin" '/^[[:space:]]*(#|$)/{next} NF>=2 && $1==o {print $2; f=1; exit} NF==1 && !b {b=$1} END{if(!f && b) print b}' "$TOKFILE")
+[ -z "$DRY" ] && { curl -fsS -m 30 ${tok:+-H "Authorization: Bearer $tok"} "$STATUS_URL" > "$SNAP.partial/hub-status.json" || { echo "no hub status saved" >&2; rc=1; }; }
 
 if [ -n "$DRY" ]; then rm -rf "$SNAP.partial"; echo "dry run: nothing kept"; exit $rc; fi
 if [ $rc -ne 0 ]; then

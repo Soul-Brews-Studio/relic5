@@ -1,0 +1,212 @@
+"""doctor.py: `relic5 doctor [--fix] [--json]`, the hub's "N things need you" list in a terminal (Nat, 2026-12-22:
+"can we fix use relic5 cli?").
+
+The checks are the Home page's (web/src/views/GlancePage.tsx `checks`) plus the hub's own warnings, read from one
+GET /api/status. Each problem names the command that fixes it and WHERE that command runs:
+
+  here   this machine can run it itself: its own import, an index or embed, a backup of the hub
+  hub    on the hub over ssh (~/.config/relic5/hub-ssh): an index
+  <m>    another machine (mba, white): printed only, never run from here (that machine's agent runs it)
+  agent  a step that starts an AI run (a month recap) or a person's call: printed only
+
+`--fix` runs the `here` and `hub` fixes in order (import first: it pushes, indexes and embeds), then asks the hub
+again and prints what is left. Nothing on another machine is touched.
+"""
+import json, os, shlex, subprocess, sys, time
+from typing import Callable
+
+from .types_ import Json
+
+WEEK = 7 * 24 * 3600
+HOUR = 3600
+LEVELS = {"failed": 0, "warning": 1, "unknown": 2, "ok": 3}
+# one manual pass per machine (the Home page's IMPORT; relic4-scan docs/MANUAL.md)
+IMPORT = {
+    "white": "ssh white systemctl --user start relic-chain.service",
+    "mba": "ssh mba 'RELIC5_MACHINE=mba ~/.local/bin/relic-chain'",
+}
+
+
+def _first(path: str) -> str:
+    try:
+        with open(os.path.expanduser(path)) as f:
+            return f.readline().strip()
+    except OSError:
+        return ""
+
+
+def this_machine() -> str:
+    return _first(os.environ.get("RELIC5_MACHINE_FILE", "~/.config/relic5/machine")) or \
+        os.uname().nodename.split(".")[0].lower()
+
+
+def hub_ssh() -> str:
+    return os.environ.get("RELIC5_HUB_SSH") or _first(os.environ.get("RELIC5_HUB_SSH_FILE", "~/.config/relic5/hub-ssh"))
+
+
+def repo_dir() -> str | None:
+    """A relic5 checkout for the bin/ scripts (backup): RELIC5_REPO, else the folder this module runs from, else ghq."""
+    for c in (os.environ.get("RELIC5_REPO"), os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))):
+        if c and os.path.exists(os.path.join(c, "bin", "relic5-backup")):
+            return c
+    try:
+        out = subprocess.run(["ghq", "list", "-p", "--exact", "Soul-Brews-Studio/relic5"], capture_output=True, text=True,
+                             timeout=10).stdout.split()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return next((p for p in out if os.path.exists(os.path.join(p, "bin", "relic5-backup"))), None)
+
+
+def _age(s: float | None) -> str:
+    if s is None:
+        return "unknown"
+    s = int(s)
+    return f"{s // 86400} d" if s >= 86400 else f"{s // 3600} h" if s >= 3600 else f"{s // 60} min"
+
+
+def check(key: str, title: str, level: str, text: str, fix: str | None = None, where: str | None = None) -> Json:
+    return {"key": key, "title": title, "level": level, "text": text, "fix": fix, "where": where if fix else None}
+
+
+def checks(s: Json, me: str) -> list[Json]:
+    """The Home page's checks, from one /api/status, with where each fix runs as seen from machine `me`."""
+    out: list[Json] = []
+    copy = bool(s.get("copy"))
+    fr = (s.get("freshness") or {}).get("machines") or {}
+    names = sorted(m for m in {**(s.get("machines") or {}), **(s.get("versions") or {})} if not m.endswith("-import"))
+    for m in [] if copy else names:
+        f = fr.get(m) or {}
+        sync, age = f.get("sync") or "", f.get("push_age_s")
+        bad = "MISMATCH" in sync
+        level = "failed" if bad else "unknown" if age is None else "warning" if age > WEEK else "ok"
+        text = (f"its last import reports MISMATCH {sync[11:16]}: what it holds and what the hub holds differ" if bad else
+                f"no push for {_age(age)}: imports are manual, run one" if level == "warning" else
+                f"pushed {_age(age)} ago" if age is not None else "no push seen")
+        mine = m == me
+        out.append(check("m-" + m, m, level, text, None if level == "ok" else "relic5 import" if mine else
+                         IMPORT.get(m, f"ssh {m} relic-chain"), "here" if mine else m))
+    fts = ((s.get("freshness") or {}).get("fts") or {}).get("age_s")
+    pusher = me in names   # this machine pushes: its import pushes its newest history first, then indexes
+    out.append(check("index", "Search index", "failed" if fts is None else "warning" if fts > HOUR else "ok",
+                     "no BM25 index is published" if fts is None else f"rebuilt {_age(fts)} ago; every push before that is searchable",
+                     None if fts is not None and fts <= HOUR else "relic5 import" if pusher else "relic5 index --wait",
+                     "here" if pusher else "hub"))
+    pend = ((s.get("watermarks") or {}).get("vectors") or {}).get("pending")
+    out.append(check("vectors", "Vectors", "unknown" if pend is None else "warning" if pend else "ok",
+                     f"{pend:,} messages wait to be embedded" if pend else "every message long enough to embed has a vector",
+                     "relic5 embed" if pend else None, "here"))
+    if not copy:
+        b = s.get("backup") or {}
+        stale = not b.get("at") or (b.get("age_s") or 0) > 36 * HOUR
+        out.append(check("backup", "Backup", "failed" if not b.get("at") else "warning" if stale else "ok",
+                         f"newest snapshot {_age(b.get('age_s'))} old, on {b.get('host')}" if b.get("at") else "no snapshot of the hub exists yet",
+                         "bin/relic5-backup && bin/relic5-restore-test" if stale else None, "here"))
+    d = (s.get("store") or {}).get("disk") or {}
+    pct, few = d.get("free_pct"), (d.get("free") or 0) < 100e9
+    if pct is not None:
+        out.append(check("disk", f"Disk on {s.get('hub_machine') or 'the hub'}",
+                         "failed" if few and pct < 10 else "warning" if few and pct < 20 else "ok",
+                         f"{pct}% free", "relic5 gc" if few and pct < 20 else None, "hub"))
+    sv = (s.get("seals") or {}).get("verify")
+    if sv:
+        probs = sv.get("problems") or []
+        out.append(check("seals", "Sealed months", "failed" if probs else "ok",
+                         f"{len(probs)} sealed month(s) changed on the hub: {probs[0]}" if probs else f"{sv.get('checked')} machine-months checked",
+                         "relic5 seals --verify" if probs else None, "hub"))
+    # the hub's own warnings that no check above already says (machines' MISMATCH lines, the backup line)
+    for w in s.get("warnings") or []:
+        if w.startswith(("machine ", "no backup yet")):
+            continue
+        fix, where = None, None
+        if w.startswith("month recap missing for "):
+            mo = w.split("for ", 1)[1].split()[0]
+            fix, where = f"bin/relic5-month-recap {mo}", "agent"
+        elif w.startswith("readings:"):
+            fix, where = "relic-extract report/readings.py, then relic5-push (on the machine that makes readings)", "agent"
+        elif "differs between machines" in w:
+            fix, where = "update it on the older machines (each machine's own agent)", "agent"
+        out.append(check("warn", "The hub warns", "warning", w, fix, where))
+    return sorted(out, key=lambda c: LEVELS[c["level"]])
+
+
+def problems(cs: list[Json]) -> list[Json]:
+    return [c for c in cs if c["level"] != "ok"]
+
+
+def render(cs: list[Json], me: str) -> str:
+    bad = problems(cs)
+    head = f"relic5 doctor ({me}): " + (f"{len(bad)} thing(s) need you" if bad else "nothing needs you")
+    lines = [head, ""]
+    for c in bad:
+        lines.append(f"  {c['level'].upper():<8} {c['title']}: {c['text']}")
+        if c["fix"]:
+            who = {"here": "run here", "hub": "on the hub", "agent": "by hand / an agent"}.get(c["where"], f"on {c['where']}")
+            lines.append(f"           fix ({who}): {c['fix']}")
+    ok = [c["title"] for c in cs if c["level"] == "ok"]
+    if ok:
+        lines += ["", "  fine: " + ", ".join(ok)]
+    if any(c["where"] in ("here", "hub") for c in bad):
+        lines += ["", "  `relic5 doctor --fix` runs the fixes marked \"run here\" and \"on the hub\"; nothing else is touched."]
+    return "\n".join(lines)
+
+
+Runner = Callable[[list[str], str], int]
+
+
+def _run(argv: list[str], label: str) -> int:
+    print(f"\n== {label}: {' '.join(shlex.quote(a) for a in argv)}", flush=True)
+    try:
+        return subprocess.call(argv)
+    except OSError as ex:
+        print(f"relic5 doctor: {label}: {ex}", file=sys.stderr)
+        return 127
+
+
+def fix(cs: list[Json], me: str, run: Runner = _run) -> list[tuple[str, int]]:
+    """Run the fixes this machine may run, in order: its import (push + index + embed), an index on the hub if the
+    import did not cover it, an embed, a backup with its restore test. -> [(step, exit code)]."""
+    want = {c["key"] for c in problems(cs) if c["where"] in ("here", "hub") and c["fix"]}
+    done: list[tuple[str, int]] = []
+    if f"m-{me}" in want or ("index" in want and any(c["key"] == "index" and c["fix"] == "relic5 import" for c in cs)):
+        done.append(("import", run(["relic5", "import"], f"import from {me} (scan, push, index, embed)")))
+    elif "index" in want:
+        hub = hub_ssh()
+        if hub and hub != "local":
+            cmd = ("export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH; "
+                   "if [ -x ~/relic5/app/.venv/bin/relic5 ]; then ~/relic5/app/.venv/bin/relic5 index --wait; else relic5 index --wait; fi")
+            done.append(("index", run(["ssh", "-o", "BatchMode=yes", hub, cmd], f"index on the hub ({hub})")))
+        else:
+            done.append(("index", run(["relic5", "index", "--wait"], "index here (this machine is the hub)")))
+    if "vectors" in want and f"m-{me}" not in want:
+        done.append(("embed", run(["relic5", "embed"], "embed the missing chunks")))
+    if "backup" in want:
+        repo = repo_dir()
+        if not repo:
+            print("relic5 doctor: backup needs a relic5 checkout (RELIC5_REPO, or ghq get Soul-Brews-Studio/relic5)", file=sys.stderr)
+            done.append(("backup", 2))
+        else:
+            rc = run([os.path.join(repo, "bin", "relic5-backup")], "back up the hub")
+            done.append(("backup", rc))
+            if rc == 0:
+                done.append(("restore-test", run([os.path.join(repo, "bin", "relic5-restore-test")], "restore-test the snapshot")))
+    return done
+
+
+def main(rest: list[str], status: Callable[[], Json]) -> int:
+    me = this_machine()
+    cs = checks(status(), me)
+    if "--json" in rest and "--fix" not in rest:
+        print(json.dumps({"machine": me, "checks": cs}, ensure_ascii=False, indent=1))
+        return 1 if problems(cs) else 0
+    print(render(cs, me))
+    if "--fix" not in rest:
+        return 1 if problems(cs) else 0
+    t0 = time.time()
+    done = fix(cs, me)
+    if not done:
+        print("\nnothing to fix from this machine.")
+    else:
+        print("\n" + "\n".join(f"  {'ok' if rc == 0 else f'FAILED (exit {rc})'}  {step}" for step, rc in done) +
+              f"\n  ({int(time.time() - t0)} s)")
+    print("\n" + render(checks(status(), me), me))
+    return 0 if all(rc == 0 for _, rc in done) else 1

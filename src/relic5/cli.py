@@ -50,6 +50,8 @@
   relic5 tail [--session S] [--machine M] [--n 50] [-f] [--full]   the newest messages as they land, users and agents
                                   (-f: keep following; --full: each whole message, not its first line)
   relic5 status [--json]
+  relic5 doctor [--fix] [--json]  what needs you (the Home page's checks and the hub's warnings), each with its fix
+                                  and where it runs; --fix runs this machine's own (import, index, embed, backup)
   relic5 engine [py|rs|default]   the engine a no-hub search uses; switch it (rs: a `just cli --engine rs` build)
 
 Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795),
@@ -833,6 +835,9 @@ def _main(argv: list[str] | None = None) -> None:
                   file=sys.stderr)
             sys.exit(EXIT_USAGE)
         print("engine py   (the Python CLI)\nthis build has: py")
+    elif cmd == "doctor":
+        from . import doctor
+        sys.exit(doctor.main(rest, lambda: call("/api/status", {})))
     elif cmd == "status":
         r = call("/api/status", {})
         print(json.dumps({"mode": dict(MODE) | {"engine": "py"}, **r}, ensure_ascii=False, indent=1))   # the Python CLI: py only

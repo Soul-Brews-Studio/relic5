@@ -189,6 +189,23 @@ short pointers to sessions from every machine and needs the hub. Where relite's 
 MCP tool `relic_context` when you need other machines' sessions, rather than adding a second `startup|clear` hook. If
 you do run both, the relic5 block starts with `relic5:` so the two lists are not mixed up.
 
+## What needs you: `relic5 doctor`
+
+The Home page's "N things need you" list, in a terminal: one `GET /api/status`, the same checks as the page plus
+the hub's own warnings, each with the command that fixes it and where that command runs.
+
+```sh
+relic5 doctor          # the list; exit 1 when something needs you
+relic5 doctor --fix    # run this machine's own fixes, then ask the hub again
+relic5 doctor --json
+```
+
+`--fix` runs only what this machine may run: its own `relic5 import` (push, index, embed; also the fix for a stale
+index on a machine that pushes), an index on the hub over `hub-ssh` otherwise, `relic5 embed`, and
+`bin/relic5-backup` then `bin/relic5-restore-test` (from a relic5 checkout: `RELIC5_REPO` or ghq). Another
+machine's import (mba, white), a month recap (it starts an AI run) and version updates are printed, never run:
+the agent on that machine runs them.
+
 ## Same as before, on purpose
 
 - **Settings:** `RELIC5_URL` (default: `~/.config/relic5/hub-url`, else the hub on m5), `RELIC5_TOKEN_FILE` (default
