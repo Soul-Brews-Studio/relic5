@@ -20,3 +20,11 @@ jobs:
       - run: uv sync --frozen
       # test_backup drives bin/relic5-backup against an installed build (rsync from a hub layout on a Mac)
       - run: uv run pytest -q --deselect tests/test_backup.py
+  web:
+    # web/test: bun's own runner, no DOM and no browser (#353)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: cd web && bun install --frozen-lockfile && bun test

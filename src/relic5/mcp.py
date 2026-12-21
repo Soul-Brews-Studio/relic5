@@ -62,7 +62,8 @@ TOOLS = [
      "7d → 15d → 1m → 3m → archive until 10 hits; semantic=true is a separate mode (never blended unless hybrid=true). "
      "Hits flag `ephemeral` paths (/tmp, scratchpad, claude-<pid>) that may be gone.",
      "inputSchema": {"type": "object", "properties": SEARCH_PROPS, "required": ["query"], "additionalProperties": False}},
-    {"name": "relic_show", "description": "Show one message (msgkey | relic5:// link | session id + seq) with its neighbours in the session.",
+    {"name": "relic_show", "description": "Show one message (msgkey | relic5:// link | relic5://session/<sid>#<seq> | session id + seq) "
+     "with its neighbours in the session. Search hits and show results carry seq_link, the relic5://session/<sid>#<seq> of each message.",
      "inputSchema": {"type": "object", "properties": {"id": STR, "seq": INT, "before": INT, "after": INT, "parent": PARENT}, "required": ["id"],
                      "additionalProperties": False}},
     {"name": "relic_sessions", "description": "List top-level sessions, newest first. Subagent and workflow-agent sessions are not listed: each folds "
@@ -103,7 +104,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"project": STR, "days": INT,
                      "limit": {"type": "integer", "minimum": 1, "maximum": 20}, "parent": PARENT},
                      "required": ["project"], "additionalProperties": False}},
-    {"name": "relic_at", "description": "Time travel to one moment: give a hit (relic5:// link or uid) or a Bangkok time "
+    {"name": "relic_at", "description": "Time travel to one moment: give a hit (relic5:// link, relic5://session/<sid>#<seq> or uid) or a Bangkok time "
      "'YYYY-MM-DD HH:MM'. Returns, for span either side (default 30m; 2h, 1d): the readings whose windows hold the moment "
      "(15m, 1h, 3h, day, each model), every session running then with what it last said, the commits, the searches made of "
      "the hub and the found notes, and for a hit its neighbouring turns. Every line has a link to open next.",

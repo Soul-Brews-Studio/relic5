@@ -59,6 +59,7 @@ export interface Hit {
   uid: string; partition: string; session_uuid: string; role: string; ts: string; repo_key?: string;
   session_name?: string | null; title?: string | null; text_snippet: string; score: number; layer: string;
   machines: string[]; link: string; matched?: string[] | null; home?: string | null; homes?: string[] | null; agent?: string | null;
+  seq?: number | null; seq_link?: string | null;   // the message's place in its session: relic5://session/<sid>#<seq> (#353)
 }
 
 export interface HomeRow { machine: string; home: string | null; agent: string | null; user: string | null; kind: "user" | "extra" | "project" | "mirror" | "backup" | "export" | "unknown"; label: string; sessions: number; messages: number; first: string; last: string }
@@ -73,8 +74,8 @@ export interface SearchResult { older_hits?: number; trace?: TraceRef;
   hits: Hit[]; horizon: string; horizons_tried: string[]; searched_months: string[]; widened?: boolean; fallback?: string;
 }
 
-export interface Msg { ts: string; role: string; text: string; machines?: string[]; sid?: string }
-export interface ShowResult { before: Msg[]; target: Msg; after: Msg[]; link: string; trace?: TraceRef }
+export interface Msg { ts: string; role: string; text: string; machines?: string[]; sid?: string; seq?: number | null; seq_link?: string | null }
+export interface ShowResult { before: Msg[]; target: Msg; after: Msg[]; link: string; seq_link?: string | null; trace?: TraceRef }
 
 export interface TailRow { ts_th?: string; machines?: string[]; role: string; session_name?: string; sid?: string; cat?: string; link?: string; text?: string; uid?: string }
 export interface TailResult { rows: TailRow[]; newest?: string }

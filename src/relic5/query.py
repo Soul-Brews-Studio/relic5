@@ -72,6 +72,32 @@ def uid(r: Json) -> str:
     return msgkey + (f":{r['chunk']}" if r.get("chunk") else "")
 
 
+SESSION_PREFIX = "relic5://session/"
+
+
+def session_link(sid: str, seq: int | None = None) -> str:
+    """relic5://session/<sid>, with #<seq> when it names one message of it (#353, Wake's wake://session/<key>#<seq>)."""
+    return SESSION_PREFIX + sid + (f"#{seq}" if seq is not None else "")
+
+
+def parse_session_link(ident: str) -> tuple[str, int | None] | None:
+    """relic5://session/<sid>[#<seq>] -> (sid, seq or None); None for anything else. seq counts the session's messages
+    from 0, in the order show(session id, seq) reads them. A '#' (or %23, as a browser may send it) not followed by a
+    whole number is refused: the link was cut or mistyped, and guessing a message would open the wrong one."""
+    s = ident.strip()
+    if not s.startswith(SESSION_PREFIX):
+        return None
+    rest = s[len(SESSION_PREFIX):].replace("%23", "#")
+    sid, hash_, frag = rest.partition("#")
+    if not sid or "/" in sid or any(c.isspace() for c in sid):
+        raise UsageError(f"{ident}: no session id after relic5://session/")
+    if not hash_:
+        return sid, None
+    if not re.fullmatch(r"\d{1,9}", frag):
+        raise UsageError(f"{ident}: #{frag} is not a message number (relic5://session/<sid>#<seq>, seq 0 is the first message)")
+    return sid, int(frag)
+
+
 def folded(src: str, where: str = "TRUE") -> str:
     """Rows of src that pass `where`, one per (msgkey, chunk): the first machine by name, plus every machine."""
     return f"""(SELECT * EXCLUDE (rn) FROM (SELECT *, list(machine) OVER (PARTITION BY msgkey, chunk ORDER BY machine
@@ -182,6 +208,24 @@ class Relic5:
             return {}
         return {r["sid"]: r["name"] for r in self._rows(f"SELECT sid, name FROM read_parquet('{p}') WHERE sid IN (SELECT unnest(?))", [list(sids)])}
 
+    def _seqs(self, rows: Sequence[Json]) -> dict[tuple[str, str], int]:
+        """{(sid, msgkey): seq} for messages of the text stream: how many of the session's messages (chunk 0, one per
+        msgkey, the first machine's copy as folded() keeps it) come before it by (ts, msgkey). The order show(session id,
+        seq) counts in, so relic5://session/<sid>#<seq> opens this message. Only pass text-stream rows: a tool call or
+        a ψ note has no place in that order."""
+        keys = list({(r["sid"], r["msgkey"]): r["ts"] for r in rows if r.get("sid") and r.get("msgkey") and r.get("ts")}.items())
+        src = self.parts.source("text")
+        if not keys or not src:
+            return {}
+        got = self._rows(f"""WITH h AS (SELECT unnest(?) AS sid, unnest(?) AS msgkey, unnest(?) AS ts),
+                    t AS (SELECT sid, msgkey, arg_min(ts, machine) AS ts FROM {src}
+                          WHERE chunk = 0 AND sid IN (SELECT sid FROM h) GROUP BY sid, msgkey)
+                    SELECT h.sid, h.msgkey, count(t.msgkey) AS seq FROM h
+                    LEFT JOIN t ON t.sid = h.sid AND (t.ts < h.ts OR (t.ts = h.ts AND t.msgkey < h.msgkey))
+                    GROUP BY h.sid, h.msgkey""",
+                         [[k[0] for k, _ in keys], [k[1] for k, _ in keys], [ts for _, ts in keys]])
+        return {(r["sid"], r["msgkey"]): int(r["seq"]) for r in got}
+
     def _repos(self, sids: Collection[str]) -> dict[str, str]:
         meta = self._meta()
         if not meta or not sids:
@@ -290,8 +334,9 @@ class Relic5:
             more = len(rows) > limit
             rows = rows[:limit]
             repos = self._repos({r["sid"] for r in rows if r["sid"]})
+            seqs = self._seqs([r for r in rows if r["layer"] == "text"])
             for r in rows:
-                hits.append(self._hit(r, repos))
+                hits.append(self._hit(r, repos, seqs))
             months = sorted({r["month"] for r in rows if r["month"]})
         else:
             more = False
@@ -299,12 +344,13 @@ class Relic5:
         return {"hits": hits, "next_cursor": nxt, "horizon": hz, "horizons_tried": [hz], "widened": False,
                 "searched_weeks": months, "searched_months": months}
 
-    def _hit(self, r: Json, repos: dict[str, str]) -> Json:
+    def _hit(self, r: Json, repos: dict[str, str], seqs: dict[tuple[str, str], int]) -> Json:
         text = " ".join((r.get("snip") or "").split())
+        n = seqs.get((r["sid"] or "", r["msgkey"])) if r["layer"] == "text" else None
         return {"uid": uid(r), "partition": r["month"], "session_uuid": r["sid"], "role": r["role"], "ts": r["ts"],
                 "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": "…" + text + "…",
                 "score": r.get("score", 0), "layer": r["layer"], "source_present": False, "machines": r["machines"],
-                "link": f"relic5://{r['month']}/{uid(r)}",
+                "link": f"relic5://{r['month']}/{uid(r)}", "seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
                 "locator": {"month": r["month"], "stream": r["layer"], "key": r["key"], "chunk": r["chunk"]}}
 
     # ---- show ----
@@ -370,14 +416,24 @@ class Relic5:
     def show(self, ident: str | None, seq: int | None = None, before: int = 2, after: int = 2) -> Json:
         if not ident:
             raise UsageError("show needs id (msgkey | relic5:// link | session id with seq)")
-        parsed = self._parse_id(ident)
+        link = parse_session_link(ident)   # relic5://session/<sid>#<seq> (#353): that message of that session, the sid exact
+        if link:
+            if link[1] is None and seq is None:
+                raise UsageError(f"{ident} names a whole session: add #<seq> for one message of it "
+                                 "(relic5://session/<sid>#0 is the first), or open it with relic_session / relic_conversation")
+            if link[1] is not None and seq is not None and seq != link[1]:
+                raise UsageError(f"{ident} names message {link[1]}, seq says {seq}: give one of them")
+            ident, seq = link[0], link[1] if link[1] is not None else seq
+        if seq is not None and seq < 0:
+            raise UsageError(f"seq {seq}: messages count from 0")
+        parsed = None if link else self._parse_id(ident)
         month: str | None
         if parsed is None:
             if seq is None:
                 raise UsageError(f"{ident}: not a msgkey or relic5:// link (a session id needs seq)")
             src = self.parts.source("text")
-            rows = self._rows(f"""SELECT msgkey FROM {folded(src, "starts_with(sid, ?) AND chunk = 0")} ORDER BY ts, msgkey
-                                  LIMIT 1 OFFSET ?""", [ident, seq]) if src else []
+            rows = self._rows(f"""SELECT msgkey FROM {folded(src, ("sid = ?" if link else "starts_with(sid, ?)") + " AND chunk = 0")}
+                                  ORDER BY ts, msgkey LIMIT 1 OFFSET ?""", [ident, seq]) if src else []
             if not rows:
                 raise NotFound(f"no message {seq} in session {ident}")
             month, msgkey, chunk = None, rows[0]["msgkey"], 0
@@ -408,11 +464,18 @@ class Relic5:
                 note = f"{what} ({t['role']}) from {t['path']}" + (f", {t['hash']} in {', '.join(t['repos'])}" if side == "git" else
                                                                      f", {t['guild_name']} {t['title']}" if side == "discord" else
                                                                      f", {'current' if t['current'] else 'an older wording, last seen ' + t['last_seen']} in {len(t['paths'])} place(s)" if side == "config" else "")
-                return {"link": t["link"], "target": t, "notes": [note], "parts": [t], "before": [], "after": [], "raw": None, "layer": side}
+                return {"link": t["link"], "seq_link": None, "target": t, "notes": [note], "parts": [t], "before": [], "after": [], "raw": None,
+                        "layer": side}
         if not parts:
             raise NotFound(f"no message {msgkey}" + (f" in {month}" if month else ""))
         target = next((p for p in parts if p["chunk"] == chunk), parts[0])
         before_rows, after_rows = self._neighbours(target, before, after)
+        # each message's place in its session (#353): relic5://session/<sid>#<seq> next to the msgkey link
+        seqs = self._seqs(([target] if layer == "text" else []) + before_rows + after_rows)
+        def placed(r: Json) -> Json:
+            n = seqs.get((r.get("sid") or "", r.get("msgkey") or ""))
+            return r | {"seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None}
+        before_rows, after_rows = [placed(r) for r in before_rows], [placed(r) for r in after_rows]
         clean: Callable[[Json], Json] = lambda r: {k: v for k, v in r.items() if k not in ("machine",)} | {"uid": uid(r), "link": f"relic5://{r['month']}/{uid(r)}"}
         notes: list[str] = []
         if getattr(self, "_resolved", None):
@@ -420,7 +483,8 @@ class Relic5:
             self._resolved = None
         if target.get("type") == "relic3-merged":
             notes.append("imported from relic3: this assistant row may carry its thinking inline (relic3 stored them as one row)")
-        return {"link": f"relic5://{target['month']}/{uid(target)}", "target": clean(target), "notes": notes,
+        tgt = placed(clean(target)) if layer == "text" else clean(target) | {"seq": None, "seq_link": None}
+        return {"link": f"relic5://{target['month']}/{uid(target)}", "seq_link": tgt["seq_link"], "target": tgt, "notes": notes,
                 "parts": [clean(p) for p in parts], "before": before_rows, "after": after_rows, "raw": None, "layer": layer}
 
     def _neighbours(self, t: Json, before: int, after: int) -> tuple[list[Json], list[Json]]:
@@ -548,7 +612,8 @@ class Relic5:
         meta = self._meta()
         if not meta:
             raise NotFound("no sessions on the hub: push relic-scan's meta/sessions.parquet")
-        ident = ident.removeprefix("relic5://session/")
+        link = parse_session_link(ident)   # relic5://session/<sid>[#<seq>]: the session; a #seq names a message of it, not another session
+        ident = link[0] if link else ident
         rows = self._rows(f"SELECT * FROM {meta} WHERE starts_with(sid, ?) ORDER BY tier <> 'main', last_ts DESC LIMIT 6", [ident])
         if not rows:
             raise NotFound(f"no session {ident}")

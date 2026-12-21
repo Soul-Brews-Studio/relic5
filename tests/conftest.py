@@ -4,6 +4,10 @@ import duckdb
 import pytest
 
 os.environ.setdefault("RELIC5_SWR", "0")   # tests read what they just wrote; swr's own test turns it on
+# No warm-up threads in tests: make_app's warm-up asks /api/status and other routes 3 s after start, through the app,
+# and perf.RING is shared by every app in the process. A thread left by an earlier test then lands in a later test's
+# request counts (test_api::test_every_request_is_timed_and_written saw /api/status twice on CI, 2026-12-21).
+os.environ.setdefault("RELIC5_WARM", "0")
 import tempfile
 os.environ["RELIC5_SEEN_JSON"] = os.path.join(tempfile.mkdtemp(), "seen.json")   # never the real ~/.config/relic5
 

@@ -49,6 +49,10 @@ push:
 web:
     cd web && bun install --frozen-lockfile && bun run build
 
+# The web UI's tests (web/test, bun's own runner, no DOM): the #seq hash, the reader's scroll and mark (#353).
+web-test:
+    cd web && bun install --frozen-lockfile && bun test
+
 # The UI with hot reload, its /api proxied to a hub (default: the hub on m5, since 2026-11-13).
 web-dev hub="http://m5.follow-rankine.ts.net:8795":
     cd web && RELIC5_DEV_HUB={{hub}} bun run dev

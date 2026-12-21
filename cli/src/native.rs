@@ -454,6 +454,71 @@ fn names(root: &str, sids: &HashSet<String>) -> HashMap<String, Value> {
         .collect()
 }
 
+/// query.py Relic5._seqs() (#353): {(sid, msgkey): seq} for the page's conversation hits, seq = how many of the
+/// session's messages (text stream, chunk 0, one per msgkey, the first machine by name's ts) come before it by
+/// (ts, msgkey), so relic5://session/<sid>#<seq> opens that message. Read from the text parts, only the page's sessions.
+fn seqs(root: &str, page: &[Row]) -> HashMap<(String, String), i64> {
+    use arrow_schema::DataType;
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+    let want: Vec<(String, String, String)> = page.iter()
+        .filter(|r| s(&r["layer"]) == "prose")
+        .map(|r| (s(&r["sid"]).to_string(), s(r.get("msgkey").unwrap_or(&Value::Null)).to_string(), s(&r["ts"]).to_string()))
+        .filter(|(sid, mk, ts)| !sid.is_empty() && !mk.is_empty() && !ts.is_empty())
+        .collect();
+    if want.is_empty() {
+        return HashMap::new();
+    }
+    let sids: HashSet<&str> = want.iter().map(|w| w.0.as_str()).collect();
+    let Ok(rd) = std::fs::read_dir(format!("{root}/parts")) else { return HashMap::new() };
+    let mut machines: Vec<String> = rd.flatten().filter_map(|e| e.file_name().into_string().ok())
+        .filter(|m| !m.is_empty() && m.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')).collect();
+    machines.sort();
+    let month = |f: &str| f.strip_suffix(".parquet").is_some_and(|m| m == "undated"
+        || (m.len() == 7 && m.as_bytes()[4] == b'-' && m.bytes().enumerate().all(|(i, c)| i == 4 || c.is_ascii_digit())));
+    // (sid, msgkey) -> ts of the first machine by name that holds it with a ts (arg_min(ts, machine))
+    let mut held: HashMap<(String, String), String> = HashMap::new();
+    for m in &machines {
+        let Ok(rd) = std::fs::read_dir(format!("{root}/parts/{m}/text")) else { continue };
+        let mut files: Vec<String> = rd.flatten().filter_map(|e| e.file_name().into_string().ok())
+            .filter(|f| !f.starts_with('.') && month(f)).collect();
+        files.sort();
+        let mut mine: HashMap<(String, String), String> = HashMap::new();
+        for f in files {
+            let Ok(fh) = std::fs::File::open(format!("{root}/parts/{m}/text/{f}")) else { continue };
+            let Ok(b) = ParquetRecordBatchReaderBuilder::try_new(fh) else { continue };
+            let schema = b.schema().clone();
+            let names = ["sid", "msgkey", "ts", "chunk"];
+            let Some(idx) = names.iter().map(|w| schema.fields().iter().position(|x| x.name() == w)).collect::<Option<Vec<usize>>>() else { continue };
+            let mask = parquet::arrow::ProjectionMask::roots(b.parquet_schema(), idx);
+            let Ok(reader) = b.with_projection(mask).build() else { continue };
+            for batch in reader.flatten() {
+                let col = |name: &str, t: &DataType| batch.schema().index_of(name).ok().and_then(|i| arrow_cast::cast(batch.column(i), t).ok());
+                let (Some(sid), Some(mk), Some(ts), Some(ch)) = (col("sid", &DataType::Utf8), col("msgkey", &DataType::Utf8),
+                                                                 col("ts", &DataType::Utf8), col("chunk", &DataType::Int64)) else { continue };
+                let (Some(sid), Some(mk), Some(ts), Some(ch)) = (sid.as_any().downcast_ref::<StringArray>(), mk.as_any().downcast_ref::<StringArray>(),
+                    ts.as_any().downcast_ref::<StringArray>(), ch.as_any().downcast_ref::<arrow_array::Int64Array>()) else { continue };
+                for i in 0..batch.num_rows() {
+                    if ch.is_null(i) || ch.value(i) != 0 || sid.is_null(i) || mk.is_null(i) || ts.is_null(i) || !sids.contains(sid.value(i)) {
+                        continue;
+                    }
+                    mine.entry((sid.value(i).to_string(), mk.value(i).to_string())).or_insert_with(|| ts.value(i).to_string());
+                }
+            }
+        }
+        for (k, v) in mine {
+            held.entry(k).or_insert(v);   // machines in name order: the first one's copy stays
+        }
+    }
+    let mut by_sid: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
+    for ((sid, mk), ts) in &held {
+        by_sid.entry(sid.as_str()).or_default().push((ts.as_str(), mk.as_str()));
+    }
+    want.into_iter().map(|(sid, mk, ts)| {
+        let n = by_sid.get(sid.as_str()).map_or(0, |v| v.iter().filter(|(t, k)| (*t, *k) < (ts.as_str(), mk.as_str())).count());
+        ((sid, mk), n as i64)
+    }).collect()
+}
+
 fn freshness(root: &str) -> Value {
     let sd = format!("{root}/index/_search");
     let built = std::fs::metadata(format!("{sd}/current.json")).ok().and_then(|m| m.modified().ok())
@@ -628,6 +693,7 @@ pub fn search(root: &str, params: &[(String, String)]) -> Option<Value> {
     }
     let repo_of = repos(root, &sids);
     let name_of = names(root, &sids);
+    let seq_of = seqs(root, &page);
     let mut tok = Tok::new();
     let qtok: Vec<String> = match tok.as_mut() {
         Some(t) => {
@@ -678,6 +744,9 @@ pub fn search(root: &str, params: &[(String, String)]) -> Option<Value> {
         h.insert("homes".into(), homes);
         h.insert("agent".into(), r.get("agent").cloned().unwrap_or(Value::Null));
         h.insert("link".into(), json!(format!("relic5://{}/{}", s(&r["month"]), s(&r["uid"]))));
+        let seq = (s(&r["layer"]) == "prose").then(|| seq_of.get(&(sid.to_string(), s(r.get("msgkey").unwrap_or(&Value::Null)).to_string()))).flatten();
+        h.insert("seq".into(), json!(seq));
+        h.insert("seq_link".into(), seq.map_or(Value::Null, |n| json!(format!("relic5://session/{sid}#{n}"))));
         h.insert("matched".into(), if qtok.is_empty() { Value::Null } else { json!(qtok.iter().filter(|t| htok.contains(*t)).collect::<Vec<_>>()) });
         h.insert("locator".into(), json!({"month": r["month"], "stream": r["layer"], "key": r["key"], "chunk": r["chunk"]}));
         out.push(Value::Object(h));

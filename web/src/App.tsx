@@ -11,6 +11,7 @@ import { cx, Loading, State } from "./components/ui";
 import { Context, SearchView, shortRepo, type SearchState } from "./views/SearchView";
 import { Incidents } from "./components/Incidents";
 import { GlancePage } from "./views/GlancePage";
+import { readOpen, writeOpen, type OpenMsg } from "./openlink";
 // Every view but Home and Search loads on first use, so the first page carries only those two (relic4-scan's
 // review, 2026-10-25: "fast"; the main JS had grown to 51.9 KB gz with all ten views in it).
 const MemoryView = lazy(() => import("./views/MemoryView").then(m => ({ default: m.MemoryView })));
@@ -32,19 +33,21 @@ const TABS = VIEWS.map(v => v.id).filter(v => v !== "home");
 
 /** The URL hash holds the view: #tab=search&q=...&horizon=...&with=...&repo=...&session=...&machine=..., so a view is a
  *  link and back/forward work (relic4-scan src/page/shell.js ?view= deep links). No hash (the hub's root) = Home. */
-function readHash(): { view: View; machine: string; search: SearchState } {
+function readHash(): { view: View; machine: string; search: SearchState; open: OpenMsg | null } {
   const raw = location.hash.slice(1);
   const h = new URLSearchParams(raw.startsWith("/") ? "" : raw);
   const t = h.get("tab") ?? "";
   const view: View = (TABS as string[]).includes(t) ? (t as View) : "home";
-  return { view, machine: h.get("machine") ?? "", search: { q: h.get("q") ?? "", horizon: h.get("horizon") ?? "", with: h.get("with") ?? "", repo: h.get("repo") ?? "", role: h.get("role") ?? "", session: h.get("session") ?? "", home: h.get("home") ?? "" } };
+  return { view, machine: h.get("machine") ?? "", search: { q: h.get("q") ?? "", horizon: h.get("horizon") ?? "", with: h.get("with") ?? "", repo: h.get("repo") ?? "", role: h.get("role") ?? "", session: h.get("session") ?? "", home: h.get("home") ?? "" },
+    open: readOpen(h) };
 }
-function writeHash(view: View, machine: string, s: SearchState) {
+function writeHash(view: View, machine: string, s: SearchState, open: OpenMsg | null) {
   let next = "#";
-  if (view !== "home") {
-    const h = new URLSearchParams({ tab: view });
+  if (view !== "home" || open) {
+    const h = new URLSearchParams(view !== "home" ? { tab: view } : {});
     if (machine) h.set("machine", machine);
     if (view === "search" || view === "live") for (const [k, v] of Object.entries(s)) if (v) h.set(k, v);
+    writeOpen(h, open);
     // a view's own place in the hash stays (#tab=oracles&oracle=neo-oracle): with the views loading lazily, the
     // shell writes the hash before the view has read it, and a deep link to one oracle fell back to the list
     const was = new URLSearchParams(location.hash.slice(1));
@@ -68,15 +71,20 @@ export function App() {
   const queries = usePoll<Queries>("/api/queries", 60000);
   const s = status.data;
   const sess = usePoll<{ sessions: { uuid: string | null; name?: string | null; repo?: string | null; endedAt?: string }[] }>("/api/sessions?limit=500", 120000);
-  const [reading, setReading] = useState<{ x: PaletteSession; r: ShowResult | null; err?: string } | null>(null);
-  const openSession = (x: PaletteSession) => {
-    setReading({ x, r: null });
-    get<ShowResult>(`/api/show?id=${encodeURIComponent(x.sid)}&seq=0&before=0&after=14`)
-      .then(r => setReading(v => v && v.x.sid === x.sid ? { x, r } : v)).catch(e => setReading(v => v && v.x.sid === x.sid ? { x, r: null, err: String(e.message ?? e) } : v));
+  const [reading, setReading] = useState<{ x: PaletteSession; seq?: number; r: ShowResult | null; err?: string } | null>(null);
+  // a session from its first messages; with seq, one message of it with its neighbours, scrolled to and marked (#353)
+  const openSession = (x: PaletteSession, seq?: number) => {
+    setReading({ x, seq, r: null });
+    const same = (v: { x: PaletteSession; seq?: number } | null) => !!v && v.x.sid === x.sid && v.seq === seq;
+    const q = seq === undefined ? `id=${encodeURIComponent(x.sid)}&seq=0&before=0&after=14`
+      : `id=${encodeURIComponent(`relic5://session/${x.sid}#${seq}`)}&before=6&after=6`;
+    get<ShowResult>(`/api/show?${q}`)
+      .then(r => setReading(v => same(v) ? { x, seq, r } : v)).catch(e => setReading(v => same(v) ? { x, seq, r: null, err: String(e.message ?? e) } : v));
   };
+  const closeReading = () => { setReading(null); setSt(v => v.open ? { ...v, open: null } : v); };
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("relic5-theme", theme); }, [theme]);
-  useEffect(() => { writeHash(st.view, st.machine, st.search); }, [st]);
+  useEffect(() => { writeHash(st.view, st.machine, st.search, st.open); }, [st]);
   useEffect(() => {   // when the first page has settled: the Map's points and its three.js, so the Map opens at once
     const idle = (window as Window & { requestIdleCallback?: (f: () => void) => number }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 2500));
     idle(() => { prefetch("/api/map?limit=3000"); import("./views/Map3D").catch(() => {}); });
@@ -103,6 +111,11 @@ export function App() {
   const machines = s ? Object.keys({ ...s.machines, ...s.versions }).sort().filter(m => !m.endsWith("-import")) : [];
   const foot = status.error ? <>The hub did not answer.</> : s ? <span title={`relic5 ${s.code.version} · door ${s.you}`}>{s.warnings.length ? `${s.warnings.length} warning${s.warnings.length === 1 ? "" : "s"}, see Home.` : "Every machine is in."} Read {clock(status.at)}.</span> : <>Reading the hub…</>;
   const palSessions: PaletteSession[] = (sess.data?.sessions ?? []).flatMap(x => x.uuid ? [{ sid: x.uuid, name: x.name || x.uuid.slice(0, 8), repo: shortRepo(x.repo), ts: x.endedAt ?? "" }] : []);
+  useEffect(() => {   // a link to one message (#...&open=<sid>&at=<n>): open it over the page, at that message
+    if (!st.open) return;
+    const { sid, seq } = st.open;
+    openSession(palSessions.find(p => p.sid === sid) ?? { sid, name: sid.slice(0, 8), repo: "", ts: "" }, seq);
+  }, [st.open?.sid, st.open?.seq]);   // eslint-disable-line
 
   return (
     <div className="h-dvh">
@@ -156,8 +169,9 @@ export function App() {
       <Incidents s={s ?? null} error={status.error} open={() => go("incidents")} hidden={st.view === "incidents"} />
       <NavDrawer open={drawer} onClose={() => setDrawer(false)} view={st.view} go={go} state={hub} foot={foot} badges={{ jobs: s?.jobs.running.length }} onPalette={() => setPalette(true)} />
       <Palette open={palette} onClose={() => setPalette(false)} go={go} search={search} recent={recent} sessions={palSessions} openSession={openSession} />
-      <Drawer open={!!reading} onClose={() => setReading(null)} title={reading ? <>{reading.x.repo} · {reading.x.name}</> : ""}
-        note={reading ? `relic5://session/${reading.x.sid} · the first messages` : ""} onCopy={() => reading && copyText(`relic5://session/${reading.x.sid}`)}>
+      <Drawer open={!!reading} onClose={closeReading} title={reading ? <>{reading.x.repo ? <>{reading.x.repo} · </> : null}{reading.x.name}</> : ""}
+        note={reading ? (reading.seq === undefined ? `relic5://session/${reading.x.sid} · the first messages` : `relic5://session/${reading.x.sid}#${reading.seq}`) : ""}
+        onCopy={() => reading && copyText(`relic5://session/${reading.x.sid}` + (reading.seq === undefined ? "" : `#${reading.seq}`))}>
         {reading?.err ? <State error>{reading.err}</State> : reading?.r ? <Context r={reading.r} q="" /> : <Loading label="Reading the session" />}
       </Drawer>
     </div>
