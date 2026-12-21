@@ -11,6 +11,7 @@ import { cx, Loading, State } from "./components/ui";
 import { Context, SearchView, shortRepo, type SearchState } from "./views/SearchView";
 import { Incidents } from "./components/Incidents";
 import { GlancePage } from "./views/GlancePage";
+import { readOpen, writeOpen, type OpenMsg } from "./openlink";
 // Every view but Home and Search loads on first use, so the first page carries only those two (relic4-scan's
 // review, 2026-10-25: "fast"; the main JS had grown to 51.9 KB gz with all ten views in it).
 const MemoryView = lazy(() => import("./views/MemoryView").then(m => ({ default: m.MemoryView })));
@@ -32,16 +33,13 @@ const TABS = VIEWS.map(v => v.id).filter(v => v !== "home");
 
 /** The URL hash holds the view: #tab=search&q=...&horizon=...&with=...&repo=...&session=...&machine=..., so a view is a
  *  link and back/forward work (relic4-scan src/page/shell.js ?view= deep links). No hash (the hub's root) = Home. */
-/** One message to open over any view: #...&session=<sid>&seq=<n> is relic5://session/<sid>#<n> (#353). */
-export interface OpenMsg { sid: string; seq: number }
 function readHash(): { view: View; machine: string; search: SearchState; open: OpenMsg | null } {
   const raw = location.hash.slice(1);
   const h = new URLSearchParams(raw.startsWith("/") ? "" : raw);
   const t = h.get("tab") ?? "";
   const view: View = (TABS as string[]).includes(t) ? (t as View) : "home";
-  const sid = h.get("session") ?? "", seq = h.get("seq") ?? "";
-  return { view, machine: h.get("machine") ?? "", search: { q: h.get("q") ?? "", horizon: h.get("horizon") ?? "", with: h.get("with") ?? "", repo: h.get("repo") ?? "", role: h.get("role") ?? "", session: sid, home: h.get("home") ?? "" },
-    open: sid && /^\d{1,9}$/.test(seq) ? { sid, seq: Number(seq) } : null };
+  return { view, machine: h.get("machine") ?? "", search: { q: h.get("q") ?? "", horizon: h.get("horizon") ?? "", with: h.get("with") ?? "", repo: h.get("repo") ?? "", role: h.get("role") ?? "", session: h.get("session") ?? "", home: h.get("home") ?? "" },
+    open: readOpen(h) };
 }
 function writeHash(view: View, machine: string, s: SearchState, open: OpenMsg | null) {
   let next = "#";
@@ -49,7 +47,7 @@ function writeHash(view: View, machine: string, s: SearchState, open: OpenMsg | 
     const h = new URLSearchParams(view !== "home" ? { tab: view } : {});
     if (machine) h.set("machine", machine);
     if (view === "search" || view === "live") for (const [k, v] of Object.entries(s)) if (v) h.set(k, v);
-    if (open) { h.set("session", open.sid); h.set("seq", String(open.seq)); }
+    writeOpen(h, open);
     // a view's own place in the hash stays (#tab=oracles&oracle=neo-oracle): with the views loading lazily, the
     // shell writes the hash before the view has read it, and a deep link to one oracle fell back to the list
     const was = new URLSearchParams(location.hash.slice(1));
@@ -113,7 +111,7 @@ export function App() {
   const machines = s ? Object.keys({ ...s.machines, ...s.versions }).sort().filter(m => !m.endsWith("-import")) : [];
   const foot = status.error ? <>The hub did not answer.</> : s ? <span title={`relic5 ${s.code.version} · door ${s.you}`}>{s.warnings.length ? `${s.warnings.length} warning${s.warnings.length === 1 ? "" : "s"}, see Home.` : "Every machine is in."} Read {clock(status.at)}.</span> : <>Reading the hub…</>;
   const palSessions: PaletteSession[] = (sess.data?.sessions ?? []).flatMap(x => x.uuid ? [{ sid: x.uuid, name: x.name || x.uuid.slice(0, 8), repo: shortRepo(x.repo), ts: x.endedAt ?? "" }] : []);
-  useEffect(() => {   // a link to one message (#...&session=<sid>&seq=<n>): open it over the page, at that message
+  useEffect(() => {   // a link to one message (#...&open=<sid>&at=<n>): open it over the page, at that message
     if (!st.open) return;
     const { sid, seq } = st.open;
     openSession(palSessions.find(p => p.sid === sid) ?? { sid, name: sid.slice(0, 8), repo: "", ts: "" }, seq);

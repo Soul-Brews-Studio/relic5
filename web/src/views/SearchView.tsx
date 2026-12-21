@@ -14,6 +14,7 @@ import { Keep } from "../components/Keep";
 import { Btn, Chip, cx, inputCls, Kbd, Lbl, Loading, Marked, Seg, State, Who } from "../components/ui";
 import type { PaletteSession } from "../components/Shell";
 import { Close, Filter, Search, Session } from "../components/Icons";
+import { center } from "../center";
 
 export interface SearchState { q: string; horizon: string; with: string; repo: string; role: string; session: string; home: string }
 
@@ -76,22 +77,6 @@ function HitRow({ h, q, active, onOpen, more, onMore }: { h: Hit; q: string; act
       {!!more && <button type="button" onClick={onMore} className="mb-2 ml-3 inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-accent hover:bg-raised">+{more} more in this session</button>}
     </div>
   );
-}
-
-/** Bring the marked message to the middle of the box that scrolls it (the reader pane, a drawer), never the page itself
- *  (#353, Wake's jump_seq). A box not on screen yet (a drawer about to open) waits until it has a size. -> a cleanup. */
-function center(el: HTMLElement): () => void {
-  let box = el.parentElement;
-  while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-  if (!box || box.id === "main") return () => {};
-  const go = (b: HTMLElement) => {
-    const a = el.getBoundingClientRect(), c = b.getBoundingClientRect();
-    b.scrollTop += a.top - c.top - Math.max(0, (c.height - a.height) / 2);
-  };
-  if (box.clientHeight) { go(box); return () => {}; }
-  const b = box, ro = new ResizeObserver(() => { if (b.clientHeight) { go(b); ro.disconnect(); } });
-  ro.observe(b);
-  return () => ro.disconnect();
 }
 
 /** The message and its neighbours (relic_show), in the reader pane or the drawer: the reader scrolls to the message

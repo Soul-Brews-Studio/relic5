@@ -120,3 +120,15 @@ def test_api_show_takes_the_link(root):
     assert c.get("/api/show", params={"id": "relic5://session/s1-aaaa#99"}, headers=H).status_code == 404
     hits = c.get("/api/search", params={"q": "deploy"}, headers=H).json()["hits"]
     assert hits[0]["seq_link"] == "relic5://session/s1-aaaa#1" and hits[0]["link"].startswith("relic5://2026-10/")
+
+
+def test_session_tools_take_a_seq_link(relic):
+    """A printed seq_link pasted into the session tools names its session; the #seq does not make it 'no session'."""
+    link = relic.search("deploy")["hits"][0]["seq_link"]
+    assert link == "relic5://session/s1-aaaa#1"
+    assert mcp.run_tool(relic, "relic_session", {"id": link})["uuid"] == "s1-aaaa"
+    assert mcp.run_tool(relic, "relic_session", {"id": "relic5://session/s1-aaaa%231"})["uuid"] == "s1-aaaa"
+    assert mcp.run_tool(relic, "relic_chain", {"id": link})["target"] == "s1-aaaa"
+    assert mcp.run_tool(relic, "relic_recap", {"id": link})["uuid"] == "s1-aaaa"
+    ok, (kind, err) = mcp.call_tool(relic, "relic_session", {"id": "relic5://session/s1-aaaa#x"})
+    assert not ok and kind == "usage" and "#x is not a message number" in err

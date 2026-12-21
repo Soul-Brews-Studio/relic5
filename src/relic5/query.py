@@ -606,7 +606,8 @@ class Relic5:
         meta = self._meta()
         if not meta:
             raise NotFound("no sessions on the hub: push relic-scan's meta/sessions.parquet")
-        ident = ident.removeprefix("relic5://session/")
+        link = parse_session_link(ident)   # relic5://session/<sid>[#<seq>]: the session; a #seq names a message of it, not another session
+        ident = link[0] if link else ident
         rows = self._rows(f"SELECT * FROM {meta} WHERE starts_with(sid, ?) ORDER BY tier <> 'main', last_ts DESC LIMIT 6", [ident])
         if not rows:
             raise NotFound(f"no session {ident}")
