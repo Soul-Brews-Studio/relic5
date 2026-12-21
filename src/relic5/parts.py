@@ -26,6 +26,12 @@ if TYPE_CHECKING:   # for annotations only: importing parts.py does not load duc
 
 MONTH_STREAMS = ("text", "thinking", "tools")
 STREAMS = MONTH_STREAMS + ("vault",)
+SELF_SQL = r"regexp_matches(coalesce(name, ''), '^mcp__.*relic.*__relic_')"
+"""A tools row that is relic's own MCP call: mcp__relic5__relic_search, a plugin's mcp__plugin_x_relic5__relic_show, and
+the older relic and relic3 servers. Searching must not find earlier searches (#357): these rows are the layer "self",
+which only `with self` reads. A lookup typed in a shell stays in tools: such commands mostly do other work too."""
+LAYER_WHERE = {"tools": f"NOT {SELF_SQL}", "self": SELF_SQL}
+"""The layers that share the tools stream, and which of its rows each one takes."""
 MACHINE = re.compile(r"^[a-z0-9-]+$")
 MONTH = re.compile(r"^(\d{4}-\d{2}|undated)$")
 BKK = timezone(timedelta(hours=7))

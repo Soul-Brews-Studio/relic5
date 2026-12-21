@@ -44,7 +44,7 @@ SEARCH_PROPS = {
     "home": {**STR, "description": "whose .claude (or .codex) the message was written in, a substring of its folder, case-blind: "
              "/Users/nat/.claude, beta/.claude, .claude1, a project's own .../.claude-hello/.claude. relic_homes lists them"},
     "title": {**STR, "description": "sessions whose host title contains this (case-blind)"},
-    "with": {**STR, "enum": ["tools", "thinking", "vault", "memory", "config", "git", "discord", "all"], "description": "also search tool calls, thinking, ψ notes, or all; memory = only the agents' memory notes (rules, decisions, references; role memory-feedback / memory-project / memory-reference / memory-user); config = only the config files that load into sessions, one row per ## section: every CLAUDE.md / AGENTS.md of the ghq tree and ~/.claude*, every skill's SKILL.md (role config-claudemd / config-agentsmd / config-skill; ts = the rule's own date when its heading has one; secrets are never indexed); git = only git commits of every ghq repo, back to 2025 when no transcript survives (role commit-claude = Claude co-wrote it, commit-codex, commit); discord = only messages of our Discord servers (maw atlas backups; role discord / discord-bot; cat = the server, title = #channel › thread; not part of all)"},
+    "with": {**STR, "enum": ["tools", "self", "thinking", "vault", "memory", "config", "git", "discord", "all"], "description": "also search tool calls, thinking, ψ notes, or all; self = also relic's own earlier calls (relic_search, relic_found ...), which tools and all leave out; memory = only the agents' memory notes (rules, decisions, references; role memory-feedback / memory-project / memory-reference / memory-user); config = only the config files that load into sessions, one row per ## section: every CLAUDE.md / AGENTS.md of the ghq tree and ~/.claude*, every skill's SKILL.md (role config-claudemd / config-agentsmd / config-skill; ts = the rule's own date when its heading has one; secrets are never indexed); git = only git commits of every ghq repo, back to 2025 when no transcript survives (role commit-claude = Claude co-wrote it, commit-codex, commit); discord = only messages of our Discord servers (maw atlas backups; role discord / discord-bot; cat = the server, title = #channel › thread; not part of all)"},
     "limit": {"type": "integer", "minimum": 1, "description": f"default {DEFAULT_LIMIT}"},
     "cursor": {**STR, "description": "next_cursor from a previous result"},
     "semantic": {"type": "boolean", "description": "route to semantic search (errors if unavailable)"},
@@ -60,7 +60,8 @@ SEARCH_PROPS["parent"] = PARENT
 TOOLS = [
     {"name": "relic_search", "description": "Search every machine's history on the relic5 hub: BM25 over ICU tokens (Thai-aware), widening "
      "7d → 15d → 1m → 3m → archive until 10 hits; semantic=true is a separate mode (never blended unless hybrid=true). "
-     "Hits flag `ephemeral` paths (/tmp, scratchpad, claude-<pid>) that may be gone.",
+     "Hits flag `ephemeral` paths (/tmp, scratchpad, claude-<pid>) that may be gone. Relic's own earlier calls are the "
+     "layer `self`: with=tools and with=all leave them out, with=self searches them.",
      "inputSchema": {"type": "object", "properties": SEARCH_PROPS, "required": ["query"], "additionalProperties": False}},
     {"name": "relic_show", "description": "Show one message (msgkey | relic5:// link | relic5://session/<sid>#<seq> | session id + seq) "
      "with its neighbours in the session. Search hits and show results carry seq_link, the relic5://session/<sid>#<seq> of each message.",

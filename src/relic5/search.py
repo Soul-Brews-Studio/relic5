@@ -6,6 +6,7 @@ fold.ts @9f0bdb5.
              Then the best hits older than that window follow (issue #19): recent first, never only recent
   fold       a hit whose (ts, role, text with whitespace collapsed) was already seen is dropped, the first kept
              (fold.ts:37-58), and so is a second chunk text (same key) - before counting, widening and paging
+  self       relic's own MCP calls are not in tools nor in all: only `with self` searches them (#357)
   order      prose before tools / thinking (query.ts:317-319); within a layer BM25 score desc, then newest, then uid
   fetch      over-fetch want * 1.5 + 8 rows, growing x4 while the fold eats them (query.ts:158-168)
 """
@@ -153,8 +154,8 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
     layers = ["prose" if l == "vault" else l for l in layers]
     layers = list(dict.fromkeys(layers))
     for l in layers:
-        if l not in ("prose", "tools", "thinking", "memory", "config", "git") and layers != ["discord"]:
-            raise UsageError(f"with {l}: one of tools, thinking, vault, memory, config, git, all; or discord alone")
+        if l not in ("prose", "tools", "self", "thinking", "memory", "config", "git") and layers != ["discord"]:
+            raise UsageError(f"with {l}: one of tools, self, thinking, vault, memory, config, git, all; or discord alone")
     try:
         lo, hi, _ = window(since, until, None)
     except ValueError as ex:

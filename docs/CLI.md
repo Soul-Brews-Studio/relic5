@@ -120,6 +120,10 @@ refused (exit 2); a literal `--word` is searched after a bare `--`. With more hi
 with the next page as a command: `N hits (more: relic5 search … --cursor …)`. A command called without what it needs
 (`relic5 show`, `relic5 recap`, an empty `search`) prints its usage line, exit 2.
 
+`--with tools` and `--with all` leave out relic's own MCP calls (`relic_search`, `relic_found`, ...), so a search does not
+find earlier searches (#357). `--with self` searches them. An index built before this is rebuilt for the tools layer once,
+by the next `relic5 index`. A `relic5 search` typed in a shell is an ordinary command and stays in `tools`.
+
 ## Start every session where the last one left off (#352)
 
 A new Claude Code or Codex session knows nothing of the work before it. `relic5 context` prints, for the repo you are
