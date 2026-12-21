@@ -177,10 +177,14 @@ pub fn hub_forced() -> bool {
 const DEFAULT_WHY: &str = "the default: a store is here, no hub needed (--hub or RELIC5_HUB=1 asks the hub)";
 
 /// The default (#311, local.py's local_first): this machine's store when one is here, unless the hub was asked for
-/// (--hub, RELIC5_HUB=1, an explicit RELIC5_URL). status asks the hub first: a local status reads everything.
+/// (--hub, RELIC5_HUB=1, an explicit RELIC5_URL). The HUB_FIRST routes ask the hub first.
 fn local_first(path: &str) -> bool {
-    !hub_forced() && std::env::var("RELIC5_URL").is_err() && path != "/api/status" && has_store()
+    !hub_forced() && std::env::var("RELIC5_URL").is_err() && !HUB_FIRST.contains(&path) && has_store()
 }
+
+/// Routes that ask the hub first even with a store here (local.py HUB_FIRST): status, and context (#352: every
+/// machine's latest sessions, not this machine's copy). The store still answers them when the hub is down or refuses.
+const HUB_FIRST: [&str; 2] = ["/api/status", "/api/context"];
 
 /// --root (set as RELIC5_ROOT by main), else RELIC5_ROOT, else storage.json's root (the hub's own choice), else ~/relic5
 pub fn root() -> String {
@@ -286,6 +290,11 @@ fn local(path: &str, params: &[(String, String)], why: String) -> Result<Value, 
 /// GET <url><path>?<params> with the bearer token; the JSON body. Embedded instead when RELIC5_LOCAL=1, or when no hub
 /// can be reached (no token, refused, no route) and a store is here
 pub fn call(path: &str, params: &[(String, String)]) -> Result<Value, Fail> {
+    call_within(path, params, 60)
+}
+
+/// call() with the hub's answer awaited at most timeout_s seconds (`relic5 context` at a session's start: a few)
+pub fn call_within(path: &str, params: &[(String, String)], timeout_s: u64) -> Result<Value, Fail> {
     if local_forced() {
         if !has_store() {   // #318: a wrong --root is an error, not 0 hits
             let r = root();
@@ -301,13 +310,13 @@ pub fn call(path: &str, params: &[(String, String)]) -> Result<Value, Fail> {
         }
     }
     // only this hub's own token (#324); none: the hub's tokenless doors decide (#323)
-    match get(path, params, token_for(&url()), 60) {
+    match get(path, params, token_for(&url()), timeout_s) {
         Err(Fail::Unreachable(r)) if has_store() => local(path, params, format!("hub unreachable ({}): {r}", url())),
         // #326: something that is not relic5 answered (a proxy, the moved hub's stub) ...
         Err(Fail::Http(c, b)) if has_store() && !hub_json(&b) => local(path, params, format!("hub answered {c} (not relic5): read the local store")),
-        // ... or status, asked first by default, was refused: the store answers it as well
+        // ... or status / context, asked first by default, was refused: the store answers it as well
         Err(Fail::Http(c, _))
-            if has_store() && (c == 401 || c == 403) && path == "/api/status" && !hub_forced() && std::env::var("RELIC5_URL").is_err() =>
+            if has_store() && (c == 401 || c == 403) && HUB_FIRST.contains(&path) && !hub_forced() && std::env::var("RELIC5_URL").is_err() =>
         {
             local(path, params, format!("hub answered {c}: read the local store"))
         }

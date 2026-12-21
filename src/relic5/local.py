@@ -7,8 +7,9 @@ the call, answers through the very functions the hub uses (mcp.call_tool, routes
 When (the CLI's read commands):
   RELIC5_LOCAL=1 (or --local)                      always embedded
   RELIC5_HUB=1 (or --hub), or RELIC5_URL set       the hub; embedded only when it cannot be reached
-  otherwise, a store at the root                   embedded: the default, no `relic5 serve` needed. `status` alone
-                                                   asks the hub first (a local status reads everything, tens of s)
+  otherwise, a store at the root                   embedded: the default, no `relic5 serve` needed. `status` and
+                                                   `context` ask the hub first (HUB_FIRST: a local status reads
+                                                   everything, tens of s; context wants every machine's sessions)
   otherwise                                        the hub; embedded when it cannot be reached (refused, timed out,
                                                    no token file) AND a store exists at the root
   neither                                          the hub's error, with the commands that fix it
@@ -54,10 +55,16 @@ def hub_forced() -> bool:
 DEFAULT_WHY = "the default: a store is here, no hub needed (--hub or RELIC5_HUB=1 asks the hub)"
 
 
+HUB_FIRST = ("/api/status", "/api/context")
+"""Routes that ask the hub first even with a store here: status (a local status reads everything) and context (#352:
+a new session wants every machine's latest sessions, and this machine's copy may be days behind the hub). The store
+still answers them when the hub cannot be reached or refuses this machine."""
+
+
 def local_first(path: str) -> bool:
     """The CLI's default (#311): this machine's store when one is here, unless the hub was asked for (--hub,
-    RELIC5_HUB=1, an explicit RELIC5_URL). status asks the hub first: a local status reads everything."""
-    return not hub_forced() and "RELIC5_URL" not in os.environ and path != "/api/status" and has_store()
+    RELIC5_HUB=1, an explicit RELIC5_URL). The HUB_FIRST routes ask the hub first."""
+    return not hub_forced() and "RELIC5_URL" not in os.environ and path not in HUB_FIRST and has_store()
 
 
 def root() -> str:

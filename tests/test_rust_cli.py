@@ -5,7 +5,8 @@ import json, os, re, socket, subprocess, sys, threading, time
 
 import pytest
 
-RUST = os.path.join(os.path.dirname(__file__), "..", "cli", "target", "release", "relic5")
+# RELIC5_RUST_BIN: another build to compare (a debug build, a shared CARGO_TARGET_DIR)
+RUST = os.environ.get("RELIC5_RUST_BIN") or os.path.join(os.path.dirname(__file__), "..", "cli", "target", "release", "relic5")
 pytestmark = pytest.mark.skipif(not os.path.exists(RUST), reason="Rust CLI not built (cd cli && cargo build --release)")
 
 
@@ -70,6 +71,10 @@ CASES = [
     ["recap"],                                  # no id: unknown command, from the core
     ["nosuch"],
     ["log", "-n", "2"],                         # a hub-side command, through the core
+    ["context", "--project", "/opt/Code/github.com/laris-co/neo-oracle/wt/x", "--days", "0"],   # #352
+    ["context", "--project", "/opt/Code/github.com/laris-co/neo-oracle", "--days", "0", "--limit", "1", "--json"],
+    ["context", "--project", "/nowhere", "--days", "0"],   # no sessions: nothing printed, exit 0
+    ["context", "--days", "two"],               # usage: exit 2
 ]
 
 
@@ -77,6 +82,32 @@ CASES = [
 def test_same_as_python(hub, args):
     py, rs = both(hub, *args)
     assert rs == py
+
+
+def test_context_with_the_hub_down(hub):
+    """#352: the hub down and no store: both print nothing on stdout and exit 0 (the reason, on stderr, is each client's own)."""
+    env = hub | {"RELIC5_URL": "http://127.0.0.1:9", "RELIC5_ROOT": "/nonexistent", "RELIC5_CONTEXT_TIMEOUT": "2"}
+    py, rs = both(env, "context", "--project", "/opt/Code/github.com/laris-co/neo-oracle")
+    assert py[:2] == rs[:2] == (0, "") and "hub unreachable" in py[2] and "hub unreachable" in rs[2]
+
+
+def test_context_project_is_the_folders_repo(hub, tmp_path):
+    """#352: --project '.', a subfolder or a worktree reaches the hub as the repo it is in, from both clients."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    g = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)
+    g("init", "-q")
+    g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x")
+    g("worktree", "add", "-q", str(repo / "wt" / "a"), "-b", "a")
+    (repo / "src").mkdir()
+    real = os.path.realpath(repo)
+    for args, cwd in (([".", ], repo / "src"), ([str(repo / "src")], None), ([str(repo / "wt" / "a")], None),
+                      (["github.com/laris-co/neo-oracle"], None)):
+        run = lambda exe: subprocess.run([*exe, "context", "--project", *args, "--days", "0", "--json"], env=hub, cwd=cwd,
+                                         capture_output=True, text=True, timeout=60)
+        py, rs = run([sys.executable, "-m", "relic5.cli"]), run([RUST])
+        want = "github.com/laris-co/neo-oracle" if args[0].startswith("github.com") else real
+        assert json.loads(py.stdout)["project"] == json.loads(rs.stdout)["project"] == want, (args, py.stderr, rs.stderr)
 
 
 def test_show_a_hit(hub):
