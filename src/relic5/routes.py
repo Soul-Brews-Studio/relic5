@@ -24,7 +24,7 @@ ROUTES = {"/api/search": "relic_search", "/api/show": "relic_show", "/api/sessio
           "/api/context": "relic_context"}
 """GET routes that are one MCP tool each: the query string becomes the tool's arguments (args_of)."""
 INT_KEYS = {"limit", "seq", "before", "after", "cap", "top", "days"}
-BOOL_KEYS = {"semantic", "by_repo", "sessions", "all", "auto", "ai"}
+BOOL_KEYS = {"semantic", "by_repo", "with_children", "sessions", "all", "auto", "ai"}
 STATUS_OF = {"usage": 400, "unavailable": 501, "not_found": 404, "failed": 500}
 
 

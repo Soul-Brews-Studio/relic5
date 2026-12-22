@@ -550,7 +550,8 @@ class Relic5:
     # ---- sessions ----
     def sessions(self, repo: str | None = None, since: str | None = None, until: str | None = None, limit: int | None = None,
                  via: str | None = None, chat: str | None = None, from_user: str | None = None, by_repo: bool = False,
-                 home: str | None = None) -> Json:
+                 home: str | None = None, engine: str | None = None, machine: str | None = None,
+                 with_children: bool = False) -> Json:
         meta = self._meta()
         if not meta:
             raise NotFound("no sessions on the hub: push relic-scan's meta/sessions.parquet")
@@ -566,7 +567,7 @@ class Relic5:
             if v and not self.meta_has(col):
                 raise UsageError(f"{col} is not in the index yet (needs a newer relic-scan meta on some machine)")
         for cond, v in (("proj ILIKE ? ESCAPE '\\'", repo and repo_pattern(repo)), ("last_ts >= ?", lo), ("first_ts <= ?", hi),
-                        ("via ILIKE ? ESCAPE '\\'", via and like(via)), ("chat ILIKE ? ESCAPE '\\'", chat and like(chat)),
+                        ("engine = ?", engine), ("machine = ?", machine), ("via ILIKE ? ESCAPE '\\'", via and like(via)), ("chat ILIKE ? ESCAPE '\\'", chat and like(chat)),
                         ("from_user ILIKE ? ESCAPE '\\'", from_user and like(from_user))):
             if v:
                 where.append(cond)
@@ -587,10 +588,17 @@ class Relic5:
                            coalesce(sum(n_rows) FILTER (parent_sid IS NOT NULL), 0)::BIGINT AS se FROM {meta} WHERE {w_all}""", params)[0]
         rows = self._rows(f"""SELECT s.*, (SELECT count(*) FROM {meta} c WHERE c.parent_sid = s.sid) AS children
                               FROM {meta} s WHERE {w} ORDER BY last_ts DESC NULLS LAST LIMIT ?""", params + [limit or DEFAULT_LIMIT])
-        names = self._names({r["sid"] for r in rows})
+        kids: dict[str, list[Json]] = {}
+        if with_children and rows:   # the sub-agents under each listed session, oldest first (the Sessions page nests them)
+            ph = ", ".join("?" for _ in rows)
+            for k in self._rows(f"SELECT * FROM {meta} WHERE parent_sid IN ({ph}) ORDER BY first_ts", [r["sid"] for r in rows]):
+                kids.setdefault(k["parent_sid"], []).append(k)
+        names = self._names({r["sid"] for r in rows} | {k["sid"] for ks in kids.values() for k in ks})
         rows = [r | {"name": names.get(r["sid"])} for r in rows]
+        sessions = [self._session_row(r) | ({"subagents": [self._session_row(k | {"name": names.get(k["sid"])}) | {"parent": k["parent_sid"]}
+                                                          for k in kids.get(r["sid"], [])]} if with_children else {}) for r in rows]
         out: Json = {"total": total, "counted": "top-level sessions only (no parent_sid); subagents fold into children",
-                     "events": int(events), "sessions": [self._session_row(r) for r in rows],
+                     "events": int(events), "sessions": sessions,
                      "all": {"sessions": a["n"], "events": int(a["e"]), "subagents": a["sn"], "subagent_events": int(a["se"])}}
         if by_repo:   # the same window and filters, counted per repo; a session with no repo (Codex) counts by its tenant
             repos = self._rows(f"""SELECT coalesce(proj, '(no repo) ' || coalesce(cat, '?')) AS repo, count(*) AS sessions,

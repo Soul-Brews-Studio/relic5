@@ -73,6 +73,8 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"repo": STR, "since": STR, "until": STR, "limit": INT,
                      "via": SEARCH_PROPS["via"], "chat": SEARCH_PROPS["chat"], "from_user": SEARCH_PROPS["from_user"], "parent": PARENT,
                      "home": SEARCH_PROPS["home"],
+                     "engine": {"type": "string", "description": "claude | codex"}, "machine": {"type": "string", "description": "the machine the session was pushed from, exact name (m5, white)"},
+                     "with_children": {"type": "boolean", "description": "put each session's sub-agents under it as `subagents` (the Sessions page)"},
                      "by_repo": {"type": "boolean", "description": "also return repos: sessions and events per repo for the same window and filters, most first (a session with no repo counts as '(no repo) <tenant>')"}},
                      "additionalProperties": False}},
     {"name": "relic_session", "description": "Resolve a session id prefix to its session record and subagent tree.",
@@ -445,10 +447,11 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
         return relic.show(_str(a, "id"), seq=_int(a, "seq"), before=min(2 if before is None else before, 50),
                           after=min(2 if after is None else after, 50))
     if name == "relic_sessions":
-        _check(a, ["repo", "since", "until", "limit", "via", "chat", "from_user", "by_repo", "home"])
+        _check(a, ["repo", "since", "until", "limit", "via", "chat", "from_user", "by_repo", "home", "engine", "machine", "with_children"])
         return relic.sessions(repo=_str(a, "repo"), since=_str(a, "since"), until=_str(a, "until"), limit=min(_int(a, "limit") or DEFAULT_LIMIT, 500),
                               via=_str(a, "via"), chat=_str(a, "chat"), from_user=_str(a, "from_user"), by_repo=a.get("by_repo") is True,
-                              home=_str(a, "home"))
+                              home=_str(a, "home"), engine=_str(a, "engine"), machine=_str(a, "machine"),
+                              with_children=a.get("with_children") is True)
     if name == "relic_session":
         _check(a, ["id"])
         return relic.session(_str(a, "id"))

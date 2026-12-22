@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { report } from "./report";
+import { makePoller, settle } from "./latest";
 
 /** Waits between tries when the hub does not answer at all: a deploy restarts it for some seconds (Nat, 2026-10-26:
  *  "when click sometimes this ... ERR_CONNECTION_REFUSED"). About 30 s in all, then the error is shown and reported. */
@@ -46,22 +47,22 @@ export function usePoll<T>(path: string | null, every = 0, on = true): Polled<T>
   const [data, setData] = useState<T | null>(() => (path ? (LAST.get(path)?.data as T | undefined) ?? null : null));
   const [error, setError] = useState<string | null>(null);
   const [at, setAt] = useState<Date | null>(null);
-  const live = useRef(true);
-  const load = useCallback(() => {
-    if (!path) return;
-    get<T>(path).then(d => { LAST.set(path, { data: d, at: new Date() }); if (live.current) { setData(d); setError(null); setAt(new Date()); } })
-      .catch(e => { if (live.current) setError(String(e.message ?? e)); });
-  }, [path]);
+  const cur = useRef<ReturnType<typeof makePoller<T>> | null>(null);   // one poller per effect run (path change / unmount ends it)
+  const load = useCallback(() => { cur.current?.load(); }, []);
   useEffect(() => {
-    live.current = true;
-    if (!on) return () => { live.current = false; };
-    load();
-    const tick = () => { if (!document.hidden) load(); };   // a background tab polls nothing (36 KB per /api/tail)
+    if (!path) return;
+    const pl = makePoller<T>(get, path,
+      d => { LAST.set(path, { data: d, at: new Date() }); setData(d); setError(null); setAt(new Date()); },
+      e => setError(String(e.message ?? e)));
+    cur.current = pl;
+    if (!on) return () => { pl.stop(); };
+    pl.load();
+    const tick = () => { if (!document.hidden) pl.load(); };   // a background tab polls nothing (36 KB per /api/tail)
     const t = every ? setInterval(tick, every) : undefined;
-    const vis = () => { if (!document.hidden && every) load(); };
+    const vis = () => { if (!document.hidden && every) pl.load(); };
     document.addEventListener("visibilitychange", vis);
-    return () => { live.current = false; if (t) clearInterval(t); document.removeEventListener("visibilitychange", vis); };
-  }, [load, every, on]);
+    return () => { pl.stop(); if (t) clearInterval(t); document.removeEventListener("visibilitychange", vis); };
+  }, [path, every, on]);
   return { data, error, at, reload: load };
 }
 
@@ -82,4 +83,11 @@ export async function tool<T>(name: string, args: Record<string, unknown>): Prom
   const text = res.content?.[0]?.text ?? "";
   if (res.isError || j.error) throw new Error(j.error?.message ?? text);
   return JSON.parse(text) as T;
+}
+
+/** A text that follows `value` only after it has stood still for `ms` (a text box that drives a route). */
+export function useDebounced(value: string, ms = 250): string {
+  const [v, setV] = useState(value);
+  useEffect(() => { const d = settle(setV, ms); d.push(value); return d.cancel; }, [value, ms]);
+  return v;
 }
