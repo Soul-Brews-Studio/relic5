@@ -23,3 +23,22 @@ export function cutByMarks(text: string, marks: number[][] | null | undefined): 
   out.push(text.slice(at16[at]));
   return out;
 }
+
+/** The hub's marks carried through a text cleaner (#354 review): the text is cut at the marks first, each piece is
+ *  cleaned alone, and the marks are recomputed on the joined result (code points again), so a snippet with a backtick
+ *  or a `**` keeps its marks. With no usable marks the cleaned text comes back with null marks. */
+export function cleanWithMarks(text: string, marks: number[][] | null | undefined, clean: (t: string) => string): { text: string; marks: number[][] | null } {
+  const cut = cutByMarks(text, marks);
+  if (!cut) return { text: clean(text), marks: null };
+  let out = "";
+  let n = 0;   // code points written
+  const next: number[][] = [];
+  cut.forEach((p, i) => {
+    const c = clean(p);
+    const len = Array.from(c).length;
+    if (i % 2 && len) next.push([n, n + len]);
+    out += c;
+    n += len;
+  });
+  return { text: out, marks: next.length ? next : null };
+}

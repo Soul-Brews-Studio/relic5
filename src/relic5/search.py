@@ -47,45 +47,40 @@ _WORDY = re.compile(r"[0-9A-Za-z_\u00c0-\u024f]+")
 _WORDCH = "0-9A-Za-z_\u00c0-\u024f"
 
 
-def _spans(text: str, words: list[str]) -> list[list[int]]:
-    """[start, end) of every occurrence of any term, overlapping ones merged, in order. A Latin or number term matches a
+def _term_hits(folded: str, words: list[str]) -> list[tuple[int, int, str]]:
+    """(start, end, term) of every occurrence of any term in the folded text, in order. A Latin or number term matches a
     whole word only (the index's tokens are whole words: "we" is not marked inside "were"); Thai and other terms have no
     word breaks and match inside text. Offsets are code points."""
-    folded = _fold(text)
-    found: list[list[int]] = []
+    hits: list[tuple[int, int, str]] = []
     for t in {_fold(w.strip('"')) for w in words if w.strip('"')}:
         pat = re.escape(t)
         if _WORDY.fullmatch(t):
             pat = f"(?<![{_WORDCH}]){pat}(?![{_WORDCH}])"
-        found += [[m.start(), m.end()] for m in re.finditer(pat, folded)]
-    out: list[list[int]] = []
-    for a, b in sorted(found):
-        if out and a <= out[-1][1]:
-            out[-1][1] = max(out[-1][1], b)
-        else:
-            out.append([a, b])
-    return out
+        hits += [(m.start(), m.end(), t) for m in re.finditer(pat, folded)]
+    return sorted(hits)
 
 
-def _anchor(text: str, words: list[str], before: int, after: int) -> int | None:
+def _anchor(hits: list[tuple[int, int, str]], before: int, after: int) -> int | None:
     """Where the snippet starts its window: the hit whose window holds the most distinct terms, then the longer terms
-    (a long word is the rarer one: "the" must not push "parquet" out), then the earliest."""
-    folded = _fold(text)
-    terms = {_fold(w.strip('"')) for w in words if w.strip('"')}
-    hits: list[tuple[int, str]] = []
-    for t in terms:
-        pat = re.escape(t)
-        if _WORDY.fullmatch(t):
-            pat = f"(?<![{_WORDCH}]){pat}(?![{_WORDCH}])"
-        hits += [(m.start(), t) for m in re.finditer(pat, folded)]
+    (a long word is the rarer one: "the" must not push "parquet" out), then the earliest. A sliding window over the sorted
+    hits, so a megabyte of tool output costs one pass."""
     if not hits:
         return None
-    hits.sort()
+    count: dict[str, int] = {}
+    lo = hi = 0
     best: tuple[int, int, int] | None = None
     at = hits[0][0]
-    for pos, _ in hits[:400]:
-        inside = {t for p, t in hits if pos - before <= p < pos + after}
-        key = (len(inside), sum(len(t) for t in inside), -pos)
+    for pos, _, _ in hits:
+        while hi < len(hits) and hits[hi][0] < pos + after:
+            count[hits[hi][2]] = count.get(hits[hi][2], 0) + 1
+            hi += 1
+        while hits[lo][0] < pos - before:
+            t = hits[lo][2]
+            count[t] -= 1
+            if not count[t]:
+                del count[t]
+            lo += 1
+        key = (len(count), sum(len(t) for t in count), -pos)
         if best is None or key > best:
             best, at = key, pos
     return at
@@ -94,13 +89,38 @@ def _anchor(text: str, words: list[str], before: int, after: int) -> int | None:
 def snippet_marks(text: str, words: list[str], before: int = BEFORE, after: int = AFTER) -> tuple[str, list[list[int]]]:
     """The snippet and the [start, end) offsets (code points) of every query term inside it. It is anchored on the best
     hit (_anchor), and the marks are offsets into the returned string, so the web and the CLI draw them without searching
-    again. A snippet with no hit (a semantic match) starts at the top and has no marks."""
-    at = _anchor(text, words, before, after)
+    again. Terms are found in the whole text, then cut to the window, so a word the window edge cuts in two is not a hit.
+    A snippet with no hit (a semantic match) starts at the top and has no marks."""
+    hits = _term_hits(_fold(text), words)
+    at = _anchor(hits, before, after)
     s = max(0, at - before) if at is not None else 0
     e = at + after if at is not None else before + after
-    flat = " ".join(text[s:e].split())
+    flat: list[str] = []
+    new = [-1] * (e - s + 1)   # window offset -> offset in the collapsed snippet
+    gap = True   # nothing written yet, or the last character was a space: a whitespace run writes no second space
+    for i, c in enumerate(text[s:e]):
+        new[i] = len(flat)
+        if c.isspace():
+            if not gap:
+                flat.append(" ")
+            gap = True
+        else:
+            flat.append(c)
+            gap = False
+    if flat and flat[-1] == " ":
+        flat.pop()
+    n = len(text[s:e])
+    new[n] = len(flat)
     pre = "…" if s else ""
-    return pre + flat + ("…" if e < len(text) else ""), [[a + len(pre), b + len(pre)] for a, b in _spans(flat, words)]
+    spans: list[list[int]] = []
+    for a, b, _ in hits:
+        if a >= s and b <= e and a < e:
+            x, y = new[a - s], new[b - 1 - s] + 1
+            if spans and x <= spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], y)
+            else:
+                spans.append([x, y])
+    return pre + "".join(flat) + ("…" if e < len(text) else ""), [[a + len(pre), b + len(pre)] for a, b in spans]
 
 
 def snippet(text: str, words: list[str]) -> str:
@@ -327,8 +347,8 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
     hits: list[Json] = []
     chosen: str | None = None
     want = off + limit + 1
-    if recency > 0:   # re-rank a pool that does not depend on the page, or each page re-sorts a larger one and paging repeats and skips hits
-        want = max(want, RERANK)
+    if recency > 0:   # re-rank one pool for every page (like sort=newest, nothing past it), or each page re-sorts a larger one and paging repeats and skips hits
+        want = RERANK
     for hz in ([fixed] if fixed else WIDEN):
         start = lo if hz == "window" else window(horizon=hz)[0]
         where = " AND ".join(conds + ([f"ts >= {q_(start)}"] if start else [])) or None
