@@ -46,6 +46,8 @@
                                   the skills a human typed (/name, $name): prompts, sessions, launched, months
   relic5 skills --sessions [...]  one row per session, newest first, with the skills typed in it
   relic5 skills --session <S>     one session's prompts that typed a skill, in order
+  relic5 skills --drift [--machine M] [--contains S]
+                                  the skills whose SKILL.md differs between machines: each version's hash and which machines hold it
   relic5 skills --ai [...]        the skills an AI launched on its own (no human /name first), by model and project
   relic5 pending                  what is not searchable yet: stale months (BM25), chunks without vectors, push lag
   relic5 tail [--session S] [--machine M] [--n 50] [-f] [--full]   the newest messages as they land, users and agents
@@ -736,12 +738,15 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "skills":   # #299
         rest2 = list(rest)
         p = {k: o for k in ("since", "until", "project", "machine", "contains", "top", "session") if (o := _opt(rest2, "--" + k))}
-        for k in ("sessions", "all", "auto", "ai"):
+        for k in ("sessions", "all", "auto", "ai", "drift"):
             if "--" + k in rest2:
                 p[k] = "1"
         r = call("/api/skills", p)
         if as_json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
+        elif "drifted" in r:   # #374
+            from .skills_drift import render
+            print("\n".join(render(r)))
         elif "total_ai" in r:
             n, a = r["total_launched"], r["total_ai"]
             print(f"skills an AI launched on its own{' since ' + r['since'] if r.get('since') else ''}"

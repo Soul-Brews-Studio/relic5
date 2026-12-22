@@ -28,6 +28,7 @@ const CompareView = lazy(() => import("./views/CompareView").then(m => ({ defaul
 const IncidentsView = lazy(() => import("./views/IncidentsView").then(m => ({ default: m.IncidentsView })));
 const PerfView = lazy(() => import("./views/PerfView").then(m => ({ default: m.PerfView })));
 const SettingsView = lazy(() => import("./views/SettingsView").then(m => ({ default: m.SettingsView })));
+const SkillsView = lazy(() => import("./views/SkillsView").then(m => ({ default: m.SkillsView })));
 const StoreView = lazy(() => import("./views/StoreView").then(m => ({ default: m.StoreView })));
 
 const TABS = VIEWS.map(v => v.id).filter(v => v !== "home");
@@ -160,6 +161,7 @@ export function App() {
           {st.view === "memory" && <MemoryView />}
           {st.view === "oracles" && <OraclesView />}
           {st.view === "family" && <FamilyView />}
+          {st.view === "skills" && <SkillsView />}
           {st.view === "map" && <MapView openSession={(sid, name, repo) => openSession({ sid, name, repo, ts: "" })}
             search={(q, session) => setSt(v => ({ ...v, view: "search", search: { ...v.search, q, session: session ?? "" } }))} />}
           {st.view === "connect" && <ConnectView />}
