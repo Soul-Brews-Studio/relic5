@@ -350,7 +350,7 @@ def test_the_store_answers_and_says_so_when_that_hub_is_down(elsewhere, built, m
     assert r["hits"] and rcli.MODE["used"] == "local"
     err = capsys.readouterr().err
     assert err.startswith(f"relic5: answered from this machine's store {built}, newest row 2026-")
-    assert err.rstrip().endswith("hub unreachable (http://m6.example.ts.net:8795): timed out") and err.count("\n") == 1
+    assert err.rstrip().endswith(": hub unreachable (http://m6.example.ts.net:8795)") and err.count("\n") == 1
 
 
 def test_a_refusal_is_per_request_and_names_the_token_line(elsewhere, built, monkeypatch, capsys):

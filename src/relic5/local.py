@@ -145,6 +145,8 @@ def age(ts: str | None, now: float | None = None) -> str:
 def notice(why: str, refused: int = 0) -> str:
     """#386: the stderr line of every read the store answered, so an old copy cannot pass for the hub."""
     from . import client
+    if why.startswith("hub unreachable (") and "): " in why:   # the system's own words differ between the two CLIs
+        why = why.split("): ", 1)[0] + ")"
     ts = newest()
     out = (f"relic5: answered from this machine's store {root()}, newest row "
            f"{ts + ' (' + age(ts) + ')' if ts else 'unknown'}: {why}")
