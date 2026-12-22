@@ -14,6 +14,7 @@ mod notes;
 mod top;
 mod py;
 mod searched;
+mod snip;
 
 use cmds::Args;
 
