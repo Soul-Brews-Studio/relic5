@@ -26,7 +26,7 @@ Not on the owner's tailnet? Start at [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md
 | `bin/relic5-push` | rsync `~/.relic-extract/{text,thinking,tools,vault}` and relic-scan's `meta/sessions.parquet` to `parts/<machine>/` | agent-relic-v3 `hub/push.sh` @6a6d9d8 |
 | `src/relic5/parts.py` | one partition per Bangkok month (relic3's week made a month), per-month manifest, sealed vs open | agent-relic-v3 `hub/indexer.sh` idea |
 | `src/relic5/query.py` | search / show / sessions / session over the parts, folded by `msgkey` across machines | result shapes from agent-relic-v3 `src/search/query.ts` @9f0bdb5 |
-| `src/relic5/mcp.py` | the five tools with v3 names and input schemas, JSON-RPC | agent-relic-v3 `src/mcp/tools.ts`, `server.ts` @9f0bdb5 |
+| `src/relic5/mcp.py` | the MCP tools (33 today; the first five carry the v3 names and input schemas), JSON-RPC | agent-relic-v3 `src/mcp/tools.ts`, `server.ts` @9f0bdb5 |
 | `src/relic5/api.py` | `POST /mcp`, `GET /api/*`, `/health`; a bearer token on every request | agent-relic-v4 `api.py`, PR #5 @febfdb7 and PR #6 @b399119 |
 | `src/relic5/gitlog.py` | git commits of every ghq repo as the `git` search layer (`relic_search with: "git"`): the record from 2025-03-25, the first Claude commit, back to before the oldest surviving transcript (2025-09-19). Our identities in the hub's `git-own` file; open-source clones keep only our commits | new |
 | `src/relic5/config.py` | the config files that load into sessions as the `config` layer (`relic_search with: "config"`, issue #269): every CLAUDE.md / AGENTS.md of the ghq tree (its root, hosts and orgs too, in no repo) and of `~/.claude*`, every SKILL.md of `~/.claude*/skills` and installed plugins, one row per `## ` section, ts = the rule's own date. Memory says where a rule is remembered, config where it is enforced. An edited section stays as history (`current = false`). Only those three names are read; a file holding anything key-shaped is refused whole, by `relic5-push` before it leaves the machine and again at index (`config.key_shaped`, `relic_status` counts the refused) | new |
@@ -237,6 +237,39 @@ or `backups` in that path.
   export) is found from any of them; a hit shows its home and how many others hold it.
 - The search index carries `home`, `homes` and `agent` from the first `relic5 index --force` after this change.
   Parts pushed before relic-scan wrote `src_path` (white's, today) show home unknown.
+
+## Privacy: what leaves a machine, and who can read it
+
+This is the one statement; PRODUCT.md and docs/PARTS.md point here.
+
+- **What leaves a machine.** Only what `bin/relic5-push` sends, and only to the one hub that machine names
+  (`~/.config/relic5/hub-ssh`, or `RELIC5_HUB_SSH`; there is no built-in hub). The declared list is
+  `src/relic5/pushpaths.py`, and `tests/test_pushpaths.py` fails when a push creates a file outside it. In words:
+  the whole of every session transcript as parquet parts (`text`: what you and the assistant wrote; `thinking`:
+  the assistant's reasoning; `tools`: tool calls **and their results**, file contents and command output included;
+  `vault`: your psi notes), session and month tables, Claude Code memory notes, CLAUDE.md / AGENTS.md / SKILL.md
+  files, commit metadata and messages of the repos in `ghq list`, text of verified Discord backups, readings, and
+  version and sync stamps. Never sent: `settings.json`, `.env*`, keys, `~/.ssh`, credentials, browser data, any
+  database. Anything else under `~/.claude` is not read.
+- **Filtering.** Config files are refused whole when anything in them is key-shaped (`config.key_shaped`).
+  Transcripts are **not redacted**: before a push, every part's text goes through the same check
+  (`src/relic5/secretscan.py`). Default `RELIC5_PUSH_SECRETS=warn` prints how many rows are flagged, by which rule and in
+  which part (never the value) and still sends; `refuse` sends nothing and exits 3 while any row is flagged (or the
+  check cannot run); `off` skips it. The check needs python with pyarrow and a relic5 checkout beside the script: point
+  `RELIC5_PYTHON` at the relic5 venv's python (a checkout's own `.venv` is found by default; installed copies of the script alone report "could not run"). A push also
+  appends its job events (machine, state, counts) to the hub's `logs/jobs.jsonl`. Flags in `tools` are often false alarms (hashes, blobs), which is why warn is the default.
+  A secret that reached a transcript is on the hub until you remove it there.
+- **Where it goes, who can read it.** To the hub's disk (or S3 bucket), then its search index and vectors. On the hub,
+  **anyone who can reach it over the owner's tailnet (follow-rankine) reads everything, with no token** (doors.py);
+  from any other network a bearer token is needed, one per machine or client (`relic5 token new`). Nothing here is
+  encrypted at rest, and the hub's owner and operator read all of it.
+- **The public route.** The hub is not public, with one exception: a Cloudflare tunnel host
+  (`RELIC5_PUBLIC_URL`, `https://relic5-mcp.buildwithoracle.com`) answers `/mcp`, `/.well-known/oauth-*` and `/oauth/*`
+  to the internet. `/mcp` takes a hub token or OAuth 2.1 (claude.ai connectors; a hub token is pasted on the hub's
+  approve page). Whoever holds either can search and read transcripts, tool output and notes through all 33 MCP tools
+  (search, sessions, files, hub memory, status, and `relic_artifact_put`, which writes). Only the `discord` layer is never served there. The page and the rest of `/api` answer on the tailnet only.
+- **Nothing else leaves**: no telemetry, no external requests from the web page, no hosted model reads the parts.
+  Chunks go to another machine only if you run an embedding engine there (docs/EMBED-ENGINES.md).
 
 ## Reaching the hub from outside: tunnel, tokens, claude.ai
 
