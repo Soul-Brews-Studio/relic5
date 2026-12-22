@@ -614,7 +614,9 @@ pub fn search(root: &str, params: &[(String, String)]) -> Option<Value> {
     let ix = Index::open(root)?;
     // the cursor's signature hashes the arguments as the core received them ("" stays "", absent is null)
     let raw = |k: &str| p.get(k).map(|x| json!(x)).unwrap_or(Value::Null);
-    let sig_src = json!([query, lo, hi, null, raw("session"), raw("role"), null, raw("with"), raw("sort"), null, null, null, null, null, null]);
+    // 16 items, as search.py's sig: query, lo, hi, repo, session, role, tier, with, sort, cwd, branch, title, via, chat,
+    // from_user, recency. The nulls are filters this port hands back to the core (the last one: recency, #354)
+    let sig_src = json!([query, lo, hi, null, raw("session"), raw("role"), null, raw("with"), raw("sort"), null, null, null, null, null, null, null]);
     let sig: String = sha1_smol::Sha1::from(py_json(&sig_src)).digest().to_string()[..12].to_string();
     let fixed: Option<String> = horizon.map(String::from).or_else(|| (lo.is_some() || hi.is_some() || session.is_some()).then(|| "window".into()));
     let mut tried: Vec<String> = Vec::new();
