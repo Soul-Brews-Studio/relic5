@@ -7,8 +7,8 @@ WF = open(os.path.join(REPO, ".github/workflows/release.yml")).read()
 CODE = "\n".join(l for l in WF.splitlines() if not l.lstrip().startswith("#"))
 
 
-def test_triggers_only_on_a_pyproject_change_on_alpha_or_main():
-    assert re.search(r"^on:\n  push:\n    branches: \[alpha, main\]\n    paths: \[pyproject\.toml\]\n", CODE, re.M)
+def test_triggers_only_on_a_pyproject_change_on_alpha():
+    assert re.search(r"^on:\n  push:\n    branches: \[alpha\]\n    paths: \[pyproject\.toml\]\n", CODE, re.M)
     assert "pull_request" not in CODE and "workflow_dispatch" not in CODE and "schedule" not in CODE
 
 

@@ -1,5 +1,5 @@
 # The GitHub release is made from the bump (#375), so tags never fall behind pyproject.toml again.
-# A bump lands on alpha / main -> this reads the version, makes the tag v<version> on that commit and the release with
+# A bump lands on alpha (every version is cut there; main gets it later through the alpha -> main PR, already tagged) -> this reads the version, makes the tag v<version> on that commit and the release with
 # notes from the merged PRs since the previous tag. Alpha versions are marked prerelease.
 # It NEVER replaces anything: if the tag or the release already exists the job fails; there is no --clobber, no
 # tag move and no force push. It does not wait for test.yml: a bump PR changes only the version and is tested as a PR
@@ -9,7 +9,7 @@
 name: release
 on:
   push:
-    branches: [alpha, main]
+    branches: [alpha]
     paths: [pyproject.toml]
 permissions:
   contents: write
