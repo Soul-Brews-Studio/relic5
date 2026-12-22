@@ -747,6 +747,7 @@ pub fn search(root: &str, params: &[(String, String)]) -> Option<Value> {
         let seq = (s(&r["layer"]) == "prose").then(|| seq_of.get(&(sid.to_string(), s(r.get("msgkey").unwrap_or(&Value::Null)).to_string()))).flatten();
         h.insert("seq".into(), json!(seq));
         h.insert("seq_link".into(), seq.map_or(Value::Null, |n| json!(format!("relic5://session/{sid}#{n}"))));
+        h.insert("at_link".into(), seq.map_or(Value::Null, |n| json!(format!("relic5://{}/{}#{n}", s(&r["month"]), s(&r["uid"])))));
         h.insert("matched".into(), if qtok.is_empty() { Value::Null } else { json!(qtok.iter().filter(|t| htok.contains(*t)).collect::<Vec<_>>()) });
         h.insert("locator".into(), json!({"month": r["month"], "stream": r["layer"], "key": r["key"], "chunk": r["chunk"]}));
         out.push(Value::Object(h));
