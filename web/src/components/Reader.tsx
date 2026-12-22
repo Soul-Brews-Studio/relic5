@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { get, usePoll } from "../api";
-import { bkk, copyText } from "../format";
+import { bkk, copyLater } from "../format";
 import { download, imagesIn, turnShape, withoutImages, type Conversation, type Turn } from "../reader";
 import { Markdown } from "./Markdown";
 import { Btn, cx, Loading, State } from "./ui";
@@ -50,9 +50,9 @@ function Bubble({ t, origin }: { t: Turn; origin: string }) {
 export function ReaderActions({ sid }: { sid: string }) {
   const [state, setState] = useState<"" | "handoff" | "copied" | "download" | "error">("");
   const run = async (what: "handoff" | "download") => {
-    setState(what);
+    setState(what);   // no await before copyLater: the clipboard write must start inside the click
     try {
-      if (what === "handoff") { copyText((await get<{ text: string }>(`/api/handoff?id=${encodeURIComponent(sid)}`)).text); setState("copied"); }
+      if (what === "handoff") { await copyLater(get<{ text: string }>(`/api/handoff?id=${encodeURIComponent(sid)}`).then(r => r.text)); setState("copied"); }
       else { const e = await get<{ filename: string; text: string }>(`/api/export?id=${encodeURIComponent(sid)}`); download(e.filename, e.text); setState(""); }
     } catch { setState("error"); }
     setTimeout(() => setState(s => (s === "copied" || s === "error" ? "" : s)), 2500);

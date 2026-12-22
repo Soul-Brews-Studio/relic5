@@ -62,9 +62,24 @@ export function copyText(text: string): void {
   copyFallback(text);
 }
 
+/** Copy text that is still on its way (a fetch). Call it from the click itself, before any await: Safari allows a
+ *  clipboard write only while the click's user activation lasts, and a ClipboardItem may hold a promise of its text,
+ *  so the write starts now and the text fills in when it arrives (#373 review). Where that is missing, copy after. */
+export async function copyLater(text: Promise<string>): Promise<void> {
+  if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then(t => new Blob([t], { type: "text/plain" })) })]);
+      return;
+    } catch { /* fall through: copy the text once it is here */ }
+  }
+  copyText(await text);
+}
+
 function copyFallback(text: string): void {
   const t = document.createElement("textarea");
   t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
-  document.body.appendChild(t); t.select();
+  // inside an open dialog (the reader drawer), so its focus trap does not pull focus back before the copy
+  const host = (document.activeElement?.closest?.("dialog,[role=dialog]") as HTMLElement | null) ?? document.body;
+  host.appendChild(t); t.select();
   try { document.execCommand("copy"); } finally { t.remove(); }
 }
