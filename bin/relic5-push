@@ -15,7 +15,7 @@ set -u
 STAMP=                                          # set by bin/relic5-install on a copy outside this checkout
 # What this push sends, as a number: bumped only when the behaviour changes (streams, meta files, _sync.json, local
 # hub...). relic_status compares this, not the git hash, which differs after every commit (relic4-scan, 2026-10-23).
-PUSH_FORMAT=10
+PUSH_FORMAT=11
 # The hub, from ONE place: RELIC5_HUB_SSH, else RELIC5_HUB when it is a target (user@host, local, s3://...), else the
 # first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_FILE; beside hub-url). There is no built-in hub: a push
 # with no target stops (2026-12-18: an unset variable sent m5's parts to the old hub). RELIC5_HUB may be the hub's
@@ -50,6 +50,8 @@ DEST="${RELIC5_DEST:-relic5/parts}"            # relative to the hub user's home
 NAMEFILE="${RELIC5_MACHINE_FILE:-$HOME/.config/relic5/machine}"
 MACHINE="${RELIC5_MACHINE:-$( [ -s "$NAMEFILE" ] && head -1 "$NAMEFILE" | tr -d ' \n' || hostname -s | tr 'A-Z' 'a-z')}"
 STREAMS="${RELIC5_STREAMS:-text thinking tools vault}"
+# Only these four folders of $SRC are ever sent (src/relic5/pushpaths.py): a RELIC5_STREAMS naming anything else is refused.
+for s in $STREAMS; do case "$s" in text|thinking|tools|vault) ;; *) echo "refuse: stream '$s' is not one push may send (text thinking tools vault)" >&2; exit 2;; esac; done
 DRY=""
 [ "${1:-}" = "-n" ] && DRY="-n"
 
@@ -106,6 +108,30 @@ jobev() {   # state, extra JSON fields (no leading comma)
   fi
   on_hub "mkdir -p \"\$HOME/relic5/logs\" && printf '%s\\n' '$line' >> \"\$HOME/relic5/logs/jobs.jsonl\"" || true
 }
+# Secret-shaped text in the parts about to leave (issue #356): the same key_shaped check config files get, read over every
+# part's text column (src/relic5/secretscan.py; counts and rule names only, never a value; cached by size + mtime).
+# RELIC5_PUSH_SECRETS=warn (default): report and send; refuse: send nothing when a row is flagged or the check cannot
+# run (exit 3); off: skip. The list of what this script may send at all is src/relic5/pushpaths.py (tests/test_pushpaths.py).
+SECMODE="${RELIC5_PUSH_SECRETS:-warn}"
+case "$SECMODE" in warn|refuse|off) ;; *) echo "bad RELIC5_PUSH_SECRETS '$SECMODE' (warn, refuse, off)" >&2; exit 2;; esac
+if [ "$SECMODE" != off ]; then
+  SECPY=python3   # the checkout's own venv has pyarrow; the system python3 on a fleet machine usually does not
+  [ -x "$(dirname "$0")/../.venv/bin/python" ] && SECPY="$(dirname "$0")/../.venv/bin/python"
+  sres=$(PYTHONPATH="$(dirname "$0")/../src${PYTHONPATH:+:$PYTHONPATH}" "${RELIC5_PYTHON:-$SECPY}" -m relic5.secretscan "$SRC" $STREAMS 2>/dev/null)
+  src_rc=$?
+  [ -n "$sres" ] || src_rc=2   # no answer at all (no python, import error): the check did not run
+  if [ $src_rc -eq 0 ]; then echo "secrets: no key-shaped text in the parts"
+  elif [ $src_rc -eq 1 ]; then
+    printf '%s\n' "$sres" | python3 -c 'import json,sys
+r=json.load(sys.stdin)
+print("secrets: %d row(s) key-shaped in %d of %d part(s) (%s)" % (r["flagged_rows"], len(r["flagged_parts"]), r["parts"], ", ".join("%s %d" % kv for kv in sorted(r["rules"].items()))))
+for f in r["flagged_parts"][:20]: print("  %s: %d of %d rows" % (f["part"], f["rows"], f["of"]))' >&2
+  else echo "secrets: the check could not run (needs python3 with pyarrow and a relic5 checkout beside this script)" >&2; fi
+  if [ "$SECMODE" = refuse ] && [ $src_rc -ne 0 ]; then
+    echo "refuse: RELIC5_PUSH_SECRETS=refuse and the check did not come back clean; nothing was sent" >&2
+    exit 3
+  fi
+fi
 jobev start
 rc=0
 t0=$(date +%s)
@@ -113,7 +139,7 @@ sent_total=0
 for s in $STREAMS; do
   [ -d "$SRC/$s" ] || continue
   # --stats is parsed into one line per stream: files sent, bytes sent.
-  out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' "$SRC/$s/" "$R$target/$s/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
+  out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*.parquet' --exclude='*' "$SRC/$s/" "$R$target/$s/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
   report "$s" "$out"
 done
 # relic-scan's session table: repo, tier and the subagent tree for relic_sessions / relic_session.
@@ -180,7 +206,7 @@ for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do
   name=$(basename "$H" | sed 's/^\.//')
   case " ${RELIC5_MEMORY_ROOTS:-} " in *" $H "*) name="$(basename "$(dirname "$H")")-$name" ;; esac
   [ -z "$DRY" ] && { on_hub "mkdir -p '$target/memory/$name'" || { rc=1; continue; }; }
-  out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs --include='*/' --include='*/memory/*.md' --exclude='*' \
+  out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs --include='/*/' --include='/*/memory/' --include='/*/memory/*.md' --exclude='*' \
     "$H/projects/" "$R$target/memory/$name/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
   report "memory:$name" "$out"
 done
@@ -355,7 +381,7 @@ if [ "${RELIC5_GIT:-1}" != 0 ] && command -v ghq >/dev/null 2>&1; then
     touch "$GITC/.stamp"
   fi
   if [ -n "$DRY" ] || on_hub "mkdir -p '$target/git'"; then
-    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --exclude='*.refs' --exclude='*.tmp' "$GITC/" "$R$target/git/" 2>&1) \
+    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*/' --include='*.log' --exclude='*' --prune-empty-dirs "$GITC/" "$R$target/git/" 2>&1) \
       || { echo "$out" >&2; rc=1; }
     report git "$out"
   fi
@@ -368,7 +394,7 @@ DISC="${RELIC5_DISCORD_CACHE:-$HOME/.cache/relic5/discord}"
 if [ "${RELIC5_DISCORD:-1}" != 0 ] && [ -f "${ATLAS_BLOBS:-$HOME/.maw/atlas-blobs}/manifest.json" ]; then
   [ -n "$DRY" ] || RELIC5_DISCORD_CACHE="$DISC" "$(dirname "$0")/relic5-discord-export" | tail -1 || rc=1
   if [ -d "$DISC" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$target/discord'"; }; then
-    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --exclude='*.stamp' --exclude='*.tmp' "$DISC/" "$R$target/discord/" 2>&1) \
+    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*.jsonl.gz' --exclude='*' "$DISC/" "$R$target/discord/" 2>&1) \
       || { echo "$out" >&2; rc=1; }
     report discord "$out"
   fi
