@@ -28,6 +28,8 @@ PUSH_PATHS: "tuple[tuple[str, str, str], ...]" = (
     ("parts/{machine}/discord/*.jsonl.gz", "text of verified Discord backups (never on the public MCP)", "~/.cache/relic5/discord"),
     ("parts/{machine}/_versions.json", "tool versions on this machine", "computed"),
     ("parts/{machine}/_sync.json", "the newest SYNC line of the relic-chain log", "relic-chain log"),
+    ("logs/jobs.jsonl", "push job events: machine, state, counts, no content", "computed"),
+    ("logs/jobs.jsonl.d/*", "the same job events, one object each (S3 hubs)", "computed"),
     ("readings/{machine}.jsonl", "what the models made of each window", "~/.relic-extract/report"),
     ("readings/sessions/{machine}.jsonl", "one reading per session", "~/.relic-extract/report"),
 )

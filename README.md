@@ -255,7 +255,9 @@ This is the one statement; PRODUCT.md and docs/PARTS.md point here.
   Transcripts are **not redacted**: before a push, every part's text goes through the same check
   (`src/relic5/secretscan.py`). Default `RELIC5_PUSH_SECRETS=warn` prints how many rows are flagged, by which rule and in
   which part (never the value) and still sends; `refuse` sends nothing and exits 3 while any row is flagged (or the
-  check cannot run); `off` skips it. Flags in `tools` are often false alarms (hashes, blobs), which is why warn is the default.
+  check cannot run); `off` skips it. The check needs python with pyarrow and a relic5 checkout beside the script: point
+  `RELIC5_PYTHON` at the relic5 venv's python (installed copies of the script alone report "could not run"). A push also
+  appends its job events (machine, state, counts) to the hub's `logs/jobs.jsonl`. Flags in `tools` are often false alarms (hashes, blobs), which is why warn is the default.
   A secret that reached a transcript is on the hub until you remove it there.
 - **Where it goes, who can read it.** To the hub's disk (or S3 bucket), then its search index and vectors. On the hub,
   **anyone who can reach it over the owner's tailnet (follow-rankine) reads everything, with no token** (doors.py);

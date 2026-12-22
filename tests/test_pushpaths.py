@@ -31,6 +31,7 @@ def world(tmp_path):
     for n in ("sessions.parquet", "months.json", "vaults.json", "other.parquet", "token.json"):
         w(scan / "meta" / n)
     w(home / ".claude/projects/p/memory/note.md"); w(home / ".claude/projects/p/memory/note.txt")
+    w(home / ".claude/projects/p/x/memory/deep.md"); w(home / ".claude/projects/p/memory/sub/n.md")
     w(home / ".claude/projects/p/abc.jsonl"); w(home / ".claude/.credentials.json"); w(home / ".claude/settings.json")
     w(home / ".claude/CLAUDE.md", "# rules\n"); w(home / ".ssh/id_ed25519", "PRIVATE"); w(home / ".env")
     w(gitc / "github.com/o/r.log"); w(gitc / "github.com/o/r.log.refs"); w(gitc / "github.com/o/leak.txt"); w(gitc / "x.tmp")
@@ -59,10 +60,11 @@ def test_every_file_a_push_creates_is_declared(world):
     assert any(s.startswith("parts/m5/text/") for s in sent) and any(s.startswith("readings/") for s in sent)
     assert any("/memory/" in s for s in sent) and any("/git/" in s for s in sent) and any("/discord/" in s for s in sent)
     assert any("/config/" in s for s in sent) and any("/meta/" in s for s in sent)
-    outside = [s for s in sent if not pushpaths.allowed(s, M) and not s.startswith("logs/")]   # logs/ is the job log, hub side
+    outside = [s for s in sent if not pushpaths.allowed(s, M)]
+    assert "logs/jobs.jsonl" in sent
     assert outside == [], f"push sent paths no declared pattern covers: {outside}"
     for bad in ("secrets.env", "notes.txt", "deep.parquet", ".hidden", "credentials", "settings.json", "id_ed25519", "abc.jsonl",
-                "note.txt", "other.parquet", "token.json", "other.json", ".refs", "leak.txt", "g.stamp", "secret.json", ".env"):
+                "note.txt", "deep.md", "n.md", "other.parquet", "token.json", "other.json", ".refs", "leak.txt", "g.stamp", "secret.json", ".env"):
         assert not [s for s in sent if bad in s], (bad, sent)
 
 
@@ -105,6 +107,13 @@ def test_every_destination_in_the_script_is_declared():
         return False
 
     assert [d for d in sorted(dests) if not covered(d)] == []
+    s3 = set(re.findall(r'"\$S3HUB/[^"]*"', text))
+    assert len(s3) >= 2, s3
+    for d in s3:   # parts/<machine>/$rel walks the staging tree the rsyncs above filled, so those are bounded by them
+        rel = d.strip('"').replace("$S3HUB/", "")
+        if rel.startswith("parts/$MACHINE"):   # includes the listing at the top of the script
+            continue
+        assert pushpaths.allowed(re.sub(r"[^/]*\$[^/]*$", "x.jsonl", rel).replace("$MACHINE", M), M), d
     assert re.search(r'^STREAMS="\$\{RELIC5_STREAMS:-' + " ".join(pushpaths.STREAMS) + r'\}"', text, re.M)
 
 

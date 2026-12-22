@@ -204,7 +204,7 @@ for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do
   name=$(basename "$H" | sed 's/^\.//')
   case " ${RELIC5_MEMORY_ROOTS:-} " in *" $H "*) name="$(basename "$(dirname "$H")")-$name" ;; esac
   [ -z "$DRY" ] && { on_hub "mkdir -p '$target/memory/$name'" || { rc=1; continue; }; }
-  out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs --include='*/' --include='*/memory/*.md' --exclude='*' \
+  out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs --include='/*/' --include='/*/memory/' --include='/*/memory/*.md' --exclude='*' \
     "$H/projects/" "$R$target/memory/$name/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
   report "memory:$name" "$out"
 done
