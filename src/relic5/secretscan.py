@@ -15,6 +15,7 @@ Results are cached by size + mtime in `<src>/.secrets-cache.json`, so a sealed m
 """
 import json, os, sys
 from collections import Counter
+from typing import Any
 
 from .config import key_shaped
 
@@ -25,13 +26,13 @@ def _rule(why: str) -> str:
     return why.rsplit(" line ", 1)[0]
 
 
-def scan_file(path: str) -> "dict | None":
+def scan_file(path: str) -> "dict[str, Any] | None":
     """{rows, flagged, rules:{name: n}} for one parquet part; None when pyarrow is missing."""
     try:
         import pyarrow.parquet as pq
     except ImportError:
         return None
-    rules: Counter = Counter()
+    rules: "Counter[str]" = Counter()
     rows = flagged = 0
     pf = pq.ParquetFile(path)
     if "text" not in pf.schema_arrow.names:
@@ -56,13 +57,13 @@ def parts(src: str, streams: "list[str]") -> "list[str]":
     return out
 
 
-def scan(src: str, streams: "list[str]") -> dict:
+def scan(src: str, streams: "list[str]") -> dict[str, Any]:
     cache_p = os.path.join(src, ".secrets-cache.json")
     try:
         cache = json.load(open(cache_p))
     except (OSError, ValueError):
         cache = {}
-    res = {"ok": True, "parts": 0, "flagged_rows": 0, "flagged_parts": [], "rules": {}}
+    res: dict[str, Any] = {"ok": True, "parts": 0, "flagged_rows": 0, "flagged_parts": [], "rules": {}}
     for p in parts(src, streams):
         st = os.stat(p)
         c = cache.get(p)
