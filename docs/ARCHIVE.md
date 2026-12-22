@@ -87,6 +87,11 @@ Anything that reads `~/.claude/projects/**/*.jsonl` directly:
 
 What still works: everything that reads the hub or the parts.
 
+A rebuild from the raw files does not: a fresh relic-scan index on this machine (a new `--out`, or one made after
+`_state.tsv` and the month files are lost) reads only what is under `~/.claude/projects`, so archived sessions are
+missing from it until they are put back. Until the hub keeps the archives (below), this machine's `.tar.zst` files and
+`.held/` are the only raw copy: back them up like the projects folder itself.
+
 ## Not done here
 
 - Sending the `.tar.zst` to the hub (so it keeps raw JSONL for a full rebuild) and recording the archive sha256 with the
