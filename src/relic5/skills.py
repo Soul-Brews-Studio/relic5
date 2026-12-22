@@ -120,13 +120,18 @@ def _top(d: dict[str, int], n: int | None = None) -> dict[str, int]:
 
 def skills(relic: Any, since: str | None = None, until: str | None = None, project: str | None = None,
            machine: str | None = None, contains: str | None = None, top: int = 30, sessions: bool = False,
-           session: str | None = None, all_words: bool = False, auto: bool = False, ai: bool = False) -> Json:
+           session: str | None = None, all_words: bool = False, auto: bool = False, ai: bool = False,
+           drift: bool = False) -> Json:
     """The skills typed by a human, or launched by an AI on its own (see the module doc). Four shapes:
     default        {skills: [{skill, kind, prompts, sessions, days, first, last, machines, projects, launched, ai, months}]}
     sessions=true  {sessions: [{sid, start, machine, project, title, prompts, skills: {name: prompts}}]}, newest first
     session=S      {session, prompts: [{at, skills, text}]}: one session's prompts that typed a skill, in order
+    drift=true     {skills: [{skill, copies, versions: [{hash, machines}]}], drifted, machines}: copies that differ across machines (#374)
     ai=true        {skills: [{skill, launched, ai, share, sessions, never_typed, before_typed, first, last, projects,
                     models, months}], total_launched, total_ai, by_model, by_project, by_month}"""
+    if drift:   # #374: where copies of one SKILL.md differ between machines (skills_drift.py)
+        from .skills_drift import drift as _drift
+        return _drift(relic, machine, contains, top)
     src = relic.parts.source("text")
     names = catalogue(relic.parts.root, relic._rows)
     builtin = set(BUILTIN)
