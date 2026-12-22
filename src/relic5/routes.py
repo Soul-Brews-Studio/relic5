@@ -38,12 +38,13 @@ def args_of(items: Iterable[tuple[str, str]]) -> Json:
 
 
 def conversation(relic: "Relic5", id: str, offset: int = 0, limit: int = 200, tools: int = 0, role: str = "",
-                 since: str = "", until: str = "", max_chars: int = 0, max_message_chars: int = 0, fold: int = 1) -> Reply:
+                 since: str = "", until: str = "", max_chars: int = 0, max_message_chars: int = 0, fold: int = 1,
+                 thinking: int = 0) -> Reply:
     from .recap import conversation as conv
     from .query import NotFound, UsageError
     try:
         return 200, conv(relic, id, max(offset, 0), min(max(limit, 0), 1000), bool(tools), role or None,
-                                since or None, until or None, max(max_chars, 0), max(max_message_chars, 0), bool(fold))
+                                since or None, until or None, max(max_chars, 0), max(max_message_chars, 0), bool(fold), bool(thinking))
     except (NotFound, UsageError) as ex:
         return (404 if isinstance(ex, NotFound) else 400), {"error": str(ex)}
 
@@ -53,6 +54,16 @@ def recap(relic: "Relic5", id: str, limit: int = 20) -> Reply:
     from .query import NotFound, UsageError
     try:
         return 200, rc(relic, id, max(limit, 0))
+    except (NotFound, UsageError) as ex:
+        return (404 if isinstance(ex, NotFound) else 400), {"error": str(ex)}
+
+
+def export(relic: "Relic5", id: str) -> Reply:
+    """One session as a Markdown file for the reader's Download button (#373)."""
+    from .export import export_markdown
+    from .query import NotFound, UsageError
+    try:
+        return 200, export_markdown(relic, id)
     except (NotFound, UsageError) as ex:
         return (404 if isinstance(ex, NotFound) else 400), {"error": str(ex)}
 
@@ -105,6 +116,6 @@ def memory(relic: "Relic5") -> Reply:
     return 200, dict(mem.listing(relic.parts.root))
 
 
-GET = {"/api/conversation": conversation, "/api/recap": recap, "/api/handoff": handoff, "/api/readings": readings, "/api/memory": memory,
+GET = {"/api/conversation": conversation, "/api/recap": recap, "/api/handoff": handoff, "/api/export": export, "/api/readings": readings, "/api/memory": memory,
        "/api/tail": tail, "/api/searched": searched, "/api/trace": trace_chain}
 """path -> function, for embedded mode; the parameters are the function's own (typed as the hub's FastAPI routes)."""

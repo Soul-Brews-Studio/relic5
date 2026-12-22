@@ -58,6 +58,8 @@ QUERIES = [
     ("/api/conversation", [("id", "s1-aaaa"), ("tools", "1"), ("limit", "2")]),
     ("/api/recap", [("id", "s1-aaaa")]),
     ("/api/handoff", [("id", "s1-aaaa")]),
+    ("/api/export", [("id", "s1-aaaa")]),
+    ("/api/conversation", [("id", "s1-aaaa"), ("tools", "1"), ("thinking", "1")]),
     ("/api/tail", [("n", "3")]),
     ("/api/readings", []),
     ("/api/searched", [("q", "hub")]),
