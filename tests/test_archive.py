@@ -67,7 +67,7 @@ def test_apply_archives_verifies_then_moves_never_deletes(home):
     assert archive.cli("archive", ["--apply"]) == 0
     assert not (proj / "old-1.jsonl").exists() and not (proj / "old-2.jsonl").exists()
     assert (proj / "aug.jsonl").exists() and (proj / "open.jsonl").exists()          # unreconciled and open months stay
-    assert (arch / "_held/2026-09/-opt-x/old-1.jsonl").read_bytes() == data       # moved, not removed
+    assert (arch / ".held/2026-09/-opt-x/old-1.jsonl").read_bytes() == data       # moved, not removed
     man = json.loads((arch / "2026-09.json").read_text())
     assert man["sha256"] == archive.sha256_file(str(arch / "2026-09.tar.zst")) and len(man["moved"]) == 2
     with open(arch / "2026-09.tar.zst", "rb") as raw, zstandard.ZstdDecompressor().stream_reader(raw) as z, tarfile.open(fileobj=z, mode="r|") as t:
@@ -116,7 +116,7 @@ def test_a_bad_archive_moves_nothing(home, monkeypatch, capsys):
     monkeypatch.setattr(archive.zstandard.ZstdDecompressor, "stream_reader", lambda *a, **k: (_ for _ in ()).throw(zstandard.ZstdError("boom")))
     assert archive.cli("archive", ["--apply"]) == 1
     assert (home / ".claude/projects/-opt-x/old-1.jsonl").exists()
-    assert not (home / ".relic5-archive/_held").exists() and "did not verify" in capsys.readouterr().err
+    assert not (home / ".relic5-archive/.held").exists() and "did not verify" in capsys.readouterr().err
 
 
 def test_unarchive_from_held_and_from_the_archive(home):
@@ -126,8 +126,8 @@ def test_unarchive_from_held_and_from_the_archive(home):
     assert archive.cli("archive", ["--apply"]) == 0
     assert archive.cli("unarchive", ["old-1"]) == 0                   # the held copy goes back
     assert (proj / "old-1.jsonl").read_bytes() == data and (proj / "old-1.jsonl").stat().st_mtime_ns == mt
-    assert not (arch / "_held/2026-09/-opt-x/old-1.jsonl").exists()
-    os.rename(arch / "_held/2026-09/-opt-x/old-2.jsonl", home / "elsewhere")   # held copy lost: extract from the archive
+    assert not (arch / ".held/2026-09/-opt-x/old-1.jsonl").exists()
+    os.rename(arch / ".held/2026-09/-opt-x/old-2.jsonl", home / "elsewhere")   # held copy lost: extract from the archive
     assert archive.cli("unarchive", ["old-2"]) == 0
     assert (proj / "old-2.jsonl").read_bytes() == b'{"b":2}\n' * 30
     assert abs((proj / "old-2.jsonl").stat().st_mtime - ts("2026-09-20T12:00:00")) < 1
@@ -185,7 +185,7 @@ def test_unarchive_finds_files_moved_by_a_run_that_died(home, monkeypatch):
         archive.apply_month(archive.load_cfg(), archive.plan(archive.load_cfg())[0][0])
     monkeypatch.setattr(archive.os, "rename", real)
     proj = home / ".claude/projects/-opt-x"
-    assert not (proj / "old-1.jsonl").exists()               # renamed into _held/, and "moved" never written
+    assert not (proj / "old-1.jsonl").exists()               # renamed into .held/, and "moved" never written
     assert archive.cli("unarchive", ["old-1"]) == 0 and (proj / "old-1.jsonl").exists()
 
 
@@ -233,3 +233,13 @@ def test_a_second_apply_while_one_runs_is_refused(home, capsys):
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert archive.cli("archive", ["--apply"]) == 1
     assert "already running" in capsys.readouterr().err and (home / ".claude/projects/-opt-x/old-1.jsonl").exists()
+
+
+def test_held_copies_are_out_of_relic_scans_walk(home):
+    """relic-scan (scan.rs find_homes) does not enter a hidden folder below a root's own children unless it is named
+    like an agent home. Every held original must sit under one, or its <uuid>.jsonl name makes a new home of it."""
+    assert archive.cli("archive", ["--apply"]) == 0
+    held = [p.relative_to(home).parts for p in (home / ".relic5-archive").rglob("*.jsonl")]
+    assert len(held) == 2
+    for parts in held:
+        assert any(d.startswith(".") and not archive.walked_by_relic_scan(d) for d in parts[1:-1]), parts

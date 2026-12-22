@@ -46,11 +46,17 @@ again (the manifest's `restored` list), and `unarchive` also finds held copies o
    it `.failed`, moves nothing, exits 1.
 3. Rename it to `.tar.zst` and write `<YYYY-MM>.json` (archive sha256, the seal time, every member's size, mtime and
    sha256).
-4. Per file: check (size, mtime) again right now; unchanged: `rename` into `~/.relic5-archive/_held/<name>/<path>`.
+4. Per file: check (size, mtime) again right now; unchanged: `rename` into `~/.relic5-archive/.held/<name>/<path>`.
    Changed (a session wrote to it): it stays. A move that cannot be a rename (another filesystem) stays too.
 5. The manifest is rewritten with what moved.
 
-The originals sit in `_held/` until you decide. Delete them yourself when you trust the archives; relic5 never does.
+The originals sit in `.held/` until you decide. Delete them yourself when you trust the archives; relic5 never does, so
+until you do, the disk holds them **and** the archive: `--apply` alone frees no space.
+
+`.held/` is hidden on purpose. relic-scan skips a hidden folder below `~`'s own children unless it is named like an
+agent home; a visible folder there is walked, and the `<uuid>.jsonl` files in it make relic-scan take `.../<month>` for
+a new claude home (checked with `relic-scan scan --root` on a made-up tree). Keep that in mind before renaming it or
+copying files out of it to a visible folder.
 
 A session that spans two months is archived on its last-write month alone, even when the earlier month holding some of
 its rows is not reconciled yet. Nothing is deleted, and `unarchive` puts it back.
@@ -61,11 +67,10 @@ are refused (`_lock` in the archive dir).
 
 ## unarchive
 
-`relic5 unarchive <session-id>` (the file's stem, or its path under projects) restores from `_held/` when the copy is
+`relic5 unarchive <session-id>` (the file's stem, or its path under projects) restores from `.held/` when the copy is
 still there and matches its sha256, else extracts it from the `.tar.zst` and checks the sha256. The mtime is put back,
-so relic-scan sees an unchanged file, as long as relic-scan keeps the `_state.tsv` row of a path that was missing
-between two runs; this has not been checked against relic-scan's source, and if it prunes such rows the file is read
-again from the start. The session's `<id>/subagents/*.jsonl` files come back with it. It never overwrites a file that
+but relic-scan drops the `_state.tsv` row of a path that is gone (an unfiltered run), so a restored file is read again
+from the start and its ledger (relic4-scan `ledger.rs`) is what recognises lines it has already read. The session's `<id>/subagents/*.jsonl` files come back with it. It never overwrites a file that
 exists.
 
 ## What stops seeing an archived session

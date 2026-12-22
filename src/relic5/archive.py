@@ -7,13 +7,13 @@ copy. This module packs them:
 
   ~/.relic5-archive/<YYYY-MM>.tar.zst        the month's files, paths relative to ~/.claude/projects
   ~/.relic5-archive/<YYYY-MM>.json           manifest: archive sha256, seal, per member size / mtime_ns / sha256
-  ~/.relic5-archive/_held/<YYYY-MM>/<rel>    the originals, MOVED here after the archive verified (never deleted)
+  ~/.relic5-archive/.held/<YYYY-MM>/<rel>    the originals, MOVED here after the archive verified (never deleted)
 
 A file is eligible when all hold: its Bangkok mtime month is the month; the month is sealed and reconciled; relic-scan
 read all of it (_state.tsv: size == offset == the size now); its mtime is before the seal time. Order of work, per
 month: pack (sha256 of every member as it is read) -> verify (list, archive checksum, test extract of every member
-against its sha256) -> only then, per file, re-check (size, mtime) and rename into _held/. A file written to since
-stays where it is. `unarchive <session>` puts one back (from _held/ when still there, else out of the archive).
+against its sha256) -> only then, per file, re-check (size, mtime) and rename into .held/. A file written to since
+stays where it is. `unarchive <session>` puts one back (from .held/ when still there, else out of the archive).
 
 Opt in: ~/.config/relic5/archive.json {"apply": true}. Without it only --dry-run runs. Optional keys: projects,
 scan (relic-scan's out dir), archive (the archive dir), reconciled (a dir of <YYYY-MM>.json seal-day records, default
@@ -37,6 +37,12 @@ class ArchiveError(Exception):
 # relic-scan (relic4-scan scan.rs agent_kind) treats any folder under ~ whose name starts with one of these as an agent
 # home and walks it. An archive dir named like that would keep every held file in the walk, as new paths.
 AGENT_HOME_PREFIXES = (".claude", ".codex", ".omp", ".omx", ".thclaws", ".gemini", ".grokbot", ".pi")
+
+
+# Where the moved originals sit, inside the archive dir. Hidden on purpose: relic-scan skips a hidden folder below a
+# root's own children unless it is named like an agent home. A visible one is walked, and the <uuid>.jsonl files in it
+# make relic-scan take .../<month> for a new claude home (found by their shape): nothing would leave the walk.
+HELD = ".held"
 
 
 def walked_by_relic_scan(path: str) -> bool:
@@ -294,7 +300,7 @@ def verify(cfg: Cfg, man: dict[str, Any]) -> list[str]:
 
 
 def move_originals(cfg: Cfg, man: dict[str, Any]) -> tuple[int, dict[str, str]]:
-    """Per file: re-check (size, mtime) right now, then rename into _held/<month>/. Returns (moved, {rel: why kept})."""
+    """Per file: re-check (size, mtime) right now, then rename into .held/<month>/. Returns (moved, {rel: why kept})."""
     kept: dict[str, str] = {}
     for rel, m in man["members"].items():
         src = os.path.join(cfg.projects, rel)
@@ -306,7 +312,7 @@ def move_originals(cfg: Cfg, man: dict[str, Any]) -> tuple[int, dict[str, str]]:
         if (st.st_size, st.st_mtime_ns) != (m["size"], m["mtime_ns"]):
             kept[rel] = "written to since the seal: stays"
             continue
-        dst = os.path.join(cfg.archive, "_held", man["name"], rel)
+        dst = os.path.join(cfg.archive, HELD, man["name"], rel)
         if os.path.exists(dst):
             kept[rel] = "a held copy is already there"
             continue
@@ -359,9 +365,9 @@ def unarchive(cfg: Cfg, session: str) -> list[str]:
     hits: list[tuple[dict[str, Any], str]] = []
     for man in manifests(cfg):
         moved, back = set(man["moved"]), set(man.get("restored", []))
-        # moved, or renamed into _held/ by a run that died before it wrote "moved"
+        # moved, or renamed into .held/ by a run that died before it wrote "moved"
         hits += [(man, rel) for rel in man["members"] if rel not in back
-                 and (rel in moved or os.path.isfile(os.path.join(cfg.archive, "_held", man["name"], rel)))
+                 and (rel in moved or os.path.isfile(os.path.join(cfg.archive, HELD, man["name"], rel)))
                  and (rel == session or os.path.basename(rel) == session + ".jsonl" or os.path.basename(rel) == session
                       or f"/{session}/" in "/" + rel)]      # the session's subagents/ files go back with it
     if not hits:
@@ -371,7 +377,7 @@ def unarchive(cfg: Cfg, session: str) -> list[str]:
         m, dst = man["members"][rel], os.path.join(cfg.projects, rel)
         if os.path.exists(dst):
             raise ArchiveError(f"{dst} already exists; not overwriting it")
-        held = os.path.join(cfg.archive, "_held", man["name"], rel)
+        held = os.path.join(cfg.archive, HELD, man["name"], rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if os.path.isfile(held) and sha256_file(held) == m["sha256"]:
             os.rename(held, dst)
@@ -444,7 +450,7 @@ def cli(cmd: str, args: list[str]) -> int:
             sk = ("; skipped " + ", ".join(f"{n} {w}" for w, n in sorted(pl.skipped.items()))) if pl.skipped else ""
             print(f"{pl.month}  {len(pl.files):>6} files  {human(pl.bytes):>9}{sk}")
         if not apply:
-            print(f"dry run: {sum(len(p.files) for p in plans)} files, {human(total)} would move to {cfg.archive}/_held "
+            print(f"dry run: {sum(len(p.files) for p in plans)} files, {human(total)} would move to {cfg.archive}/{HELD} "
                   "(relic5 archive --apply, once this machine has opted in)")
             return 0
         rc = 0
