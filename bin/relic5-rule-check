@@ -6,7 +6,7 @@
 #   bin/relic5-rule-check "tailscale only" netbird,wg0    # any phrase, comma-separated forbids
 #   RULE=net/tailscale-only bin/relic5-rule-check         # a rule with a chain (relic_rule_event, #270): its events too
 #   RELIC5_HUB=http://127.0.0.1:8795 WINDOW=30 bin/relic5-rule-check ...
-# The hub: RELIC5_HUB, else RELIC5_URL, else the first line of ~/.config/relic5/hub-url (as the clients read it).
+# The hub: RELIC5_HUB when it is a URL (1/true/yes/on is the CLI's switch, not a hub), else RELIC5_URL, else the first line of ~/.config/relic5/hub-url (as the clients read it).
 #
 # Prints the triple, the restatements (date, repo, note, reachable then / now), the config sections that carry the
 # rule, the flagged notes with their reasons, the search chains that dug for it, then the rule's state over the
@@ -17,7 +17,9 @@ FORBIDS="${2:-netbird,wireguard,wg0,wg1,wg-quick,black.local,192.168.,10.10.0.,1
 # Dates the data cannot tell yet (candidates are unbound until #270): WireGuard stayed the production mesh until Nat's
 # 2026-10-22 order, though an April note already said "not WireGuard". RETIRED= (empty) derives every date.
 RETIRED="${RETIRED-wireguard=2026-10-22,wg0=2026-10-22,wg1=2026-10-22,wg-quick=2026-10-22,10.10.0.=2026-10-22,10.20.0.=2026-10-22}"
-HUB="${RELIC5_HUB:-${RELIC5_URL:-$(head -1 "${RELIC5_HUB_URL_FILE:-$HOME/.config/relic5/hub-url}" 2>/dev/null)}}"
+# RELIC5_HUB is also the CLI's switch (RELIC5_HUB=1: reads ask the hub): only a URL counts here
+case "${RELIC5_HUB:-}" in http://*|https://*) HUB=$RELIC5_HUB;; *) HUB="";; esac
+HUB="${HUB:-${RELIC5_URL:-$(head -1 "${RELIC5_HUB_URL_FILE:-$HOME/.config/relic5/hub-url}" 2>/dev/null || true)}}"
 [ -n "$HUB" ] || { echo "relic5 rule check: no hub. Set RELIC5_HUB=http://<hub>:8795 (or write it to ~/.config/relic5/hub-url)" >&2; exit 2; }
 curl -fsS -G "$HUB/api/rule" --data-urlencode "phrase=$PHRASE" --data-urlencode "forbids=$FORBIDS" --data-urlencode "retired=$RETIRED" \
   --data-urlencode "rule=${RULE:-}" --data-urlencode "window=${WINDOW:-90}" > "${TMPDIR:-/tmp}/relic5-rule.$$.json"

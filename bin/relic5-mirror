@@ -31,7 +31,8 @@ set -euo pipefail
 cmd=${1:-}; host=${2:-}; arg=${3:-}
 host=${host#host=}; arg=${arg#prune=}; arg=${arg#rev=}   # `just mirror-sync host=box` passes the words as they are
 ROOT=${RELIC5_ROOT:-$HOME/relic5}
-HUB=${RELIC5_HUB:-http://127.0.0.1:8795}
+# RELIC5_HUB is also the CLI's switch (RELIC5_HUB=1: reads ask the hub): only a URL counts here
+case "${RELIC5_HUB:-}" in http://*|https://*) HUB=$RELIC5_HUB;; *) HUB=http://127.0.0.1:8795;; esac
 PORT=${RELIC5_MIRROR_PORT:-8795}
 LABEL=studio.soulbrews.relic5-mirror
 HERE=$(cd "$(dirname "$0")/.." && pwd)
