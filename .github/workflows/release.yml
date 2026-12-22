@@ -2,7 +2,10 @@
 # A bump lands on alpha / main -> this reads the version, makes the tag v<version> on that commit and the release with
 # notes from the merged PRs since the previous tag. Alpha versions are marked prerelease.
 # It NEVER replaces anything: if the tag or the release already exists the job fails; there is no --clobber, no
-# tag move and no force push. The deploy on m6 (bin/relic5-mirror serve) checks out this tag, never an untagged commit.
+# tag move and no force push. It does not wait for test.yml: a bump PR changes only the version and is tested as a PR
+# first, so a release on a red push is accepted (a direct push to alpha is the only way to get one).
+# The logic (tag, prerelease, notes) lives in bin/relic5-release, which tests/test_release_workflow.py runs.
+# That is also why the notes use the first-parent line: merge commits and squash commits both count. The deploy on m6 (bin/relic5-mirror serve) checks out this tag, never an untagged commit.
 name: release
 on:
   push:
@@ -25,13 +28,8 @@ jobs:
         id: v
         run: |
           set -euo pipefail
-          now=$(sed -nE 's/^version = "([^"]+)"$/\1/p' pyproject.toml | head -n1)
-          [ -n "$now" ] || { echo "no version in pyproject.toml" >&2; exit 1; }
-          before=$(git show "${{ github.event.before }}:pyproject.toml" 2>/dev/null | sed -nE 's/^version = "([^"]+)"$/\1/p' | head -n1 || true)
-          if [ "$now" = "$before" ]; then echo "version unchanged ($now): no release"; echo "bump=no" >> "$GITHUB_OUTPUT"; exit 0; fi
-          tag="v$(echo "$now" | sed -E 's/a([0-9]+)$/-alpha.\1/')"
-          pre=false; case "$now" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) pre=true;; esac
-          echo "bump=yes" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "pre=$pre" >> "$GITHUB_OUTPUT"
+          git show "${{ github.event.before }}:pyproject.toml" > "$RUNNER_TEMP/before.toml" 2>/dev/null || : > "$RUNNER_TEMP/before.toml"
+          python3 bin/relic5-release plan pyproject.toml "$RUNNER_TEMP/before.toml" | tee -a "$GITHUB_OUTPUT"
       - name: Refuse when the tag or the release already exists
         if: steps.v.outputs.bump == 'yes'
         env:
@@ -52,11 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           last=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
-          range=HEAD; [ -n "$last" ] && range="$last..HEAD"
-          { echo "relic5 $TAG"; echo
-            echo "Changes since ${last:-the first commit} (merged PRs, newest first):"; echo
-            git log "$range" --no-merges --format='- %s' | grep -E '\(#[0-9]+\)$' | grep -v '^- bump: ' || echo "- no merged PRs"
-          } > "$RUNNER_TEMP/notes.md"
+          python3 bin/relic5-release notes "$TAG" "$last" > "$RUNNER_TEMP/notes.md"
       - name: Create the release (this creates the tag on this commit)
         if: steps.v.outputs.bump == 'yes'
         env:
