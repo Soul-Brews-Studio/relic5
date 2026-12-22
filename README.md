@@ -238,6 +238,37 @@ or `backups` in that path.
 - The search index carries `home`, `homes` and `agent` from the first `relic5 index --force` after this change.
   Parts pushed before relic-scan wrote `src_path` (white's, today) show home unknown.
 
+## Privacy: what leaves a machine, and who can read it
+
+This is the one statement; PRODUCT.md and docs/PARTS.md point here.
+
+- **What leaves a machine.** Only what `bin/relic5-push` sends, and only to the one hub that machine names
+  (`~/.config/relic5/hub-ssh`, or `RELIC5_HUB_SSH`; there is no built-in hub). The declared list is
+  `src/relic5/pushpaths.py`, and `tests/test_pushpaths.py` fails when a push creates a file outside it. In words:
+  the whole of every session transcript as parquet parts (`text`: what you and the assistant wrote; `thinking`:
+  the assistant's reasoning; `tools`: tool calls **and their results**, file contents and command output included;
+  `vault`: your psi notes), session and month tables, Claude Code memory notes, CLAUDE.md / AGENTS.md / SKILL.md
+  files, commit metadata and messages of the repos in `ghq list`, text of verified Discord backups, readings, and
+  version and sync stamps. Never sent: `settings.json`, `.env*`, keys, `~/.ssh`, credentials, browser data, any
+  database. Anything else under `~/.claude` is not read.
+- **Filtering.** Config files are refused whole when anything in them is key-shaped (`config.key_shaped`).
+  Transcripts are **not redacted**: before a push, every part's text goes through the same check
+  (`src/relic5/secretscan.py`). Default `RELIC5_PUSH_SECRETS=warn` prints how many rows are flagged, by which rule and in
+  which part (never the value) and still sends; `refuse` sends nothing and exits 3 while any row is flagged (or the
+  check cannot run); `off` skips it. Flags in `tools` are often false alarms (hashes, blobs), which is why warn is the default.
+  A secret that reached a transcript is on the hub until you remove it there.
+- **Where it goes, who can read it.** To the hub's disk (or S3 bucket), then its search index and vectors. On the hub,
+  **anyone who can reach it over the owner's tailnet (follow-rankine) reads everything, with no token** (doors.py);
+  from any other network a bearer token is needed, one per machine or client (`relic5 token new`). Nothing here is
+  encrypted at rest, and the hub's owner and operator read all of it.
+- **The public route.** The hub is not public, with one exception: a Cloudflare tunnel host
+  (`RELIC5_PUBLIC_URL`, `https://relic5-mcp.buildwithoracle.com`) answers `/mcp`, `/.well-known/oauth-*` and `/oauth/*`
+  to the internet. `/mcp` takes a hub token or OAuth 2.1 (claude.ai connectors; a hub token is pasted on the hub's
+  approve page). Whoever holds either can search and read transcripts, tool output and notes through the five MCP
+  tools. The `discord` layer is never served there. The page and the rest of `/api` answer on the tailnet only.
+- **Nothing else leaves**: no telemetry, no external requests from the web page, no hosted model reads the parts.
+  Chunks go to another machine only if you run an embedding engine there (docs/EMBED-ENGINES.md).
+
 ## Reaching the hub from outside: tunnel, tokens, claude.ai
 
 On the tailnet and on the hub itself no token is needed (doors.py). From anywhere else the hub answers at

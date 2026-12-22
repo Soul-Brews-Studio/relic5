@@ -45,7 +45,7 @@ All three streams share one schema. Every column must exist; the ones marked "ma
 Two optional columns, read only when present: `src_path` (the transcript's path, from which the hub derives the
 agent home it was written in) and `src_agent`.
 
-Secrets: the hub indexes what it is given. Redact tokens and keys **before** writing a part; nothing downstream does.
+Secrets: the hub indexes what it is given. Redact tokens and keys **before** writing a part; nothing downstream does (`bin/relic5-push` only warns, or with `RELIC5_PUSH_SECRETS=refuse` stops; README, Privacy).
 
 ## `meta/sessions.parquet` (optional)
 

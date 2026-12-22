@@ -24,7 +24,7 @@ def env(tmp_path):
     (fb / "ssh").write_text(FAKE_SSH)
     (fb / "ssh").chmod(0o755)
     e = dict(os.environ, PATH=f"{fb}:{os.environ['PATH']}", FAKE_HUB_HOME=str(hub), RELIC5_SRC=str(src),
-             RELIC5_HUB="hub", RELIC5_MACHINE="m5", RELIC5_GIT="0",
+             RELIC5_HUB="hub", RELIC5_MACHINE="m5", RELIC5_GIT="0", RELIC5_PUSH_SECRETS="off",
              RELIC5_NEW_MACHINE="1", RELIC5_MACHINE_FILE=str(tmp_path / "no-name-file"),
              RELIC5_HUB_SSH_FILE=str(tmp_path / "no-hub-ssh"))   # never walk this machine's real ghq tree
     return src, hub, e

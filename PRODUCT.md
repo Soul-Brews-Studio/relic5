@@ -29,7 +29,9 @@ month (sealed months never change, the open month streams), with each machine's 
 - Feed: on each Mac/Linux box `relic-scan` → `relic-extract` → `bin/relic5-push` every 10 min (relic-chain
   LaunchAgent; RelicFeeder menu-bar app watches). The hub re-indexes after each push.
 - Nightly: m5 pulls a backup snapshot and runs a restore test (docs/RESTORE.md).
-- Reached only over tailscale (follow-rankine) or loopback; no public exposure.
+- Reached over tailscale (follow-rankine) or loopback, except one public route: the tunnel host answers only `/mcp` and
+  `/oauth/*`, behind a hub token or OAuth. Transcripts are sent whole and not redacted; push warns about key-shaped
+  text (`RELIC5_PUSH_SECRETS`) and the paths it may send are declared and tested. The one statement is README "Privacy".
 
 ## Capabilities and Constraints
 
