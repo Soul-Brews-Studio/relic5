@@ -186,24 +186,6 @@ fn q_(v: &str) -> String {
     format!("'{}'", v.replace('\'', "''"))
 }
 
-/// search.py snippet(): the window of text around the first query word found, whitespace collapsed
-fn snippet(text: &str, words: &[String], width: usize) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let low: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
-    let find = |w: &str| -> Option<usize> {
-        let wl: Vec<char> = w.chars().flat_map(char::to_lowercase).collect();
-        if wl.is_empty() {
-            return Some(0);
-        }
-        low.windows(wl.len()).position(|x| x == wl.as_slice())
-    };
-    let at = words.iter().filter_map(|w| find(w)).min().unwrap_or(0);
-    let s = at.saturating_sub(width / 3);
-    let end = (s + width).min(chars.len());
-    let body: String = chars.get(s.min(chars.len())..end).map(|c| c.iter().collect()).unwrap_or_default();
-    format!("{}{}{}", if s > 0 { "…" } else { "" }, squash(&body), if s + width < chars.len() { "…" } else { "" })
-}
-
 // ---- the index ----
 
 /// The query Python's lancedb builds from a string: wrapped in double quotes it is a phrase (the words in order,
@@ -733,7 +715,10 @@ pub fn search(root: &str, params: &[(String, String)]) -> Option<Value> {
         h.insert("day".into(), if day.is_empty() { Value::Null } else { json!(day) });
         h.insert("repo_key".into(), repo_key);
         h.insert("session_name".into(), name_of.get(sid).cloned().unwrap_or(Value::Null));
-        h.insert("text_snippet".into(), json!(snippet(text, &words, 240)));
+        // search.py snippet_marks() (#354, #394): anchored on the best hit, with the place of every query term in it
+        let (snip, marks) = crate::snip::snippet_marks(text, &words);
+        h.insert("text_snippet".into(), json!(snip));
+        h.insert("snippet_marks".into(), json!(marks));
         h.insert("score".into(), json!(score));
         h.insert("layer".into(), r["layer"].clone());
         h.insert("source_present".into(), json!(false));
