@@ -115,9 +115,17 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
 ## Search options (#316, #317, #319)
 
 `relic5 search <words>` takes `--with --limit --role --since --until --repo --session --horizon --cursor --sort --cwd
---branch --home --title --tier` (the relic_search arguments) plus `--json --local --hub --root`. Any other `--word` is
+--branch --home --title --tier --recency` (the relic_search arguments) plus `--json --local --hub --root`. Any other `--word` is
 refused (exit 2); a literal `--word` is searched after a bare `--`. With more hits than `--limit`, the text view ends
-with the next page as a command: `N hits (more: relic5 search … --cursor …)`. A command called without what it needs
+with the next page as a command: `N hits (more: relic5 search … --cursor …)`. Each hit's `text_snippet` is cut about 40 characters before the earliest query term and 80 after it, and
+`snippet_marks` lists `[start, end)` offsets of every term inside it: the Search page draws them, `relic5 search` bolds
+them on a terminal and prints plain text when piped. `--recency W` (0-10, default 0 = off) multiplies each BM25 score by
+`1 + W * 0.5^(age / 30 days)` inside a layer; measured on `tests/eval/recency.py` it helps "what was I just working on"
+and leaves known-item search where it was, so it stays opt-in (#354). It re-ranks the best 600 hits whatever the page, so paging stays stable (and, as with `--sort newest`, ends at 600); a substring match
+(no index) cannot be re-ranked and answers `recency_applied: false`. Offsets count code points; Latin terms mark whole
+words only, Thai matches inside text, and the snippet is anchored on the window holding the most (then longest) terms.
+The Rust `relic5` takes `--recency` and bolds the marks the same way; its `--local` search (native.rs) still cuts a plain 240-character snippet with no marks.
+A command called without what it needs
 (`relic5 show`, `relic5 recap`, an empty `search`) prints its usage line, exit 2.
 
 `--with tools` and `--with all` leave out relic's own MCP calls (`relic_search`, `relic_found`, ...), so a search does not
