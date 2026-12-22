@@ -308,3 +308,10 @@ def test_post_login_failures_are_limited(client):
     for _ in range(10):
         assert client.post("/login", data={"t": "nope"}, headers=O).status_code == 401
     assert client.post("/login", data={"t": "tok-mba"}, headers=O).status_code == 429
+
+
+def test_export_and_conversation_thinking(client):
+    r = client.get("/api/export", params={"id": "s1-aaaa"}, headers=H)
+    assert r.status_code == 200 and r.json()["filename"] == "s1-aaaa.md" and "## User" in r.json()["text"]
+    assert client.get("/api/export", params={"id": "zzzz"}, headers=H).status_code == 404
+    assert client.get("/api/conversation", params={"id": "s1-aaaa", "thinking": 1}, headers=H).status_code == 200

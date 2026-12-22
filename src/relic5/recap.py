@@ -129,10 +129,11 @@ def _call(name: str | None, text: str | None) -> str:
 
 
 def conversation(relic: "Relic5", ident: str, offset: int = 0, limit: int = 200, tools: bool = False,
-                 role: str | None = None, since: str | None = None, until: str | None = None) -> Json:
+                 role: str | None = None, since: str | None = None, until: str | None = None, thinking: bool = False) -> Json:
     """The whole session in order, every turn whole (Nat, 2026-10-26: "get full conversation?"): the human's turns and
     the agent's replies, each once (_fold_repeats), and with tools=True each tool call between them (name, its
-    description, the command or file). Tool results are not on the hub (relic-scan keeps calls only). Pages by offset."""
+    description, the command or file); thinking=True adds the model's thinking blocks (role "thinking", #373, the web reader folds them).
+    Tool results are not on the hub (relic-scan keeps calls only). Pages by offset."""
     sid, s = _resolve(relic, ident)
     turns = [t | {"kind": "text"} for t in _turns(relic, sid)]
     if tools:
@@ -147,7 +148,16 @@ def conversation(relic: "Relic5", ident: str, offset: int = 0, limit: int = 200,
                     continue
                 seen.add((r["ts"], line))
                 turns.append({"role": "tool", "kind": "call", "name": r["name"], "ts": r["ts"], "ts_th": r["ts_th"], "text": line})
-            turns.sort(key=lambda t: (t["ts"] or "", 0 if t["kind"] == "text" else 1))
+    if thinking:
+        src = relic.parts.source("thinking")
+        if src:
+            from .query import folded
+            for r in relic._rows(f"""SELECT ts, ts_th, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, "sid = ?")}
+                                     GROUP BY msgkey, ts, ts_th ORDER BY ts""", [sid]):
+                if (r["text"] or "").strip():
+                    turns.append({"role": "thinking", "kind": "thinking", "ts": r["ts"], "ts_th": r["ts_th"], "text": r["text"]})
+    if tools or thinking:
+        turns.sort(key=lambda t: (t["ts"] or "", {"text": 0, "thinking": 1}.get(t["kind"], 2)))
     if role:
         turns = [t for t in turns if t["role"] == role]
     if since:

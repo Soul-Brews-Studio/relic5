@@ -936,8 +936,12 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
 
     @app.get("/api/conversation", response_model=None)
     def conversation_route(id: str, offset: int = 0, limit: int = 200, tools: int = 0, role: str = "",
-                           since: str = "", until: str = "") -> Json | JSONResponse:
-        return reply(*routes.conversation(relic, id, offset, limit, tools, role, since, until))
+                           since: str = "", until: str = "", thinking: int = 0) -> Json | JSONResponse:
+        return reply(*routes.conversation(relic, id, offset, limit, tools, role, since, until, thinking))
+
+    @app.get("/api/export", response_model=None)
+    def export_route(id: str) -> Json | JSONResponse:
+        return reply(*routes.export(relic, id))
 
     @app.get("/api/readings", response_model=None)
     def readings_route(since: str = "", until: str = "", grain: str = "", model: str = "", q: str = "",

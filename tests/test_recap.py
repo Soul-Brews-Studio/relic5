@@ -65,3 +65,38 @@ def test_a_prompt_stored_twice_is_one_turn(root):
     asked = [t["text"] for t in recap(r, "r2", limit=0)["asked"]]
     assert len(asked) == 5 and asked[0] == "build the thing" and asked[1] == wrap and asked[3:] == ["go", "go"]
     assert handoff(r, "r2")["turns"] == 5
+
+
+def _session_with_everything(root):
+    write_parquet(f"{root}/parts/m5/text/2026-07.parquet", COLS, [
+        row("build the thing", "2026-07-01T10:00:00.000Z", sid="r3-x"),
+        row("on it, `code` here", "2026-07-01T10:05:00.000Z", sid="r3-x", role="assistant")])
+    write_parquet(f"{root}/parts/m5/thinking/2026-07.parquet", COLS, [
+        row("plan: read the file first", "2026-07-01T10:04:00.000Z", sid="r3-x", role="assistant")])
+    write_parquet(f"{root}/parts/m5/tools/2026-07.parquet", COLS, [
+        dict(row('{"command": "echo ```x```"}', "2026-07-01T10:04:30.000Z", sid="r3-x", role=""), name="Bash")])
+    write_parquet(f"{root}/parts/m5/meta/sessions.parquet", META, [{"sid": "r3-x", "tier": "main", "first_ts": "2026-07-01T10:00:00.000Z",
+                  "last_ts": "2026-07-01T10:05:00.000Z", "n_rows": 4, "base": "r3-x.jsonl"}], types=META_TYPES)
+    r = Relic5(root, duckdb.connect())
+    names.build(root, duckdb.connect(), Parts(root))
+    return r
+
+
+def test_conversation_can_carry_thinking(root):
+    r = _session_with_everything(root)
+    assert [t["role"] for t in conversation(r, "r3")["turns"]] == ["user", "assistant"]          # off by default
+    c = conversation(r, "r3", tools=True, thinking=True)["turns"]
+    assert [(t["role"], t["kind"]) for t in c] == [("user", "text"), ("thinking", "thinking"), ("tool", "call"), ("assistant", "text")]
+    assert c[1]["text"] == "plan: read the file first"
+    assert [t["kind"] for t in conversation(r, "r3", thinking=True)["turns"]] == ["text", "thinking", "text"]
+
+
+def test_export_markdown_folds_tools_and_thinking(root):
+    from relic5.export import export_markdown
+    e = export_markdown(_session_with_everything(root), "r3")
+    assert e["uuid"] == "r3-x" and e["filename"] == "build-the-thing-r3-x.md"
+    md = e["text"]
+    assert md.startswith("# build the thing\n") and "## User" in md and "## Assistant" in md
+    assert "<summary>Thinking</summary>" in md and "<summary>Tool: Bash</summary>" in md
+    assert md.index("## User") < md.index("Thinking") < md.index("Tool: Bash") < md.index("## Assistant")
+    assert "````\n" in md   # the tool call holds ``` inside, so its fence is longer
