@@ -11,14 +11,14 @@ embedder and the MCP server stay in Python, unchanged.
 |---|---|---|
 | `search`, `show`, `recap`, `conversation`, `readings`, `handoff`, `tail [-f] [--full]`, `pending`, `status`, `--version` | any machine, over the tailnet | **Rust** (`cli/src/cmds.rs`, line for line from `src/relic5/cli.py`) |
 | `searched <words>`, `searched --link relic5://…`, `trace [<id>]` | any machine | **Rust** (`cli/src/searched.rs`): search what was already searched (past queries, found notes, tags), the way back from a message to the searches that found it, a trace chain. Hub: `/api/searched`, MCP `relic_searched` |
-| `context [--project PATH] [--days 14] [--limit 5]` | any machine, at a session's start | **Rust** (`cli/src/cmds.rs`; the Python CLI has it too): where the last sessions of this repo left off, as short plain text for a `SessionStart` hook (#352, below). Hub: `/api/context`; MCP `relic_context`; the core: `src/relic5/context.py` |
+| `context [--repo PATH] [--days 14] [--limit 5]` | any machine, at a session's start | **Rust** (`cli/src/cmds.rs`; the Python CLI has it too): where the last sessions of this repo left off, as short plain text for a `SessionStart` hook (#352, below). Hub: `/api/context`; MCP `relic_context`; the core: `src/relic5/context.py` |
 | `memory status \| list \| search` | any machine | **Rust** (`cli/src/notes.rs`): relic5's memory notes on the hub |
 | `hindsight …` | m5 | **Rust** (`cli/src/memory.rs`, `top.rs`): the Hindsight bank, its dispatcher workers, the live TUI (docs/HINDSIGHT.md) |
 | `import` (no subcommand) | each machine, by hand | **Rust** (`cli/src/import.rs`, docs/IMPORT.md); `bin/relic5-import` now calls it |
 | `index`, `serve`, `seals`, `seal-day`, `gc`, `log`, `token`, `import repair-meta / relic3 / relic3-links / jsonl-truth` | the hub | Python core |
 | `archive [--dry-run \| --apply] [YYYY-MM]`, `unarchive <session>` | this machine, no hub | Python core (`src/relic5/archive.py`, #367, docs/ARCHIVE.md): sealed and reconciled months of `~/.claude/projects` packed to `~/.relic5-archive/<YYYY-MM>.tar.zst`, verified, originals moved to a holding dir. Dry run by default; `--apply` only on a machine that opted in |
 | `chain <session>`, `at <moment>`, `arc <words>` | any machine, over the tailnet | Python core (`src/relic5/timetravel.py`): time travel. `chain` = the sessions before and after one in the same worktree (relic3's `session --tree` / `chain`), `at` = everything around one hit or Bangkok time, `arc` = how a topic began and changed. Hub: `/api/chain`, `/api/at`, `/api/arc`; MCP `relic_chain`, `relic_at`, `relic_arc` (and `relic_recap`) |
-| `skills [--since D] [--contains S] [--top N]`, `skills --sessions`, `skills --session <S>`, `skills --ai` | any machine, over the tailnet | Python core (`src/relic5/skills.py`, #299, #302): the skills a human typed (`/name`, Codex `$name`) in main-session prompts, once per session, relays and scheduled runs left out, checked against every indexed SKILL.md. Per skill: prompts, sessions, first/last, machines, launched (Skill tool calls), launched by an AI on its own, and months; per session; or one session's prompts. `--ai`: the skills an AI launched with no human `/name` typed before them in that session, by skill, model and project. Hub: `/api/skills`; MCP `relic_skills` |
+| `skills [--since D] [--contains S] [--top N]`, `skills --sessions`, `skills --session <S>`, `skills --ai`, `skills --drift` | any machine, over the tailnet | Python core (`src/relic5/skills.py`, #299, #302): the skills a human typed (`/name`, Codex `$name`) in main-session prompts, once per session, relays and scheduled runs left out, checked against every indexed SKILL.md. Per skill: prompts, sessions, first/last, machines, launched (Skill tool calls), launched by an AI on its own, and months; per session; or one session's prompts. `--drift` (#374): the skills whose SKILL.md differs between machines, from a hash of each file's current config-layer sections (`src/relic5/skills_drift.py`): per skill its versions and which machines hold each; read-only; drift is per machine (a machine with two `~/.claude*` homes, or old plugin cache versions, is not drift when the others match; only the newest plugin version counts), `--machine M` lists the drifted skills M holds, compared with all machines; limits: frontmatter other than name/description and a swap of titled sections are not in the config layer, so copies differing only there hash the same; the web Skills page shows the same. `--ai`: the skills an AI launched with no human `/name` typed before them in that session, by skill, model and project. Hub: `/api/skills`; MCP `relic_skills` |
 | `duck-mem [8GB] [--no-save]`, `serve --duck-mem 8GB` | the hub, or Nat's tailnet | Python core (`src/relic5/hubmem.py`, #306): the hub's DuckDB memory cap (default 6GB). Read it, or set it on the running hub (DuckDB `SET memory_limit`, no restart), saved in `~/.config/relic5/hub.json` for the next start. A change needs a tokenless door (the hub itself or Nat's tailnet); `duck-mem SIZE` sends no token on purpose. Start order: `--duck-mem`, `RELIC5_DUCK_MEM`, hub.json, 6GB. Hub: `GET`/`POST /api/duck-mem`; MCP `relic_hub_memory` |
 | `embed`, `mcp`, `tui`, `eval`, `--help`, no arguments, an unknown command | Mac clients / anywhere | Python core |
 
@@ -46,6 +46,13 @@ How the client picks:
 - **The default: a store is here, so it is read.** No `relic5 serve`, no hub. `status` is the one exception: it asks
   the hub first (a local status reads the readings, the git log and the query log in full: tens of seconds cold) and
   says `"reads": "local"` for the rest.
+- **`~/.config/relic5/hub-url` names a hub on another machine: the hub is asked** (#386), because a store here is
+  then a copy at best (a former hub keeps its old store). "Another machine": not loopback, not this machine's name
+  (`RELIC5_MACHINE`, `~/.config/relic5/machine`), not its hostname. The store answers when the hub's port accepts no
+  connection in 3 s (`RELIC5_HUB_CONNECT_S`), or when the hub refuses that one request (401/403); `--local` still
+  reads the store.
+- **Every read the store answers says so on stderr**: the store's path, its newest row and how old that is, and why
+  the store answered. After a 401/403 a second line names the token line to add. stdout is unchanged.
 - `--hub`, `RELIC5_HUB=1`, or an explicit `RELIC5_URL`: the hub. No store here: the hub too. If it cannot be reached
   (refused, no route, connect timeout, or no token file) **and** a store exists at the root, the same command is
   answered embedded. A hub that answers with an error is never re-asked locally.
@@ -116,9 +123,17 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
 ## Search options (#316, #317, #319)
 
 `relic5 search <words>` takes `--with --limit --role --since --until --repo --session --horizon --cursor --sort --cwd
---branch --home --title --tier` (the relic_search arguments) plus `--json --local --hub --root`. Any other `--word` is
+--branch --home --title --tier --recency` (the relic_search arguments) plus `--json --local --hub --root`. Any other `--word` is
 refused (exit 2); a literal `--word` is searched after a bare `--`. With more hits than `--limit`, the text view ends
-with the next page as a command: `N hits (more: relic5 search … --cursor …)`. A command called without what it needs
+with the next page as a command: `N hits (more: relic5 search … --cursor …)`. Each hit's `text_snippet` is cut about 40 characters before the earliest query term and 80 after it, and
+`snippet_marks` lists `[start, end)` offsets of every term inside it: the Search page draws them, `relic5 search` bolds
+them on a terminal and prints plain text when piped. `--recency W` (0-10, default 0 = off) multiplies each BM25 score by
+`1 + W * 0.5^(age / 30 days)` inside a layer; measured on `tests/eval/recency.py` it helps "what was I just working on"
+and leaves known-item search where it was, so it stays opt-in (#354). It re-ranks the best 600 hits whatever the page, so paging stays stable (and, as with `--sort newest`, ends at 600); a substring match
+(no index) cannot be re-ranked and answers `recency_applied: false`. Offsets count code points; Latin terms mark whole
+words only, Thai matches inside text, and the snippet is anchored on the window holding the most (then longest) terms.
+The Rust `relic5` takes `--recency` and bolds the marks the same way; its `--local` search (native.rs) still cuts a plain 240-character snippet with no marks.
+A command called without what it needs
 (`relic5 show`, `relic5 recap`, an empty `search`) prints its usage line, exit 2.
 
 `--with tools` and `--with all` leave out relic's own MCP calls (`relic_search`, `relic_found`, ...), so a search does not
@@ -144,7 +159,9 @@ relic5: where the last sessions in this project left off (2 of 7, the last 14 da
 Read one: relic5 recap <id> (relic_recap tool); paste-ready: relic5 handoff <id>.
 ```
 
-- **Which repo:** `--project PATH`, else the git repo of the current folder. A folder on this machine (`.`, a
+`relic5 conversation <id> [--max-chars N] [--max-message-chars N] [--no-fold]` caps a page (relic_conversation: max_chars 30000 and max_message_chars 4000 by default, tool calls one line each; relic_handoff is the paste-ready block over MCP). Every page ends `next: --offset N` or `End of transcript.`; `--max-chars N` (N above 0) is one page; 0 is no limit. Offsets count turns of the filtered list, not the message seq of `relic5 show`.
+
+- **Which repo:** `--repo PATH` (also `--project`), else the git repo of the current folder. A folder on this machine (`.`, a
   subfolder, a worktree) is sent as the git repo it is in; `github.com/<org>/<repo>` is sent as typed. A linked
   worktree counts as its main checkout (git's common dir), and the hub also folds `<repo>/wt/<slug>` and
   `<repo>/.claude/worktrees/<slug>` into the repo, so a session in any worktree shows up (only a worktree folder
@@ -174,7 +191,7 @@ project has no sessions. Add it to `~/.claude/settings.json` (merge with the hoo
       {
         "matcher": "startup|clear",
         "hooks": [
-          {"type": "command", "command": "/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/relic5-session-start", "timeout": 15}
+          {"type": "command", "command": "/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/relic5-session-start", "timeout": 30}
         ]
       }
     ]
@@ -182,7 +199,7 @@ project has no sessions. Add it to `~/.claude/settings.json` (merge with the hoo
 }
 ```
 
-Use your own checkout's path (`ghq root` differs per machine). `startup|clear` gives a fresh session the block;
+Use your own checkout's path (`ghq root` differs per machine), or let relic5 write it (the hook script ships inside the installed package, so no checkout is needed): `relic5 context install-hook` prints this JSON, and `relic5 context install-hook --settings ~/.claude/settings.json` merges it into that file (other hooks kept, a second run adds nothing (an entry under a matcher that is not startup and clear does not count), a file that is not JSON or has the wrong shape is left alone; an older entry with a timeout under 30 is raised to 30; a symlinked settings file is followed and its mode kept; the Rust client hands this command to `relic5-core`). `startup|clear` gives a fresh session the block;
 `resume` and `compact` already carry their history. Settings for the script: `RELIC5_CONTEXT_TIMEOUT` (seconds for
 the hub, default 5), `RELIC5_CONTEXT_ARGS` (e.g. `--days 7 --limit 3`), `RELIC5_BIN` (the relic5 to run). Try it by
 hand: `CLAUDE_PROJECT_DIR=$PWD bin/relic5-session-start`.

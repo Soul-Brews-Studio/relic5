@@ -19,6 +19,7 @@ import base64, hashlib, json, os, re, time
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
+from .links import msg_link
 from .parts import LAYER_WHERE, STREAMS, Parts
 from .types_ import Json
 from .window import window
@@ -238,11 +239,13 @@ class Relic5:
                with_: str | None = None, limit: int = DEFAULT_LIMIT, cursor: str | None = None,
                vector: Sequence[float] | None = None, model: str | None = None, hybrid: bool = False, sort: str | None = None,
                min_chars: int | None = None, cwd: str | None = None, branch: str | None = None, title: str | None = None,
-               via: str | None = None, chat: str | None = None, from_user: str | None = None, home: str | None = None) -> Json:
+               via: str | None = None, chat: str | None = None, from_user: str | None = None, home: str | None = None, recency: float = 0.0) -> Json:
         """BM25 over the published index (search.py); ILIKE over the parts when none is built or FTS cannot parse
         the query (relic3 falls back the same way, query.ts:127-140)."""
         if query is None or not query.split():   # None or blank
             raise UsageError(NEEDS_QUERY)
+        if not 0 <= recency <= 10:
+            raise UsageError("recency is a weight from 0 (off) to 10")
         if with_ == "discord":
             from .discord import guard
             guard()   # never through the public MCP, whichever path answers (discord.py)
@@ -254,12 +257,12 @@ class Relic5:
             if not self.index.built():
                 raise UsageError("no index published yet")
             from . import search as S
-            return S.search(self, self.index, query, vector=vector, model=model, hybrid=hybrid, sort=sort, min_chars=min_chars, cwd=cwd, branch=branch, title=title, via=via, chat=chat, from_user=from_user, home=home, **kw)
+            return S.search(self, self.index, query, vector=vector, model=model, hybrid=hybrid, sort=sort, min_chars=min_chars, cwd=cwd, branch=branch, title=title, via=via, chat=chat, from_user=from_user, home=home, recency=recency, **kw)
         if self.index.built():
             from . import search as S
             try:
                 return S.search(self, self.index, query, sort=sort, cwd=cwd, branch=branch, title=title, via=via, chat=chat,
-                                from_user=from_user, home=home, **kw)
+                                from_user=from_user, home=home, recency=recency, **kw)
             except UsageError:
                 raise
             except NotFound:
@@ -267,8 +270,15 @@ class Relic5:
             except Exception as ex:   # an FTS parse error: answer by substring, and say so
                 r = self.search_ilike(query, **kw)
                 r["fallback"] = f"substring match ({type(ex).__name__})"
-                return r
-        return self.search_ilike(query, **kw)
+                return self._no_recency(r, recency)
+        return self._no_recency(self.search_ilike(query, **kw), recency)
+
+    @staticmethod
+    def _no_recency(r: Json, recency: float) -> Json:
+        """The substring match pages in SQL, so a recency boost cannot re-rank it: say so rather than ignore it."""
+        if recency > 0:
+            r["recency_applied"] = False
+        return r
 
     def search_ilike(self, query: str | None, since: str | None = None, until: str | None = None, horizon: str | None = None,
                      repo: str | None = None, session: str | None = None, role: str | None = None, tier: str | None = None,
@@ -339,7 +349,7 @@ class Relic5:
             repos = self._repos({r["sid"] for r in rows if r["sid"]})
             seqs = self._seqs([r for r in rows if r["layer"] == "text"])
             for r in rows:
-                hits.append(self._hit(r, repos, seqs))
+                hits.append(self._hit(r, repos, seqs, words))
             months = sorted({r["month"] for r in rows if r["month"]})
         else:
             more = False
@@ -347,13 +357,17 @@ class Relic5:
         return {"hits": hits, "next_cursor": nxt, "horizon": hz, "horizons_tried": [hz], "widened": False,
                 "searched_weeks": months, "searched_months": months}
 
-    def _hit(self, r: Json, repos: dict[str, str], seqs: dict[tuple[str, str], int]) -> Json:
-        text = " ".join((r.get("snip") or "").split())
+    def _hit(self, r: Json, repos: dict[str, str], seqs: dict[tuple[str, str], int], words: list[str] | None = None) -> Json:
+        from .search import snippet_marks
+        sn, mk = snippet_marks(" ".join((r.get("snip") or "").split()), words or [])   # re-anchored on the best hit inside the SQL cut
+        lead = "" if sn.startswith("…") else "…"
         n = seqs.get((r["sid"] or "", r["msgkey"])) if r["layer"] == "text" else None
         return {"uid": uid(r), "partition": r["month"], "session_uuid": r["sid"], "role": r["role"], "ts": r["ts"],
-                "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": "…" + text + "…",
+                "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": lead + sn + ("" if sn.endswith("…") else "…"),
+                "snippet_marks": [[a + len(lead), b + len(lead)] for a, b in mk],
                 "score": r.get("score", 0), "layer": r["layer"], "source_present": False, "machines": r["machines"],
                 "link": f"relic5://{r['month']}/{uid(r)}", "seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
+                "at_link": msg_link(r["month"], uid(r), n) if n is not None else None,
                 "locator": {"month": r["month"], "stream": r["layer"], "key": r["key"], "chunk": r["chunk"]}}
 
     # ---- show ----
@@ -416,9 +430,13 @@ class Relic5:
             return month, m.group(1), int(m.group(2) or 0)
         return None
 
-    def show(self, ident: str | None, seq: int | None = None, before: int = 2, after: int = 2) -> Json:
+    def show(self, ident: str | None, seq: int | None = None, before: int = 2, after: int = 2, nearest: bool = False) -> Json:
+        """nearest (#372): a seq past the session's last message opens the last one, with a note, instead of NotFound."""
         if not ident:
             raise UsageError("show needs id (msgkey | relic5:// link | session id with seq)")
+        from .links import split_msg_link
+        ident, hint = split_msg_link(ident)   # relic5://<month>/<msgkey>#<seq> (#372): the msgkey is exact, the seq a hint
+        extra: list[str] = []
         link = parse_session_link(ident)   # relic5://session/<sid>#<seq> (#353): that message of that session, the sid exact
         if link:
             if link[1] is None and seq is None:
@@ -437,6 +455,13 @@ class Relic5:
             src = self.parts.source("text")
             rows = self._rows(f"""SELECT msgkey FROM {folded(src, ("sid = ?" if link else "starts_with(sid, ?)") + " AND chunk = 0")}
                                   ORDER BY ts, msgkey LIMIT 1 OFFSET ?""", [ident, seq]) if src else []
+            if not rows and nearest and src and seq > 0:
+                n = self._rows(f"SELECT count(DISTINCT msgkey) AS n FROM {folded(src, ('sid = ?' if link else 'starts_with(sid, ?)') + ' AND chunk = 0')}", [ident])
+                if n and n[0]["n"]:
+                    extra.append(f"message {seq} is past the end of the session: opened the last one (#{n[0]['n'] - 1})")
+                    seq = n[0]["n"] - 1
+                    rows = self._rows(f"""SELECT msgkey FROM {folded(src, ("sid = ?" if link else "starts_with(sid, ?)") + " AND chunk = 0")}
+                                          ORDER BY ts, msgkey LIMIT 1 OFFSET ?""", [ident, seq])
             if not rows:
                 raise NotFound(f"no message {seq} in session {ident}")
             month, msgkey, chunk = None, rows[0]["msgkey"], 0
@@ -467,7 +492,7 @@ class Relic5:
                 note = f"{what} ({t['role']}) from {t['path']}" + (f", {t['hash']} in {', '.join(t['repos'])}" if side == "git" else
                                                                      f", {t['guild_name']} {t['title']}" if side == "discord" else
                                                                      f", {'current' if t['current'] else 'an older wording, last seen ' + t['last_seen']} in {len(t['paths'])} place(s)" if side == "config" else "")
-                return {"link": t["link"], "seq_link": None, "target": t, "notes": [note], "parts": [t], "before": [], "after": [], "raw": None,
+                return {"link": t["link"], "at_link": None, "seq_link": None, "target": t, "notes": [note], "parts": [t], "before": [], "after": [], "raw": None,
                         "layer": side}
         if not parts:
             raise NotFound(f"no message {msgkey}" + (f" in {month}" if month else ""))
@@ -477,17 +502,20 @@ class Relic5:
         seqs = self._seqs(([target] if layer == "text" else []) + before_rows + after_rows)
         def placed(r: Json) -> Json:
             n = seqs.get((r.get("sid") or "", r.get("msgkey") or ""))
-            return r | {"seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None}
+            return r | {"seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
+                        "at_link": msg_link(r["month"], uid(r), n) if n is not None else None}
         before_rows, after_rows = [placed(r) for r in before_rows], [placed(r) for r in after_rows]
         clean: Callable[[Json], Json] = lambda r: {k: v for k, v in r.items() if k not in ("machine",)} | {"uid": uid(r), "link": f"relic5://{r['month']}/{uid(r)}"}
-        notes: list[str] = []
+        notes: list[str] = list(extra)
         if getattr(self, "_resolved", None):
             notes.append(f"resolved an old relic3 id: {self._resolved}")
             self._resolved = None
         if target.get("type") == "relic3-merged":
             notes.append("imported from relic3: this assistant row may carry its thinking inline (relic3 stored them as one row)")
-        tgt = placed(clean(target)) if layer == "text" else clean(target) | {"seq": None, "seq_link": None}
-        return {"link": f"relic5://{target['month']}/{uid(target)}", "seq_link": tgt["seq_link"], "target": tgt, "notes": notes,
+        tgt = placed(clean(target)) if layer == "text" else clean(target) | {"seq": None, "seq_link": None, "at_link": None}
+        if hint is not None and tgt["seq"] is not None and hint != tgt["seq"]:
+            notes.append(f"the link said #{hint}, this message is #{tgt['seq']} now: opened the message")
+        return {"link": f"relic5://{target['month']}/{uid(target)}", "at_link": tgt.get("at_link"), "seq_link": tgt["seq_link"], "target": tgt, "notes": notes,
                 "parts": [clean(p) for p in parts], "before": before_rows, "after": after_rows, "raw": None, "layer": layer}
 
     def _neighbours(self, t: Json, before: int, after: int) -> tuple[list[Json], list[Json]]:
@@ -542,15 +570,19 @@ class Relic5:
             for r in rows:
                 r["text"] = whole.get(r["msgkey"], r["text"])
         names = self._names({r["sid"] for r in rows if r["sid"]})
+        seqs = self._seqs(rows)
         for r in rows:
             r["session_name"] = names.get(r["sid"])
             r["link"] = f"relic5://{r['month']}/{r['msgkey']}"
+            at = seqs.get((r["sid"] or "", r["msgkey"]))
+            r["seq"], r["at_link"] = at, msg_link(r["month"], r["msgkey"], at) if at is not None else None   # #372
         return {"rows": rows, "newest": rows[0]["ts"] if rows else None}
 
     # ---- sessions ----
     def sessions(self, repo: str | None = None, since: str | None = None, until: str | None = None, limit: int | None = None,
                  via: str | None = None, chat: str | None = None, from_user: str | None = None, by_repo: bool = False,
-                 home: str | None = None) -> Json:
+                 home: str | None = None, engine: str | None = None, machine: str | None = None,
+                 with_children: bool = False) -> Json:
         meta = self._meta()
         if not meta:
             raise NotFound("no sessions on the hub: push relic-scan's meta/sessions.parquet")
@@ -566,7 +598,7 @@ class Relic5:
             if v and not self.meta_has(col):
                 raise UsageError(f"{col} is not in the index yet (needs a newer relic-scan meta on some machine)")
         for cond, v in (("proj ILIKE ? ESCAPE '\\'", repo and repo_pattern(repo)), ("last_ts >= ?", lo), ("first_ts <= ?", hi),
-                        ("via ILIKE ? ESCAPE '\\'", via and like(via)), ("chat ILIKE ? ESCAPE '\\'", chat and like(chat)),
+                        ("engine = ?", engine), ("machine = ?", machine), ("via ILIKE ? ESCAPE '\\'", via and like(via)), ("chat ILIKE ? ESCAPE '\\'", chat and like(chat)),
                         ("from_user ILIKE ? ESCAPE '\\'", from_user and like(from_user))):
             if v:
                 where.append(cond)
@@ -587,10 +619,17 @@ class Relic5:
                            coalesce(sum(n_rows) FILTER (parent_sid IS NOT NULL), 0)::BIGINT AS se FROM {meta} WHERE {w_all}""", params)[0]
         rows = self._rows(f"""SELECT s.*, (SELECT count(*) FROM {meta} c WHERE c.parent_sid = s.sid) AS children
                               FROM {meta} s WHERE {w} ORDER BY last_ts DESC NULLS LAST LIMIT ?""", params + [limit or DEFAULT_LIMIT])
-        names = self._names({r["sid"] for r in rows})
+        kids: dict[str, list[Json]] = {}
+        if with_children and rows:   # the sub-agents under each listed session, oldest first (the Sessions page nests them)
+            ph = ", ".join("?" for _ in rows)
+            for k in self._rows(f"SELECT * FROM {meta} WHERE parent_sid IN ({ph}) ORDER BY first_ts", [r["sid"] for r in rows]):
+                kids.setdefault(k["parent_sid"], []).append(k)
+        names = self._names({r["sid"] for r in rows} | {k["sid"] for ks in kids.values() for k in ks})
         rows = [r | {"name": names.get(r["sid"])} for r in rows]
+        sessions = [self._session_row(r) | ({"subagents": [self._session_row(k | {"name": names.get(k["sid"])}) | {"parent": k["parent_sid"]}
+                                                          for k in kids.get(r["sid"], [])]} if with_children else {}) for r in rows]
         out: Json = {"total": total, "counted": "top-level sessions only (no parent_sid); subagents fold into children",
-                     "events": int(events), "sessions": [self._session_row(r) for r in rows],
+                     "events": int(events), "sessions": sessions,
                      "all": {"sessions": a["n"], "events": int(a["e"]), "subagents": a["sn"], "subagent_events": int(a["se"])}}
         if by_repo:   # the same window and filters, counted per repo; a session with no repo (Codex) counts by its tenant
             repos = self._rows(f"""SELECT coalesce(proj, '(no repo) ' || coalesce(cat, '?')) AS repo, count(*) AS sessions,

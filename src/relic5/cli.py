@@ -28,14 +28,15 @@
                                   a change only from the hub itself or Nat's tailnet (no token is sent)
   relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]     any machine, over tailscale
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
-  relic5 show <uid | relic5://… | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
+  relic5 show <uid | relic5://… | relic5://<YYYY-MM>/<msgkey>#<seq> | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
   relic5 --version
-  relic5 conversation <session> [--tools] [--role user] [--offset 0] [--limit 0]   the whole session, every turn in full
+  relic5 conversation <session> [--tools] [--role user] [--offset 0] [--limit 0] [--max-chars N] [--max-message-chars N] [--no-fold]
+                                the whole session, every turn in full unless capped; a page ends with `next: --offset N` or `End of transcript.`
   relic5 readings [--since D] [--until D] [--grain day|3h|1h|15m] [--model zai] [--q words] [--limit 20]
                                   what gb300 / z.ai made of each window (relic-extract's readings on the hub)
   relic5 readings --kind sessions [--q words]   one reading per whole session (relic-extract session_readings.py)
   relic5 handoff <session> [--role user]   paste-ready block for a new session's first prompt (relic3 tail --handoff)
-  relic5 context [--project PATH] [--days 14] [--limit 5] [--json]   where the last sessions of this repo left off
+  relic5 context [--repo PATH] [--days 14] [--limit 5] [--json]   where the last sessions of this repo left off
                                   (default: the git repo of the current folder; a worktree counts as its repo): short
                                   plain text for a new session's start; prints nothing and exits 0 when the hub is down
   relic5 chain <session> [--before 3] [--after 3] [--scope auto|worktree|repo|branch] [--gap-hours 6]
@@ -48,6 +49,8 @@
                                   the skills a human typed (/name, $name): prompts, sessions, launched, months
   relic5 skills --sessions [...]  one row per session, newest first, with the skills typed in it
   relic5 skills --session <S>     one session's prompts that typed a skill, in order
+  relic5 skills --drift [--machine M] [--contains S]
+                                  the skills whose SKILL.md differs between machines: each version's hash and which machines hold it
   relic5 skills --ai [...]        the skills an AI launched on its own (no human /name first), by model and project
   relic5 pending                  what is not searchable yet: stale months (BM25), chunks without vectors, push lag
   relic5 tail [--session S] [--machine M] [--n 50] [-f] [--full]   the newest messages as they land, users and agents
@@ -60,7 +63,8 @@
 Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795),
 RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
 hub; a hub with no token line gets none, which loopback and the owner's tailnet need none of).
-No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly;
+No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly
+(and say so on stderr, with the store's newest row), unless ~/.config/relic5/hub-url names a hub on another machine;
 --hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp`, `status` and `context` ask
 the hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
 Hub settings: RELIC5_ROOT (default ~/relic5), RELIC5_TOKENS (default ~/.config/relic5/tokens: `<machine> <token>` lines).
@@ -176,6 +180,12 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
     if local.local_first(path):
         return _local(path, params, local.DEFAULT_WHY)
     import io
+    # asked by default (no --hub, no RELIC5_URL), so a store here may answer when the hub does not
+    elsewhere = not local.hub_forced() and "RELIC5_URL" not in os.environ and local.hub_elsewhere() and local.has_store()
+    if elsewhere and path not in local.HUB_FIRST:   # #386: do not wait a minute for a hub that is switched off
+        no = local.hub_connects(URL)
+        if no:
+            return _local(path, params, f"hub unreachable ({URL}): {no}")
     tok = _client.token_for(URL)   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     url = URL.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
@@ -188,8 +198,10 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
             if not _client.hub_json(body):
                 return _local(path, params, f"hub answered {ex.code} (not relic5): read the local store")
             # ... or status / context, asked first by default, was refused: the store answers it as well
-            if ex.code in (401, 403) and path in local.HUB_FIRST and not local.hub_forced() and "RELIC5_URL" not in os.environ:
-                return _local(path, params, f"hub answered {ex.code}: read the local store")
+            # (#386: so is any read sent to a hub on another machine; each request decides for itself)
+            if ex.code in (401, 403) and not local.hub_forced() and "RELIC5_URL" not in os.environ \
+                    and (path in local.HUB_FIRST or elsewhere):
+                return _local(path, params, f"hub answered {ex.code}: read the local store", refused=ex.code)
         raise urllib.error.HTTPError(ex.url, ex.code, ex.msg, ex.hdrs, io.BytesIO(body)) from None
     except urllib.error.URLError as ex:   # never reached the hub (refused, no route, connect timeout)
         if local.has_store():
@@ -203,10 +215,12 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
     return out
 
 
-def _local(path: str, params: dict[str, str], why: str) -> Json:
-    """The same route answered from this machine's store; an error is raised as the hub's would be (same text, same exit)."""
+def _local(path: str, params: dict[str, str], why: str, refused: int = 0) -> Json:
+    """The same route answered from this machine's store; an error is raised as the hub's would be (same text, same exit).
+    It says so on stderr, with the store's newest row (#386)."""
     import io
     from . import local
+    print(local.notice(why, refused), file=sys.stderr)
     status, body = local.Reader().get(path, list(params.items()))
     MODE.clear()
     MODE.update(used="local", why=why, root=local.root())
@@ -246,7 +260,12 @@ def context_project(value: str | None) -> str:
 def _context(rest: list[str], as_json: bool) -> None:
     """relic5 context: never fails a session start. Bad flags exit 2; a hub that is down, slow or refuses prints one
     line on stderr and nothing on stdout, exit 0."""
-    p = {"project": context_project(_opt(rest, "--project")), "days": _opt(rest, "--days", "14"), "limit": _opt(rest, "--limit", "5")}
+    if rest and rest[0] == "install-hook":   # the SessionStart hook into a settings file named with --settings (#370)
+        from .context_hook import install
+        sys.exit(install(rest[1:]))
+    project = _opt(rest, "--project")
+    repo = _opt(rest, "--repo")   # --repo is --project's other name (#370)
+    p = {"project": context_project(project or repo), "days": _opt(rest, "--days", "14"), "limit": _opt(rest, "--limit", "5")}
     for k in ("days", "limit"):
         if not p[k].isdigit() or (k == "limit" and int(p[k]) < 1):
             print(f"relic5: --{k} must be a whole number" + (" >= 1" if k == "limit" else ""), file=sys.stderr)
@@ -286,14 +305,30 @@ def _left_out(r: Json) -> str:
     return f" ({', '.join(parts)} left out: --all shows them)" if parts else ""
 
 
-def _line(h: Json, width: int = 110) -> str:
-    txt = " ".join((h.get("text_snippet") or h.get("text") or "").split())[:width]
+def _marked(txt: str, marks: list[list[int]], on: bool) -> str:
+    """The snippet with its query terms in bold when the output is a terminal (#354); the plain text otherwise."""
+    if not on:
+        return txt
+    out, at = "", 0
+    for a, b in marks:
+        if a >= len(txt):
+            break
+        out += txt[at:a] + "\x1b[1;33m" + txt[a:b] + "\x1b[0m"
+        at = min(b, len(txt))
+    return out + txt[at:]
+
+
+def _line(h: Json, width: int = 110, color: bool | None = None) -> str:
+    raw = h.get("text_snippet") or h.get("text") or ""
+    txt = " ".join(raw.split())[:width]
+    marks = h.get("snippet_marks") if " ".join(raw.split()) == raw else None   # marks index the snippet as sent
+    txt = _marked(txt, [[a, min(b, width)] for a, b in marks or [] if a < width], sys.stdout.isatty() if color is None else color)
     who = ",".join(h.get("machines") or [])
     return f"{_th(h.get('ts'))}  {who:<7} {h.get('role') or '':<9} {(h.get('session_uuid') or '')[:8]}  {txt}"
 
 
 SEARCH_FLAGS = ("with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch",
-                "home", "title", "tier")
+                "home", "title", "tier", "recency")
 """`relic5 search`'s options, as relic_search takes them (#316, #317): anything else that starts with -- is refused."""
 
 USAGE = {ln.split()[1]: re.split(r" {3,}", ln.strip())[0] for ln in (__doc__ or "").splitlines()
@@ -546,6 +581,8 @@ def _main(argv: list[str] | None = None) -> None:
         else:
             for h in r["hits"]:
                 print(_line(h))
+                if h.get("at_link"):
+                    print(f"{'':>9}{h['at_link']}")   # #372: the link that opens at this message
             more = ""
             if r.get("next_cursor"):   # #317: the next page, as a command to run
                 import shlex
@@ -563,6 +600,8 @@ def _main(argv: list[str] | None = None) -> None:
             for x in r.get("before") or []:
                 print(f"   {x['ts_th'][:16].replace('T', ' ')} {x['role']}: {' '.join((x.get('text') or '').split())[:200]}")
             print(f"── {t['ts_th'][:16].replace('T', ' ')} {t['role']}  {t.get('sid') or ''}  {t.get('src_path') or ''}:{t.get('src_line') or ''}")
+            if r.get("at_link"):
+                print(f"   {r['at_link']}")
             print("".join(x.get("text") or "" for x in r.get("parts") or [t]).rstrip() + "\n")
             for x in r.get("after") or []:
                 print(f"   {x['ts_th'][:16].replace('T', ' ')} {x['role']}: {' '.join((x.get('text') or '').split())[:200]}")
@@ -572,6 +611,11 @@ def _main(argv: list[str] | None = None) -> None:
             p["tools"] = "1"
         if who := _opt(rest, "--role"):
             p["role"] = who
+        for flag, key in (("--max-chars", "max_chars"), ("--max-message-chars", "max_message_chars")):
+            if val := _opt(rest, flag):
+                p[key] = val
+        if "--no-fold" in rest:
+            p["fold"] = "0"
         off, total = int(p["offset"]), None
         while True:
             r = call("/api/conversation", p | {"offset": str(off), "limit": p["limit"] if p["limit"] != "0" else "1000"})
@@ -586,7 +630,8 @@ def _main(argv: list[str] | None = None) -> None:
                     print(f"   {t['ts_th'][11:16]} {t['name']}: {t['text']}")
                 else:
                     print(f"── {t['ts_th'][:16].replace('T', ' ')} {t['role']}\n{(t['text'] or '').rstrip()}\n")
-            if p["limit"] != "0" or r["next_offset"] is None:
+            if p["limit"] != "0" or int(p.get("max_chars") or 0) > 0 or r["next_offset"] is None:   # a budget is one page, not a total to page through
+                print(f"next: --offset {r['next_offset']}" if r["next_offset"] is not None else r.get("hint") or "")
                 break
             off = r["next_offset"]
     elif cmd == "readings":
@@ -723,12 +768,15 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "skills":   # #299
         rest2 = list(rest)
         p = {k: o for k in ("since", "until", "project", "machine", "contains", "top", "session") if (o := _opt(rest2, "--" + k))}
-        for k in ("sessions", "all", "auto", "ai"):
+        for k in ("sessions", "all", "auto", "ai", "drift"):
             if "--" + k in rest2:
                 p[k] = "1"
         r = call("/api/skills", p)
         if as_json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
+        elif "drifted" in r:   # #374
+            from .skills_drift import render
+            print("\n".join(render(r)))
         elif "total_ai" in r:
             n, a = r["total_launched"], r["total_ai"]
             print(f"skills an AI launched on its own{' since ' + r['since'] if r.get('since') else ''}"
@@ -843,7 +891,13 @@ def _main(argv: list[str] | None = None) -> None:
         print("engine py   (the Python CLI)\nthis build has: py")
     elif cmd == "doctor":
         from . import doctor
-        sys.exit(doctor.main(rest, lambda: call("/api/status", {})))
+        from . import local
+
+        def store() -> Json | None:   # #386: a store here while the hub is elsewhere, and the hub answered
+            if MODE.get("used") != "hub" or not (local.hub_elsewhere() and local.has_store()):
+                return None
+            return {"root": local.root(), "newest_ts": local.newest(machine=doctor.this_machine()), "newest_all": local.newest()}
+        sys.exit(doctor.main(rest, lambda: call("/api/status", {}), store))
     elif cmd == "status":
         r = call("/api/status", {})
         print(json.dumps({"mode": dict(MODE) | {"engine": "py"}, **r}, ensure_ascii=False, indent=1))   # the Python CLI: py only

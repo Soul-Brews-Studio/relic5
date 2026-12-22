@@ -9,6 +9,9 @@ os.environ.setdefault("RELIC5_SWR", "0")   # tests read what they just wrote; sw
 # request counts (test_api::test_every_request_is_timed_and_written saw /api/status twice on CI, 2026-12-21).
 os.environ.setdefault("RELIC5_WARM", "0")
 import tempfile
+# never the real ~/.config/relic5/hub-url or machine name: where the hub lives decides who answers a read (#386)
+os.environ["RELIC5_HUB_URL_FILE"] = os.path.join(tempfile.mkdtemp(), "hub-url")
+os.environ.pop("RELIC5_URL", None)
 os.environ["RELIC5_SEEN_JSON"] = os.path.join(tempfile.mkdtemp(), "seen.json")   # never the real ~/.config/relic5
 
 COLS = ["key", "msgkey", "chunk", "month", "sid", "ts", "ts_th", "engine", "role", "type", "kind", "name", "cat", "text"]

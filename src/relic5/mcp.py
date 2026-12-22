@@ -31,6 +31,7 @@ SEARCH_PROPS = {
     "query": {**STR, "description": "BM25 (ICU tokens, Thai inside words works): ANY term matches and hits are ranked, so "
               "every extra word widens the result. BM25 finds TOPICS, not facts: for 'did I already do X' search the most unique "
               "literal string (an id, a filename, an error), not topic words (relic3's measured advice). With semantic: meaning."},
+    "recency": {"type": "number", "minimum": 0, "maximum": 10, "description": "recency weight: score x (1 + w * 0.5^(age/30d)); 0 (default) is off"},
     "sort": {**STR, "enum": ["relevant", "newest"], "description": "relevant (default) | newest: the most relevant 600, newest first"},
     "horizon": {**STR, "description": "7d | 15d | 1m | 3m | archive: search only that window. Default (none): widen 7d -> 15d -> 1m -> 3m -> archive until 10 hits, then add the best older hits after them (older_hits, note), so every month is searched; exclusive with since/until"},
     "since": {**STR, "description": "YYYY-MM-DD (from 00:00 of that day in Bangkok, +07), an ISO time, or Nd/Nh/Nm before now (1m = one minute)"},
@@ -57,6 +58,7 @@ SEARCH_PROPS = {
 PARENT = {**STR, "description": "trace.id of the call this one follows from (a search you are narrowing, the search whose hit you "
           "open): the hub links them into one trace chain, read back with relic_trace. Every result carries trace {id, root, parent}"}
 SEARCH_PROPS["parent"] = PARENT
+CONV_CHARS, CONV_MESSAGE_CHARS = 30000, 4000   # relic_conversation page budget (#371); 0 = no limit
 TOOLS = [
     {"name": "relic_search", "description": "Search every machine's history on the relic5 hub: BM25 over ICU tokens (Thai-aware), widening "
      "7d → 15d → 1m → 3m → archive until 10 hits; semantic=true is a separate mode (never blended unless hybrid=true). "
@@ -64,24 +66,38 @@ TOOLS = [
      "layer `self`: with=tools and with=all leave them out, with=self searches them.",
      "inputSchema": {"type": "object", "properties": SEARCH_PROPS, "required": ["query"], "additionalProperties": False}},
     {"name": "relic_show", "description": "Show one message (msgkey | relic5:// link | relic5://session/<sid>#<seq> | session id + seq) "
-     "with its neighbours in the session. Search hits and show results carry seq_link, the relic5://session/<sid>#<seq> of each message.",
-     "inputSchema": {"type": "object", "properties": {"id": STR, "seq": INT, "before": INT, "after": INT, "parent": PARENT}, "required": ["id"],
+     "with its neighbours in the session. Search hits and show results carry seq_link, the relic5://session/<sid>#<seq> of each message, "
+     "and at_link, the same place on the month link: relic5://<YYYY-MM>/<msgkey>#<seq> (the msgkey is exact, the seq a hint). nearest: a seq "
+     "past the session's last message opens the last one instead of failing. On the hub, /r/<link> opens a link in the page.",
+     "inputSchema": {"type": "object", "properties": {"id": STR, "seq": INT, "before": INT, "after": INT, "nearest": {"type": "boolean"}, "parent": PARENT}, "required": ["id"],
                      "additionalProperties": False}},
     {"name": "relic_sessions", "description": "List top-level sessions, newest first. Subagent and workflow-agent sessions are not listed: each folds "
                     "into its parent's `children` count, so `total` is smaller than relic-scan's session count (it counts every tier).",
      "inputSchema": {"type": "object", "properties": {"repo": STR, "since": STR, "until": STR, "limit": INT,
                      "via": SEARCH_PROPS["via"], "chat": SEARCH_PROPS["chat"], "from_user": SEARCH_PROPS["from_user"], "parent": PARENT,
                      "home": SEARCH_PROPS["home"],
+                     "engine": {"type": "string", "description": "claude | codex"}, "machine": {"type": "string", "description": "the machine the session was pushed from, exact name (m5, white)"},
+                     "with_children": {"type": "boolean", "description": "put each session's sub-agents under it as `subagents` (the Sessions page)"},
                      "by_repo": {"type": "boolean", "description": "also return repos: sessions and events per repo for the same window and filters, most first (a session with no repo counts as '(no repo) <tenant>')"}},
                      "additionalProperties": False}},
     {"name": "relic_session", "description": "Resolve a session id prefix to its session record and subagent tree.",
      "inputSchema": {"type": "object", "properties": {"id": STR, "parent": PARENT}, "required": ["id"], "additionalProperties": False}},
-    {"name": "relic_conversation", "description": "One session's whole conversation in order, every turn in full: the human's "
+    {"name": "relic_conversation", "description": "One session's conversation in order: the human's "
      "turns and the agent's replies (a prompt Claude Code stored twice shows once); tools=true also puts each tool call between "
      "them (name, what the agent said it was doing, the command or file; results are not on the hub). Long sessions page: "
-     "pass next_offset back as offset. role: user | assistant | tool; since/until: Bangkok time 'YYYY-MM-DDTHH:MM'.",
+     "pass next_offset back as offset. role: user | assistant | tool; since/until: Bangkok time 'YYYY-MM-DDTHH:MM'. "
+     "A page stops at max_chars (default 30000) of text and each message is cut at max_message_chars (default 4000, marked "
+     "[…+N chars]; every turn has n, its offset: read a cut one whole with max_message_chars=0, limit=1, offset=n, plus fold_tools=false for a tool call); tool "
+     "calls are one line each unless fold_tools=false. Every page ends with hint: `next: offset=N` (pass N as offset) or "
+     "`End of transcript.` Offsets count turns of this filtered list, not the message seq of relic_show. Pass 0 to a budget for no limit.",
      "inputSchema": {"type": "object", "properties": {"id": STR, "offset": INT, "limit": INT, "role": STR, "since": STR, "until": STR,
-                     "tools": {"type": "boolean"}, "parent": PARENT}, "required": ["id"], "additionalProperties": False}},
+                     "tools": {"type": "boolean"}, "max_chars": INT, "max_message_chars": INT, "fold_tools": {"type": "boolean"},
+                     "parent": PARENT}, "required": ["id"], "additionalProperties": False}},
+    {"name": "relic_handoff", "description": "A paste-ready block for a new session's first prompt: the human's turns of one "
+     "session in order (with the agent's reply before each, shortened) under a header with the turn count, span and gaps. "
+     "user_only=true leaves the agent's lines out. Same text as `relic5 handoff`.",
+     "inputSchema": {"type": "object", "properties": {"id": STR, "user_only": {"type": "boolean"}, "parent": PARENT},
+                     "required": ["id"], "additionalProperties": False}},
     {"name": "relic_recap", "description": "What happened in one session, short: the human's last turns (limit, default 20; "
      "0 = all), the tools that ran (counts), the files edited, how it ended (the agent's last reply), and when relic-extract "
      "has read it, the model's reading of the whole session (focus, work, how it ended, open items) and a display_title "
@@ -166,11 +182,11 @@ TOOLS = [
      "a skill, in order. ai=true: the skills an AI launched ON ITS OWN (a Skill tool call with no human /name typed "
      "before it in that session), per skill launched / ai / share / never_typed / before_typed, plus by_model, "
      "by_project and by_month. Filters since/until, project, machine, contains (a substring of the skill name, e.g. "
-     "'book'); top (default 30); all=true keeps unknown /words; auto=true keeps scheduled runs.",
+     "'book'); top (default 30); all=true keeps unknown /words; auto=true keeps scheduled runs. drift=true: skills whose SKILL.md differs between machines (hash of the config layer), per skill its versions and which machines hold each; read-only.",
      "inputSchema": {"type": "object", "properties": {"since": STR, "until": STR, "project": STR, "machine": STR, "contains": STR,
                                                       "top": INT, "sessions": {"type": "boolean"}, "session": STR,
                                                       "all": {"type": "boolean"}, "auto": {"type": "boolean"},
-                                                      "ai": {"type": "boolean"}},
+                                                      "ai": {"type": "boolean"}, "drift": {"type": "boolean"}},
                      "additionalProperties": False}},
     {"name": "relic_team", "description": "Sessions started per project per Bangkok day over the last N days (default 90), "
      "and which projects ran on the same days (pairs): who worked with whom, for a timeline or a co-activity chart.",
@@ -293,6 +309,16 @@ def _check(args: Iterable[str], allowed: list[str]) -> None:
     for k in args:
         if k not in allowed:
             raise UsageError(f"unknown argument {json.dumps(k)} (allowed: {', '.join(allowed) or 'none'})")
+
+
+def _num(a: Json, k: str) -> float:
+    v = a.get(k, 0)
+    try:   # the HTTP route hands query-string values over as text
+        if isinstance(v, bool):
+            raise ValueError
+        return float(v)
+    except (TypeError, ValueError):
+        raise UsageError(f"{k} must be a number")
 
 
 def _str(a: Json, k: str) -> str | None:
@@ -424,29 +450,38 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
                          vector=vec, model=_str(a, "model") if vec is not None else None,
                          hybrid=bool(a.get("hybrid")) and vec is not None, sort=_str(a, "sort"), cwd=_str(a, "cwd"), branch=_str(a, "branch"), title=_str(a, "title"),
                          via=_str(a, "via"), chat=_str(a, "chat"), from_user=_str(a, "from_user"), home=_str(a, "home"),
+                         recency=_num(a, "recency"),
                          min_chars=_int(a, "min_chars") if vec is not None else None)
         if note:   # keep the search's own note (older hits) after this one; never overwrite it (regression of #20)
             r = r | {"note": note + (f" · {r['note']}" if r.get("note") else "")}
         return r
     if name == "relic_show":
-        _check(a, ["id", "seq", "before", "after"])
+        _check(a, ["id", "seq", "before", "after", "nearest"])
         before, after = _int(a, "before"), _int(a, "after")
         return relic.show(_str(a, "id"), seq=_int(a, "seq"), before=min(2 if before is None else before, 50),
-                          after=min(2 if after is None else after, 50))
+                          after=min(2 if after is None else after, 50), nearest=a.get("nearest") is True)
     if name == "relic_sessions":
-        _check(a, ["repo", "since", "until", "limit", "via", "chat", "from_user", "by_repo", "home"])
+        _check(a, ["repo", "since", "until", "limit", "via", "chat", "from_user", "by_repo", "home", "engine", "machine", "with_children"])
         return relic.sessions(repo=_str(a, "repo"), since=_str(a, "since"), until=_str(a, "until"), limit=min(_int(a, "limit") or DEFAULT_LIMIT, 500),
                               via=_str(a, "via"), chat=_str(a, "chat"), from_user=_str(a, "from_user"), by_repo=a.get("by_repo") is True,
-                              home=_str(a, "home"))
+                              home=_str(a, "home"), engine=_str(a, "engine"), machine=_str(a, "machine"),
+                              with_children=a.get("with_children") is True)
     if name == "relic_session":
         _check(a, ["id"])
         return relic.session(_str(a, "id"))
     if name == "relic_conversation":
         from .recap import conversation
-        _check(a, ["id", "offset", "limit", "role", "since", "until", "tools"])
-        lim = _int(a, "limit", 1)
+        _check(a, ["id", "offset", "limit", "role", "since", "until", "tools", "max_chars", "max_message_chars", "fold_tools"])
+        lim, mc, mm = _int(a, "limit", 1), _int(a, "max_chars", 0), _int(a, "max_message_chars", 0)
         return conversation(relic, _str(a, "id") or "", offset=_int(a, "offset") or 0, limit=min(lim or 200, 1000),
-                            tools=a.get("tools") is True, role=_str(a, "role"), since=_str(a, "since"), until=_str(a, "until"))
+                            tools=a.get("tools") is True, role=_str(a, "role"), since=_str(a, "since"), until=_str(a, "until"),
+                            max_chars=(0 if mm == 0 and lim == 1 else CONV_CHARS) if mc is None else mc,   # default budget, except a whole re-read
+                            max_message_chars=CONV_MESSAGE_CHARS if mm is None else mm,
+                            fold_tools=a.get("fold_tools") is not False)
+    if name == "relic_handoff":
+        from .recap import handoff
+        _check(a, ["id", "user_only"])
+        return handoff(relic, _str(a, "id") or "", user_only=a.get("user_only") is True)
     if name == "relic_recap":
         from .recap import recap
         _check(a, ["id", "limit"])
@@ -518,13 +553,13 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
                               min(_int(a, "top", 1) or 30, 500))
     if name == "relic_skills":
         from . import skills
-        _check(a, ["since", "until", "project", "machine", "contains", "top", "sessions", "session", "all", "auto", "ai"])
-        for k in ("sessions", "all", "auto", "ai"):
+        _check(a, ["since", "until", "project", "machine", "contains", "top", "sessions", "session", "all", "auto", "ai", "drift"])
+        for k in ("sessions", "all", "auto", "ai", "drift"):
             if a.get(k) is not None and not isinstance(a[k], bool):
                 raise UsageError(f"{k} must be true or false")
         return skills.skills(relic, _str(a, "since"), _str(a, "until"), _str(a, "project"), _str(a, "machine"), _str(a, "contains"),
                              min(_int(a, "top", 1) or 30, 1000), bool(a.get("sessions")), _str(a, "session"),
-                             bool(a.get("all")), bool(a.get("auto")), bool(a.get("ai")))
+                             bool(a.get("all")), bool(a.get("auto")), bool(a.get("ai")), bool(a.get("drift")))
     if name == "relic_team":
         from . import family
         _check(a, ["days"])

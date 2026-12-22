@@ -70,10 +70,50 @@ fn flags(a: &mut Args, names: &[&str]) -> Result<P, Fail> {
     Ok(p)
 }
 
+/// _marked(txt, marks, on): the snippet with its query terms in bold yellow on a terminal (#354); plain text otherwise.
+/// Offsets are code points, as the hub counts them. Not compiled here (no cargo); built at merge.
+fn marked(txt: &str, marks: &[(usize, usize)], on: bool) -> String {
+    if !on {
+        return txt.to_string();
+    }
+    let chars: Vec<char> = txt.chars().collect();
+    let mut out = String::new();
+    let mut at = 0;
+    for &(a, b) in marks {
+        if a >= chars.len() {
+            break;
+        }
+        let b = b.min(chars.len());
+        out.extend(&chars[at..a]);
+        out.push_str("\x1b[1;33m");
+        out.extend(&chars[a..b]);
+        out.push_str("\x1b[0m");
+        at = b;
+    }
+    out.extend(&chars[at..]);
+    out
+}
+
 /// _line(h): one search hit on one line
 fn line(h: &Value, width: usize) -> String {
+    use std::io::IsTerminal;
     let src = if py::truthy(h.get("text_snippet")) { h.get("text_snippet") } else { h.get("text") };
-    let txt = head(&squash(&text(src)), width);
+    let raw = text(src);
+    let flat = squash(&raw);
+    // snippet_marks index the snippet as sent: dropped when the whitespace squash changed the text
+    let marks: Vec<(usize, usize)> = if flat == raw {
+        arr(h.get("snippet_marks"))
+            .iter()
+            .filter_map(|m| {
+                let p = m.as_array()?;
+                let (a, b) = (p.first()?.as_u64()? as usize, p.get(1)?.as_u64()? as usize);
+                if a < width { Some((a, b.min(width))) } else { None }
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    let txt = marked(&head(&flat, width), &marks, std::io::stdout().is_terminal());
     let who = arr(h.get("machines")).iter().map(s).collect::<Vec<_>>().join(",");
     format!(
         "{}  {} {} {}  {txt}",
@@ -85,8 +125,9 @@ fn line(h: &Value, width: usize) -> String {
 }
 
 /// `relic5 search`'s options, as relic_search takes them (cli.py SEARCH_FLAGS, #316, #317)
-const SEARCH_FLAGS: [&str; 15] =
-    ["with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch", "home", "title", "tier"];
+const SEARCH_FLAGS: [&str; 16] = [
+    "with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch", "home", "title", "tier", "recency",
+];
 
 /// shlex.quote: as is when only [A-Za-z0-9_@%+=:,./-], else in single quotes
 fn shell_quote(s: &str) -> String {
@@ -192,6 +233,18 @@ pub fn conversation(mut a: Args, json: bool) -> Result<(), Fail> {
             p.push(kv("role", who));
         }
     }
+    let mut budget = false;
+    for (flag, key) in [("--max-chars", "max_chars"), ("--max-message-chars", "max_message_chars")] {
+        if let Some(v) = a.opt(flag)? {
+            if !v.is_empty() {
+                budget = budget || (key == "max_chars" && v.parse::<i64>().map_or(false, |n| n > 0));
+                p.push(kv(key, v));
+            }
+        }
+    }
+    if a.has("--no-fold") {
+        p.push(kv("fold", "0"));
+    }
     let mut off: i64 = offset.parse().map_err(|_| Fail::Other("relic5: --offset must be a number".into(), 2))?;
     let mut total: Option<Value> = None;
     loop {
@@ -223,7 +276,12 @@ pub fn conversation(mut a: Args, json: bool) -> Result<(), Fail> {
             }
         }
         let next = g(&r, "next_offset")?;
-        if limit != "0" || next.is_null() {
+        // a --max-chars budget is one page, not a total to page through (python: cli.py)
+        if limit != "0" || budget || next.is_null() {
+            match next.as_i64() {
+                Some(n) => println!("next: --offset {n}"),
+                None => println!("{}", text(r.get("hint"))),
+            }
             break;
         }
         off = next.as_i64().ok_or_else(|| missing("next_offset"))?;
@@ -390,7 +448,15 @@ pub fn context_project(value: Option<String>) -> String {
 }
 
 pub fn context(mut a: Args, json: bool) -> Result<(), Fail> {
-    let project = context_project(a.opt("--project")?);
+    if a.0.first().map(String::as_str) == Some("install-hook") {
+        // the installer lives in the Python core (#370): hand the whole command over
+        let mut argv = vec!["context".to_string()];
+        argv.extend(a.0.iter().cloned());
+        crate::core::exec(&argv);
+    }
+    let project = a.opt("--project")?;
+    let repo = a.opt("--repo")?; // --repo is --project's other name (#370)
+    let project = context_project(project.or(repo));
     let days = a.opt_or("--days", "14")?;
     let limit = a.opt_or("--limit", "5")?;
     for (k, v) in [("days", &days), ("limit", &limit)] {

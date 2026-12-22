@@ -6,15 +6,17 @@ import { ago, bkk, clock, copyText } from "./format";
 import type { Queries, ShowResult, Status } from "./types";
 import { NavDrawer, Palette, Sidebar, TabBar, TopNav, type Layout, type HubState, type PaletteSession, type Theme, type View, VIEWS } from "./components/Shell";
 import { Drawer } from "./components/Drawer";
+import { Reader, ReaderActions } from "./components/Reader";
 import { Mark, Menu as MenuIcon, Search as SearchIcon } from "./components/Icons";
-import { cx, Loading, State } from "./components/ui";
+import { Btn, cx, Loading, State } from "./components/ui";
 import { Context, SearchView, shortRepo, type SearchState } from "./views/SearchView";
 import { Incidents } from "./components/Incidents";
 import { GlancePage } from "./views/GlancePage";
-import { readOpen, writeOpen, type OpenMsg } from "./openlink";
+import { landed, readOpen, writeOpen, type OpenMsg } from "./openlink";
 // Every view but Home and Search loads on first use, so the first page carries only those two (relic4-scan's
 // review, 2026-10-25: "fast"; the main JS had grown to 51.9 KB gz with all ten views in it).
 const MemoryView = lazy(() => import("./views/MemoryView").then(m => ({ default: m.MemoryView })));
+const SessionsView = lazy(() => import("./views/SessionsView").then(m => ({ default: m.SessionsView })));
 const HoursView = lazy(() => import("./views/HoursView").then(m => ({ default: m.HoursView })));
 const MapView = lazy(() => import("./views/MapView").then(m => ({ default: m.MapView })));
 const OraclesView = lazy(() => import("./views/OraclesView").then(m => ({ default: m.OraclesView })));
@@ -27,6 +29,7 @@ const CompareView = lazy(() => import("./views/CompareView").then(m => ({ defaul
 const IncidentsView = lazy(() => import("./views/IncidentsView").then(m => ({ default: m.IncidentsView })));
 const PerfView = lazy(() => import("./views/PerfView").then(m => ({ default: m.PerfView })));
 const SettingsView = lazy(() => import("./views/SettingsView").then(m => ({ default: m.SettingsView })));
+const SkillsView = lazy(() => import("./views/SkillsView").then(m => ({ default: m.SkillsView })));
 const StoreView = lazy(() => import("./views/StoreView").then(m => ({ default: m.StoreView })));
 
 const TABS = VIEWS.map(v => v.id).filter(v => v !== "home");
@@ -71,15 +74,20 @@ export function App() {
   const queries = usePoll<Queries>("/api/queries", 60000);
   const s = status.data;
   const sess = usePoll<{ sessions: { uuid: string | null; name?: string | null; repo?: string | null; endedAt?: string }[] }>("/api/sessions?limit=500", 120000);
-  const [reading, setReading] = useState<{ x: PaletteSession; seq?: number; r: ShowResult | null; err?: string } | null>(null);
+  const [reading, setReading] = useState<{ x: PaletteSession; seq?: number; r: ShowResult | null; err?: string; whole?: boolean } | null>(null);
   // a session from its first messages; with seq, one message of it with its neighbours, scrolled to and marked (#353)
   const openSession = (x: PaletteSession, seq?: number) => {
     setReading({ x, seq, r: null });
     const same = (v: { x: PaletteSession; seq?: number } | null) => !!v && v.x.sid === x.sid && v.seq === seq;
     const q = seq === undefined ? `id=${encodeURIComponent(x.sid)}&seq=0&before=0&after=14`
-      : `id=${encodeURIComponent(`relic5://session/${x.sid}#${seq}`)}&before=6&after=6`;
+      : `id=${encodeURIComponent(`relic5://session/${x.sid}#${seq}`)}&before=6&after=6&nearest=1`;
     get<ShowResult>(`/api/show?${q}`)
-      .then(r => setReading(v => same(v) ? { x, seq, r } : v)).catch(e => setReading(v => same(v) ? { x, seq, r: null, err: String(e.message ?? e) } : v));
+      .then(r => {
+        // a seq that is not a message (past the end) opens the nearest one: the page, the hash and the copied link then say that seq (#372)
+        const at = seq === undefined ? undefined : landed(seq, r.target);
+        if (at !== undefined && at !== seq) setSt(v => v.open?.sid === x.sid && v.open.seq === seq ? { ...v, open: { sid: x.sid, seq: at } } : v);
+        setReading(v => same(v) ? { x, seq: at, r } : v);
+      }).catch(e => setReading(v => same(v) ? { x, seq, r: null, err: String(e.message ?? e) } : v));
   };
   const closeReading = () => { setReading(null); setSt(v => v.open ? { ...v, open: null } : v); };
 
@@ -148,10 +156,13 @@ export function App() {
           <Suspense fallback={<Loading label="Loading the page" />}>
           {st.view === "live" && <LiveView machine={st.machine} role={st.search.role} machines={machines}
             setMachine={m => setSt(v => ({ ...v, machine: m }))} setRole={role => setSt(v => ({ ...v, search: { ...v.search, role } }))} on />}
+          {st.view === "sessions" && <SessionsView machine={st.machine} machines={machines} setMachine={m => setSt(v => ({ ...v, machine: m }))}
+            open={(sid, name, repo) => openSession({ sid, name, repo, ts: "" })} />}
           {st.view === "hours" && <HoursView on />}
           {st.view === "memory" && <MemoryView />}
           {st.view === "oracles" && <OraclesView />}
           {st.view === "family" && <FamilyView />}
+          {st.view === "skills" && <SkillsView />}
           {st.view === "map" && <MapView openSession={(sid, name, repo) => openSession({ sid, name, repo, ts: "" })}
             search={(q, session) => setSt(v => ({ ...v, view: "search", search: { ...v.search, q, session: session ?? "" } }))} />}
           {st.view === "connect" && <ConnectView />}
@@ -171,8 +182,11 @@ export function App() {
       <Palette open={palette} onClose={() => setPalette(false)} go={go} search={search} recent={recent} sessions={palSessions} openSession={openSession} />
       <Drawer open={!!reading} onClose={closeReading} title={reading ? <>{reading.x.repo ? <>{reading.x.repo} · </> : null}{reading.x.name}</> : ""}
         note={reading ? (reading.seq === undefined ? `relic5://session/${reading.x.sid} · the first messages` : `relic5://session/${reading.x.sid}#${reading.seq}`) : ""}
-        onCopy={() => reading && copyText(`relic5://session/${reading.x.sid}` + (reading.seq === undefined ? "" : `#${reading.seq}`))}>
-        {reading?.err ? <State error>{reading.err}</State> : reading?.r ? <Context r={reading.r} q="" /> : <Loading label="Reading the session" />}
+        onCopy={() => reading && copyText(`relic5://session/${reading.x.sid}` + (reading.seq === undefined ? "" : `#${reading.seq}`))}
+        actions={reading && <>
+          {reading.seq !== undefined && <Btn type="button" onClick={() => setReading(v => v && { ...v, whole: !v.whole })}>{reading.whole ? "Show the message" : "Whole session"}</Btn>}
+          <ReaderActions sid={reading.x.sid} /></>}>
+        {reading && (reading.seq === undefined || reading.whole) ? <Reader sid={reading.x.sid} /> : reading?.err ? <State error>{reading.err}</State> : reading?.r ? <Context r={reading.r} q="" /> : <Loading label="Reading the session" />}
       </Drawer>
     </div>
   );

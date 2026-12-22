@@ -128,13 +128,40 @@ def _call(name: str | None, text: str | None) -> str:
     return " · ".join(x for x in (str(what), " ".join(str(how).split())[:600]) if x)
 
 
+TOOL_LINE = 200   # a folded tool call (#371): one line, this many characters at most
+
+
+def _one_line(text: str | None, n: int) -> str:
+    t = " ".join((text or "").split())
+    return t if len(t) <= n else t[: n - 1] + "…"
+
+
+def _fold(t: Json) -> Json:
+    line = _one_line(t["text"], TOOL_LINE)
+    return t | {"text": line, "chars": len(t["text"])} if len(line) < len(t["text"] or "") else t | {"text": line}
+
+
+def _cut(t: Json, n: int) -> Json:
+    text, whole = t["text"] or "", t.get("chars") or len(t["text"] or "")
+    if t.get("truncated"):   # already cut once: measure the original, not the marker
+        text = text.rsplit(" […+", 1)[0]
+    if len(text) <= n:
+        return t
+    return t | {"text": text[:n] + f" […+{whole - n} chars]", "chars": whole, "truncated": True}
+
+
 def conversation(relic: "Relic5", ident: str, offset: int = 0, limit: int = 200, tools: bool = False,
-                 role: str | None = None, since: str | None = None, until: str | None = None) -> Json:
+                 role: str | None = None, since: str | None = None, until: str | None = None,
+                 max_chars: int = 0, max_message_chars: int = 0, fold_tools: bool = True, thinking: bool = False) -> Json:
     """The whole session in order, every turn whole (Nat, 2026-10-26: "get full conversation?"): the human's turns and
     the agent's replies, each once (_fold_repeats), and with tools=True each tool call between them (name, its
-    description, the command or file). Tool results are not on the hub (relic-scan keeps calls only). Pages by offset."""
+    description, the command or file); thinking=True adds the model's thinking blocks (role "thinking", #373, the web reader folds them).
+    Tool results are not on the hub (relic-scan keeps calls only). Pages by offset.
+    A small model's context is finite (#371): max_message_chars cuts one message (marked "[+N chars]"), max_chars stops the
+    page when the text so far reaches it (at least one turn always comes), tool calls are one line each unless fold_tools is
+    false, a cut turn can be read whole with max_message_chars=0, limit=1, offset=its "n", and every page ends with `hint`: "next: offset=N" or "End of transcript."."""
     sid, s = _resolve(relic, ident)
-    turns = [t | {"kind": "text"} for t in _turns(relic, sid)]
+    turns = [t | {"kind": "text"} for t in _turns(relic, sid)]   # "n" is set below, once filters have run
     if tools:
         src = relic.parts.source("tools")
         if src:
@@ -147,14 +174,42 @@ def conversation(relic: "Relic5", ident: str, offset: int = 0, limit: int = 200,
                     continue
                 seen.add((r["ts"], line))
                 turns.append({"role": "tool", "kind": "call", "name": r["name"], "ts": r["ts"], "ts_th": r["ts_th"], "text": line})
-            turns.sort(key=lambda t: (t["ts"] or "", 0 if t["kind"] == "text" else 1))
+    if thinking:
+        src = relic.parts.source("thinking")
+        if src:
+            from .query import folded
+            for r in relic._rows(f"""SELECT ts, ts_th, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, "sid = ?")}
+                                     GROUP BY msgkey, ts, ts_th ORDER BY ts""", [sid]):
+                if (r["text"] or "").strip():
+                    turns.append({"role": "thinking", "kind": "thinking", "ts": r["ts"], "ts_th": r["ts_th"], "text": r["text"]})
+    if tools or thinking:
+        turns.sort(key=lambda t: (t["ts"] or "", {"text": 0, "thinking": 1}.get(t["kind"], 2)))
     if role:
         turns = [t for t in turns if t["role"] == role]
     if since:
         turns = [t for t in turns if (t["ts_th"] or "") >= since or (t["ts"] or "") >= since]
     if until:
         turns = [t for t in turns if (t["ts_th"] or "")[: len(until)] <= until]
+    turns = [t | {"n": i} for i, t in enumerate(turns)]   # offset of this turn: re-read it with offset=n, limit=1
     page = turns[offset: offset + limit] if limit else turns[offset:]
+    if fold_tools:
+        page = [_fold(t) if t["kind"] == "call" else t for t in page]
+    if max_message_chars and max_message_chars > 0:
+        page = [_cut(t, max_message_chars) for t in page]
+    if max_chars and max_chars > 0:
+        kept: list[Json] = []
+        used = 0
+        for t in page:
+            n = len(t["text"] or "")
+            if kept and used + n > max_chars:
+                break
+            if not kept and n > max_chars:   # an explicit budget is always honoured
+                t = _cut(t, max_chars)
+                n = len(t["text"])
+            kept.append(t)
+            used += n
+        page = kept
     nxt = offset + len(page)
     return {"uuid": sid, "name": s.get("name"), "repo": s.get("repo"), "startedAt": s.get("startedAt"), "endedAt": s.get("endedAt"),
-            "total": len(turns), "offset": offset, "turns": page, "next_offset": nxt if nxt < len(turns) else None}
+            "total": len(turns), "offset": offset, "turns": page, "next_offset": nxt if nxt < len(turns) else None,
+            "hint": f"next: offset={nxt}" if nxt < len(turns) else "End of transcript."}

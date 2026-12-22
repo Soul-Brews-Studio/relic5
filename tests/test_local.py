@@ -58,6 +58,8 @@ QUERIES = [
     ("/api/conversation", [("id", "s1-aaaa"), ("tools", "1"), ("limit", "2")]),
     ("/api/recap", [("id", "s1-aaaa")]),
     ("/api/handoff", [("id", "s1-aaaa")]),
+    ("/api/export", [("id", "s1-aaaa")]),
+    ("/api/conversation", [("id", "s1-aaaa"), ("tools", "1"), ("thinking", "1")]),
     ("/api/tail", [("n", "3")]),
     ("/api/readings", []),
     ("/api/searched", [("q", "hub")]),
@@ -131,7 +133,9 @@ def test_cli_with_no_hub_running(hub, built):
     st = json.loads(cli("status", env={"RELIC5_ROOT": built, "RELIC5_LOCAL": "1"}).stdout)
     assert st["mode"] == {"used": "local", "why": "RELIC5_LOCAL=1", "root": built, "engine": "py"}
     bad = cli("show", "0" * 32, env={"RELIC5_ROOT": built})
-    assert bad.returncode == 2 and bad.stderr.startswith('relic5: 404 {"error":')
+    note, err = bad.stderr.split("\n", 1)   # #386: first the line that says the store answered, then the error
+    assert note.startswith(f"relic5: answered from this machine's store {built}, newest row ") and "hub unreachable" in note
+    assert bad.returncode == 2 and err.startswith('relic5: 404 {"error":')
 
 
 def test_core_local_call(built):
@@ -277,3 +281,116 @@ def test_readings_kind_sessions_over_http(hub, built):
     st, body = local.Reader(built).get("/api/readings", [("kind", "sessions")])
     assert st == 200 and strip(body) == strip(r)
     assert hub.get("/api/readings", params={"kind": "bogus"}, headers=H).status_code == 400
+
+
+def test_hub_elsewhere_rule(tmp_path, monkeypatch):
+    """#386: the hub-url file names another machine. Not without the file, not loopback, not this machine's own name,
+    not when RELIC5_URL overrules the file."""
+    f = tmp_path / "hub-url"
+    monkeypatch.setenv("RELIC5_HUB_URL_FILE", str(f))
+    monkeypatch.setenv("RELIC5_MACHINE", "m5")
+    monkeypatch.delenv("RELIC5_URL", raising=False)
+    assert not local.hub_elsewhere()   # no file
+    for line, want in [("http://m6.example.ts.net:8795", True), ("https://M6.example.ts.net:8796/", True), ("m6:8795", True),
+                       ("http://127.0.0.1:8795", False), ("http://localhost:8795", False), ("http://[::1]:8795", False),
+                       ("http://m5.example.ts.net:8795", False), ("http://M5:8795", False), ("", False),
+                       (f"http://{os.uname().nodename}:8795", False)]:
+        f.write_text(line + "\n")
+        assert local.hub_elsewhere() is want, line
+    f.write_text("http://m6.example.ts.net:8795\n")
+    monkeypatch.setenv("RELIC5_URL", "http://m6.example.ts.net:8795")
+    assert not local.hub_elsewhere()
+
+
+@pytest.fixture
+def elsewhere(built, tmp_path, monkeypatch):
+    """A store here, and a hub-url file that names a hub on another machine (m5 after the hub moved to m6)."""
+    from relic5 import cli as rcli
+    for k in ("RELIC5_URL", "RELIC5_LOCAL", "RELIC5_HUB"):
+        monkeypatch.delenv(k, raising=False)
+    f = tmp_path / "hub-url"
+    f.write_text("http://m6.example.ts.net:8795\n")
+    monkeypatch.setenv("RELIC5_HUB_URL_FILE", str(f))
+    monkeypatch.setenv("RELIC5_MACHINE", "m5")
+    monkeypatch.setenv("RELIC5_ROOT", built)
+    monkeypatch.setenv("RELIC5_TOKEN_FILE", str(tmp_path / "token"))
+    monkeypatch.setattr(rcli, "URL", "http://m6.example.ts.net:8795")
+    return rcli
+
+
+class _Answer:
+    def __init__(self, body): self.body = body
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self, *a): return json.dumps(self.body).encode()
+
+
+def test_hub_first_when_the_hub_is_elsewhere(elsewhere, built, monkeypatch, capsys):
+    """#386: the read goes to the hub and the store is not opened; --local still reads the store."""
+    rcli = elsewhere
+    asked = []
+    monkeypatch.setattr(local, "hub_connects", lambda url, timeout=None: None)
+    monkeypatch.setattr(rcli.urllib.request, "urlopen", lambda req, **k: asked.append(req.full_url) or _Answer({"hits": ["hub"]}))
+    monkeypatch.setattr(local.Reader, "get", lambda *a, **k: pytest.fail("read the store"))
+    assert not local.local_first("/api/search")
+    assert rcli.call("/api/search", {"q": "hub"}) == {"hits": ["hub"]}
+    assert asked == ["http://m6.example.ts.net:8795/api/search?q=hub"]
+    assert rcli.MODE == {"used": "hub", "why": "the default hub answered", "url": "http://m6.example.ts.net:8795"}
+    assert capsys.readouterr().err == ""
+    monkeypatch.undo()
+
+
+def test_the_store_answers_and_says_so_when_that_hub_is_down(elsewhere, built, monkeypatch, capsys):
+    """No connection in CONNECT_S: the store answers at once (no request is sent), and stderr names the store, its
+    newest row and the reason."""
+    rcli = elsewhere
+    monkeypatch.setattr(local, "hub_connects", lambda url, timeout=None: "timed out")
+    monkeypatch.setattr(rcli.urllib.request, "urlopen", lambda *a, **k: pytest.fail("asked the hub"))
+    r = rcli.call("/api/search", {"q": "hub"})
+    assert r["hits"] and rcli.MODE["used"] == "local"
+    err = capsys.readouterr().err
+    assert err.startswith(f"relic5: answered from this machine's store {built}, newest row 2026-")
+    assert err.rstrip().endswith("hub unreachable (http://m6.example.ts.net:8795): timed out") and err.count("\n") == 1
+
+
+def test_a_refusal_is_per_request_and_names_the_token_line(elsewhere, built, monkeypatch, capsys):
+    """The m6 hub answered 401 on /api/status and 200 on /api/search for m5 (2026-12-22): the status refusal must not
+    send the search to the old store. The refused request is answered by the store, with the fix on stderr."""
+    import io, urllib.error
+    rcli = elsewhere
+
+    def urlopen(req, **k):
+        if "/api/status" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", None, io.BytesIO(b'{"detail":"bad token"}'))
+        return _Answer({"hits": ["hub"]})
+    monkeypatch.setattr(local, "hub_connects", lambda url, timeout=None: None)
+    monkeypatch.setattr(rcli.urllib.request, "urlopen", urlopen)
+    st = rcli.call("/api/status", {})
+    assert rcli.MODE["used"] == "local" and "layout" in st
+    err = capsys.readouterr().err
+    assert "the hub refused this machine (401)" in err and "`http://m6.example.ts.net:8795 <token>`" in err
+    assert os.environ["RELIC5_TOKEN_FILE"] in err
+    assert rcli.call("/api/search", {"q": "hub"}) == {"hits": ["hub"]} and rcli.MODE["used"] == "hub"
+    assert capsys.readouterr().err == ""
+    # a refused read falls back too, and says the same
+    monkeypatch.setattr(rcli.urllib.request, "urlopen", lambda req, **k: (_ for _ in ()).throw(
+        urllib.error.HTTPError(req.full_url, 403, "Forbidden", None, io.BytesIO(b'{"error":"not allowed"}'))))
+    assert rcli.call("/api/search", {"q": "hub"})["hits"] and "refused this machine (403)" in capsys.readouterr().err
+    # asked for by name (--hub): the refusal is the answer, the store stays shut
+    monkeypatch.setenv("RELIC5_HUB", "1")
+    with pytest.raises(urllib.error.HTTPError):
+        rcli.call("/api/search", {"q": "hub"})
+
+
+def test_every_local_answer_says_so_on_stderr(built, monkeypatch, capsys):
+    """Also on the hub itself (the default, no hub-url file): one line, the store and its newest row; stdout untouched."""
+    from relic5 import cli as rcli
+    for k in ("RELIC5_URL", "RELIC5_LOCAL", "RELIC5_HUB"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("RELIC5_ROOT", built)
+    rcli.call("/api/search", {"q": "hub"})
+    out = capsys.readouterr()
+    assert out.out == "" and out.err == f"relic5: answered from this machine's store {built}, newest row " \
+        f"{local.newest()} ({local.age(local.newest())}): {local.DEFAULT_WHY}\n"
+    assert local.newest(machine="no-such-machine") is None and local.newest(str(built) + "-none") is None
+    assert local.age("2026-12-18T00:00:00Z", 1797552000 + 4 * 86400 + 5) == "4 d old"

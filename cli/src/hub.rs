@@ -177,9 +177,129 @@ pub fn hub_forced() -> bool {
 const DEFAULT_WHY: &str = "the default: a store is here, no hub needed (--hub or RELIC5_HUB=1 asks the hub)";
 
 /// The default (#311, local.py's local_first): this machine's store when one is here, unless the hub was asked for
-/// (--hub, RELIC5_HUB=1, an explicit RELIC5_URL). The HUB_FIRST routes ask the hub first.
+/// (--hub, RELIC5_HUB=1, an explicit RELIC5_URL) or lives on another machine (hub_elsewhere, #386). The HUB_FIRST
+/// routes ask the hub first.
 fn local_first(path: &str) -> bool {
-    !hub_forced() && std::env::var("RELIC5_URL").is_err() && !HUB_FIRST.contains(&path) && has_store()
+    !hub_forced() && std::env::var("RELIC5_URL").is_err() && !HUB_FIRST.contains(&path) && !hub_elsewhere() && has_store()
+}
+
+/// This machine's name for the hub: RELIC5_MACHINE, else ~/.config/relic5/machine, else the short hostname
+pub fn this_machine() -> String {
+    let file = expand(&std::env::var("RELIC5_MACHINE_FILE").unwrap_or_else(|_| "~/.config/relic5/machine".into()));
+    std::env::var("RELIC5_MACHINE")
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .or_else(|| std::fs::read_to_string(file).ok().and_then(|t| t.lines().next().map(|l| l.trim().to_string())).filter(|m| !m.is_empty()))
+        .unwrap_or_else(hostname)
+        .to_lowercase()
+}
+
+fn hostname() -> String {
+    let mut buf = [0u8; 256];
+    // SAFETY: gethostname writes at most buf.len() bytes into buf
+    let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    let name = if ok { String::from_utf8_lossy(&buf[..end]).to_string() } else { String::new() };
+    name.split('.').next().unwrap_or("").to_lowercase()
+}
+
+/// Does a hub-url line name a hub on another machine than this one (local.py hub_elsewhere): not loopback, not this
+/// machine's name, not the hostname
+pub fn names_another(line: &str, machine: &str, hostname: &str) -> bool {
+    let o = origin(line);
+    let host = o.split_once("://").map(|(_, h)| h).unwrap_or("");
+    let host = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host).trim_matches(['[', ']']);
+    if host.is_empty() || host == "localhost" || host == "::1" || host.starts_with("127.") {
+        return false;
+    }
+    let short = host.split('.').next().unwrap_or("");
+    short != machine.to_lowercase() && short != hostname.split('.').next().unwrap_or("").to_lowercase()
+}
+
+/// #386: the hub-url file names a hub on another machine (and RELIC5_URL does not overrule it). Then a store on this
+/// machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub.
+pub fn hub_elsewhere() -> bool {
+    if std::env::var("RELIC5_URL").is_ok_and(|u| !u.is_empty()) {
+        return false;
+    }
+    let Some(line) = std::fs::read_to_string(hub_url_file()).ok().and_then(|t| t.lines().next().map(|l| l.trim().to_string())) else {
+        return false;
+    };
+    !line.is_empty() && names_another(&line, &this_machine(), &hostname())
+}
+
+/// None when the hub's port accepts a connection within RELIC5_HUB_CONNECT_S (3 s), else why not
+fn hub_connects(u: &str) -> Option<String> {
+    use std::net::ToSocketAddrs;
+    let secs = std::env::var("RELIC5_HUB_CONNECT_S").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(3.0);
+    let o = origin(u);
+    let auth = o.split_once("://").map(|(_, h)| h).unwrap_or("").to_string();
+    let addrs = match auth.to_socket_addrs() {
+        Ok(a) => a.collect::<Vec<_>>(),
+        Err(e) => return Some(e.to_string()),
+    };
+    let mut why = "no address".to_string();
+    for a in addrs {
+        match std::net::TcpStream::connect_timeout(&a, Duration::from_secs_f64(secs)) {
+            Ok(_) => return None,
+            Err(e) => why = e.to_string(),
+        }
+    }
+    Some(why)
+}
+
+/// The newest text row the store's month manifests record (local.py newest): a few small JSON files, no query
+pub fn newest() -> Option<String> {
+    let mut best: Option<String> = None;
+    for e in std::fs::read_dir(std::path::Path::new(&root()).join("index")).ok()?.flatten() {
+        let Some(man) = std::fs::read_to_string(e.path().join("manifest.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
+            continue;
+        };
+        let Some(ms) = man.pointer("/streams/text/machines").and_then(Value::as_object) else { continue };
+        for v in ms.values() {
+            if let Some(ts) = v.get("newest_ts").and_then(Value::as_str) {
+                if best.as_deref().is_none_or(|b| ts > b) {
+                    best = Some(ts.to_string());
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Seconds since 1970 of `YYYY-MM-DDTHH:MM:SS...Z` (the stores' ts are UTC)
+fn epoch(ts: &str) -> Option<i64> {
+    let n = |a: usize, b: usize| ts.get(a..b)?.parse::<i64>().ok();
+    let (y, m, d, h, mi, s) = (n(0, 4)?, n(5, 7)?, n(8, 10)?, n(11, 13)?, n(14, 16)?, n(17, 19)?);
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    Some(days * 86400 + h * 3600 + mi * 60 + s)
+}
+
+pub fn age(ts: &str, now: i64) -> String {
+    let Some(t) = epoch(ts) else { return "of unknown age".into() };
+    let s = (now - t).max(0);
+    let n = if s >= 86400 { format!("{} d", s / 86400) } else if s >= 3600 { format!("{} h", s / 3600) } else { format!("{} min", s / 60) };
+    n + " old"
+}
+
+/// #386: the stderr line of every read the store answered (local.py notice: the same text)
+fn notice(why: &str, refused: u16) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let row = newest().map(|ts| format!("{ts} ({})", age(&ts, now))).unwrap_or_else(|| "unknown".into());
+    let mut out = format!("relic5: answered from this machine's store {}, newest row {row}: {why}", root());
+    if refused != 0 {
+        out += &format!(
+            "\n  the hub refused this machine ({refused}). To have the hub answer, give this machine a token: a line `{} <token>` in {}",
+            origin(&url()),
+            token_file()
+        );
+    }
+    out
 }
 
 /// Routes that ask the hub first even with a store here (local.py HUB_FIRST): status, and context (#352: every
@@ -247,6 +367,12 @@ pub fn engine() -> (&'static str, String) {
 /// The route answered by the Python core from this machine's store (relic5-core local-call): the same JSON, and on an
 /// error the same message and exit code as the hub's, printed by the core itself
 fn local(path: &str, params: &[(String, String)], why: String) -> Result<Value, Fail> {
+    local_after(path, params, why, 0)
+}
+
+/// local(), after the hub answered `refused` (401/403; 0: it was not asked or did not answer)
+fn local_after(path: &str, params: &[(String, String)], why: String, refused: u16) -> Result<Value, Fail> {
+    eprintln!("{}", notice(&why, refused));
     // --engine rs build: search answered in Rust when it can (native.rs); engine py (RELIC5_LOCAL_ENGINE=py, or
     // `relic5 engine py`) always asks the core
     #[cfg(feature = "native")]
@@ -309,16 +435,23 @@ pub fn call_within(path: &str, params: &[(String, String)], timeout_s: u64) -> R
             r => return r,
         }
     }
+    // asked by default (no --hub, no RELIC5_URL), so a store here may answer when the hub does not
+    let by_default = !hub_forced() && std::env::var("RELIC5_URL").is_err();
+    let elsewhere = by_default && hub_elsewhere() && has_store();
+    if elsewhere && !HUB_FIRST.contains(&path) {   // #386: do not wait a minute for a hub that is switched off
+        if let Some(no) = hub_connects(&url()) {
+            return local(path, params, format!("hub unreachable ({}): {no}", url()));
+        }
+    }
     // only this hub's own token (#324); none: the hub's tokenless doors decide (#323)
     match get(path, params, token_for(&url()), timeout_s) {
         Err(Fail::Unreachable(r)) if has_store() => local(path, params, format!("hub unreachable ({}): {r}", url())),
         // #326: something that is not relic5 answered (a proxy, the moved hub's stub) ...
         Err(Fail::Http(c, b)) if has_store() && !hub_json(&b) => local(path, params, format!("hub answered {c} (not relic5): read the local store")),
         // ... or status / context, asked first by default, was refused: the store answers it as well
-        Err(Fail::Http(c, _))
-            if has_store() && (c == 401 || c == 403) && HUB_FIRST.contains(&path) && !hub_forced() && std::env::var("RELIC5_URL").is_err() =>
-        {
-            local(path, params, format!("hub answered {c}: read the local store"))
+        // (#386: so is any read sent to a hub on another machine; each request decides for itself)
+        Err(Fail::Http(c, _)) if has_store() && (c == 401 || c == 403) && by_default && (HUB_FIRST.contains(&path) || elsewhere) => {
+            local_after(path, params, format!("hub answered {c}: read the local store"), c)
         }
         Ok(v) => {
             let why = if hub_forced() {
@@ -370,4 +503,37 @@ fn get(path: &str, params: &[(String, String)], tok: Option<String>, timeout_s: 
         return Err(Fail::Http(code, body));
     }
     serde_json::from_str(&body).map_err(|e| Fail::Other(format!("relic5: the hub sent no JSON ({e})"), 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hub_url_names_another_machine_or_this_one() {
+        for (line, want) in [
+            ("http://m6.example.ts.net:8795", true),
+            ("https://M6.example.ts.net:8796/", true),
+            ("m6:8795", true),
+            ("http://127.0.0.1:8795", false),
+            ("http://localhost:8795", false),
+            ("http://[::1]:8795", false),
+            ("http://m5.example.ts.net:8795", false),
+            ("http://M5:8795", false),
+            ("http://box.lan:8795", false),
+            ("", false),
+        ] {
+            assert_eq!(names_another(line, "m5", "Box.local"), want, "{line}");
+        }
+    }
+
+    #[test]
+    fn age_of_a_row() {
+        assert_eq!(epoch("1970-01-02T00:00:01.000Z"), Some(86401));
+        assert_eq!(epoch("2026-12-18T00:00:00Z"), Some(1797552000));
+        assert_eq!(age("2026-12-18T00:00:00Z", 1797552000 + 4 * 86400 + 5), "4 d old");
+        assert_eq!(age("2026-12-18T00:00:00Z", 1797552000 + 7300), "2 h old");
+        assert_eq!(age("2026-12-18T00:00:00Z", 1797552000 + 61), "1 min old");
+        assert_eq!(age("soon", 0), "of unknown age");
+    }
 }

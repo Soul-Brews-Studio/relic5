@@ -37,7 +37,7 @@ def test_mcp_initialize_and_list(client):
     r = rpc(client, "initialize", {"protocolVersion": "2025-06-18"}).json()
     assert r["result"]["protocolVersion"] == "2025-06-18" and r["result"]["serverInfo"]["name"] == "relic5"
     names = [t["name"] for t in rpc(client, "tools/list").json()["result"]["tools"]]
-    assert names == ["relic_search", "relic_show", "relic_sessions", "relic_session", "relic_conversation", "relic_recap", "relic_chain", "relic_context", "relic_at", "relic_arc", "relic_readings", "relic_hours", "relic_month", "relic_activity", "relic_usage", "relic_files", "relic_skills", "relic_team", "relic_oracles", "relic_trace", "relic_saved", "relic_asked", "relic_rule", "relic_rule_event", "relic_searched", "relic_tag", "relic_tags", "relic_found", "relic_homes", "relic_hub_memory", "relic_status", "relic_artifact_put", "relic_artifacts"]
+    assert names == ["relic_search", "relic_show", "relic_sessions", "relic_session", "relic_conversation", "relic_handoff", "relic_recap", "relic_chain", "relic_context", "relic_at", "relic_arc", "relic_readings", "relic_hours", "relic_month", "relic_activity", "relic_usage", "relic_files", "relic_skills", "relic_team", "relic_oracles", "relic_trace", "relic_saved", "relic_asked", "relic_rule", "relic_rule_event", "relic_searched", "relic_tag", "relic_tags", "relic_found", "relic_homes", "relic_hub_memory", "relic_status", "relic_artifact_put", "relic_artifacts"]
     assert rpc(client, "notifications/initialized", i=None).status_code == 202
 
 
@@ -308,3 +308,10 @@ def test_post_login_failures_are_limited(client):
     for _ in range(10):
         assert client.post("/login", data={"t": "nope"}, headers=O).status_code == 401
     assert client.post("/login", data={"t": "tok-mba"}, headers=O).status_code == 429
+
+
+def test_export_and_conversation_thinking(client):
+    r = client.get("/api/export", params={"id": "s1-aaaa"}, headers=H)
+    assert r.status_code == 200 and r.json()["filename"] == "s1-aaaa.md" and "## User" in r.json()["text"]
+    assert client.get("/api/export", params={"id": "zzzz"}, headers=H).status_code == 404
+    assert client.get("/api/conversation", params={"id": "s1-aaaa", "thinking": 1}, headers=H).status_code == 200
