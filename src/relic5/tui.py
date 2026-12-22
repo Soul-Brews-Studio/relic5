@@ -164,7 +164,11 @@ def run(stdscr: curses.window, hub: Hub) -> None:
                     if x3 >= w - 1:
                         break
                     stdscr.addnstr(3 + i, x3, piece, w - 1 - x3, base | (curses.A_UNDERLINE | curses.A_BOLD if marked else 0))
-                    x3 += len(piece)
+                    # the column curses really reached: Thai vowel and tone marks take no column, CJK and emoji
+                    # take two, so len(piece) would put the next piece in the wrong place (#354 review)
+                    y3, x3 = stdscr.getyx()
+                    if y3 != 3 + i:
+                        break
         else:
             for i, line in enumerate(lines[scroll:scroll + body]):
                 attr = curses.color_pair(3) if line.startswith("! ") or " error " in line else 0

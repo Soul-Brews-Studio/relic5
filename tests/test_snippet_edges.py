@@ -30,10 +30,14 @@ def test_marks_survive_whitespace_collapse_and_leading_space():
 
 
 def test_the_anchor_is_linear_in_the_text():
-    text = "the build failed and the log says " * 30000   # about 1 MB
-    t0 = time.perf_counter()
-    snippet_marks(text, ["the", "parquet"])
-    assert time.perf_counter() - t0 < 0.3
+    def took(n: int) -> float:
+        text = "the build failed and the log says " * n
+        t0 = time.perf_counter()
+        snippet_marks(text, ["the", "parquet"])
+        return time.perf_counter() - t0
+    took(1000)   # warm up
+    small, big = min(took(7500) for _ in range(3)), min(took(30000) for _ in range(3))   # 4x the text (about 1 MB)
+    assert big < 12 * max(small, 1e-4)   # linear is about 4x; quadratic would be 16x. A ratio, so a slow box cannot fail it
 
 
 def test_recency_pool_never_grows_with_the_offset(monkeypatch, tmp_path):
