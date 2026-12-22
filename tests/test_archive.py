@@ -196,3 +196,40 @@ def test_a_restored_session_is_not_archived_again(home, capsys):
     assert archive.cli("archive", []) == 0
     out = capsys.readouterr().out
     assert "restored by unarchive" in out and "dry run: 0 files" in out
+
+
+@pytest.mark.parametrize("args", [["--apply", "2026-9"], ["--apply", "--aply"], ["--apply", "sept"], ["--dry-run", "2026-13"]])
+def test_a_bad_month_or_flag_exits_2_and_moves_nothing(home, capsys, args):
+    assert archive.cli("archive", args) == 2
+    assert (home / ".claude/projects/-opt-x/old-1.jsonl").exists() and not (home / ".relic5-archive").exists()
+    assert capsys.readouterr().err
+
+
+def test_unarchive_brings_back_the_subagent_files_too(home):
+    proj = home / ".claude/projects/-opt-x"
+    sub = proj / "old-1" / "subagents"
+    sub.mkdir(parents=True)
+    f = sub / "agent-a1.jsonl"
+    f.write_bytes(b'{"s":1}\n')
+    os.utime(f, (ts("2026-09-11T12:00:00"),) * 2)
+    with open(home / ".relic-scan/_state.tsv", "a") as s:
+        s.write(f"{f}\t1\t9\t8\t8\n")
+    assert archive.cli("archive", ["--apply"]) == 0 and not f.exists()
+    assert archive.cli("unarchive", ["old-1"]) == 0
+    assert f.read_bytes() == b'{"s":1}\n' and (proj / "old-1.jsonl").exists()
+
+
+def test_a_failed_verify_with_part_in_the_archive_path_is_a_clean_error(home, monkeypatch, capsys):
+    (home / ".config/relic5/archive.json").write_text(json.dumps({"apply": True, "archive": str(home / "x.parts-archive")}))
+    monkeypatch.setattr(archive.zstandard.ZstdDecompressor, "stream_reader", lambda *a, **k: (_ for _ in ()).throw(zstandard.ZstdError("boom")))
+    assert archive.cli("archive", ["--apply"]) == 1
+    assert "did not verify" in capsys.readouterr().err and (home / "x.parts-archive/2026-09.tar.zst.failed").exists()
+
+
+def test_a_second_apply_while_one_runs_is_refused(home, capsys):
+    import fcntl
+    os.makedirs(home / ".relic5-archive")
+    with open(home / ".relic5-archive/_lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert archive.cli("archive", ["--apply"]) == 1
+    assert "already running" in capsys.readouterr().err and (home / ".claude/projects/-opt-x/old-1.jsonl").exists()

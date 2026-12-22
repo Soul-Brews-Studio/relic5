@@ -52,11 +52,21 @@ again (the manifest's `restored` list), and `unarchive` also finds held copies o
 
 The originals sit in `_held/` until you decide. Delete them yourself when you trust the archives; relic5 never does.
 
+A session that spans two months is archived on its last-write month alone, even when the earlier month holding some of
+its rows is not reconciled yet. Nothing is deleted, and `unarchive` puts it back.
+
+`archive` takes `--apply` or `--dry-run` and months as `YYYY-MM`. Anything else (a typo such as `2026-9`, an unknown
+flag) exits 2 and changes nothing, so a mistyped month never widens `--apply` to every month. Two `--apply` runs at once
+are refused (`_lock` in the archive dir).
+
 ## unarchive
 
 `relic5 unarchive <session-id>` (the file's stem, or its path under projects) restores from `_held/` when the copy is
 still there and matches its sha256, else extracts it from the `.tar.zst` and checks the sha256. The mtime is put back,
-so relic-scan sees an unchanged file. It never overwrites a file that exists.
+so relic-scan sees an unchanged file, as long as relic-scan keeps the `_state.tsv` row of a path that was missing
+between two runs; this has not been checked against relic-scan's source, and if it prunes such rows the file is read
+again from the start. The session's `<id>/subagents/*.jsonl` files come back with it. It never overwrites a file that
+exists.
 
 ## What stops seeing an archived session
 

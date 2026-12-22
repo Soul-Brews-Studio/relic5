@@ -20,7 +20,7 @@ scan (relic-scan's out dir), archive (the archive dir), reconciled (a dir of <YY
 <store root>/index/_seals/days). Everything is under $HOME, so a test on a temp HOME never touches the real one.
 What stops seeing archived sessions: docs/ARCHIVE.md.
 """
-import hashlib, io, json, os, socket, tarfile, time
+import fcntl, hashlib, io, json, os, socket, tarfile, time
 from typing import Any
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -327,7 +327,7 @@ def apply_month(cfg: Cfg, pl: Plan) -> dict[str, Any]:
     problems = verify(cfg, man)
     part = os.path.join(cfg.archive, man["name"] + ".tar.zst.part")
     if problems:
-        os.replace(part, part.replace(".part", ".failed"))
+        os.replace(part, part[:-len(".part")] + ".failed")
         raise ArchiveError(f"{pl.month}: archive did not verify, nothing moved ({'; '.join(problems[:3])})")
     os.replace(part, os.path.join(cfg.archive, man["name"] + ".tar.zst"))
     _write_json(os.path.join(cfg.archive, man["name"] + ".json"), man)   # manifest first; unarchive also finds held copies a dead run did not list in "moved"
@@ -362,7 +362,8 @@ def unarchive(cfg: Cfg, session: str) -> list[str]:
         # moved, or renamed into _held/ by a run that died before it wrote "moved"
         hits += [(man, rel) for rel in man["members"] if rel not in back
                  and (rel in moved or os.path.isfile(os.path.join(cfg.archive, "_held", man["name"], rel)))
-                 and (rel == session or os.path.basename(rel) == session + ".jsonl" or os.path.basename(rel) == session)]
+                 and (rel == session or os.path.basename(rel) == session + ".jsonl" or os.path.basename(rel) == session
+                      or f"/{session}/" in "/" + rel)]      # the session's subagents/ files go back with it
     if not hits:
         raise ArchiveError(f"{session}: no archived session of that name in {cfg.archive}")
     done = []
@@ -398,6 +399,10 @@ def _extract(cfg: Cfg, man: dict[str, Any], rel: str) -> bytes:
     raise ArchiveError(f"{rel}: not in {man['name']}.tar.zst")
 
 
+def _is_month(a: str) -> bool:
+    return len(a) == 7 and a[4] == "-" and a[:4].isdigit() and a[5:].isdigit() and 1 <= int(a[5:]) <= 12
+
+
 def human(n: float) -> str:
     for u in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or u == "TB":
@@ -422,12 +427,16 @@ def cli(cmd: str, args: list[str]) -> int:
         if "--apply" in args and "--dry-run" in args:
             print("relic5 archive: --apply and --dry-run are opposites", file=sys.stderr)
             return 2
+        bad = [a for a in args if a not in ("--apply", "--dry-run") and not _is_month(a)]
+        if bad:
+            print(f"relic5 archive: {bad[0]!r} is not --apply, --dry-run or a month (YYYY-MM). Nothing was changed.", file=sys.stderr)
+            return 2
         apply = "--apply" in args
         if apply and not cfg.apply:
             print(f"relic5 archive --apply: this machine has not opted in. Put {{\"apply\": true}} in {config_path()} "
                   "(docs/ARCHIVE.md). Nothing was changed.", file=sys.stderr)
             return 2
-        plans, waiting = plan(cfg, [a for a in args if len(a) == 7 and a[4] == "-"] or None)
+        plans, waiting = plan(cfg, [a for a in args if not a.startswith("--")] or None)
         total = sum(p.bytes for p in plans)
         for m, why in sorted(waiting.items()):
             print(f"{m}  stays: {why}")
@@ -439,6 +448,13 @@ def cli(cmd: str, args: list[str]) -> int:
                   "(relic5 archive --apply, once this machine has opted in)")
             return 0
         rc = 0
+        os.makedirs(cfg.archive, exist_ok=True)
+        lock = open(os.path.join(cfg.archive, "_lock"), "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print(f"relic5 archive: another archive --apply is already running ({cfg.archive}/_lock). Nothing was changed.", file=sys.stderr)
+            return 1
         for pl in plans:
             if not pl.files:
                 continue

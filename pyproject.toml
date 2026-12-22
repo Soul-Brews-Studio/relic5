@@ -9,8 +9,7 @@ dependencies = [
     "fastapi>=0.115",
     "httpx>=0.27",   # serve's start-up warm-up calls its own pages through httpx's ASGI transport (api.py _warm)
     "lancedb==0.40.0",
-    "pylance==13.0.0",
-    "numpy>=2",
+    "pylance==13.0.0", "numpy>=2",
     "uvicorn>=0.30",
     "webauthn>=2.5",   # passkey sign-in (passkeys.py): py_webauthn checks the attestation and assertion signatures
     "zstandard>=0.26.0",
