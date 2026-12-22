@@ -20,28 +20,33 @@ Opt in by writing `~/.config/relic5/archive.json`:
 ```
 
 Without it `--apply` refuses (exit 2) and changes nothing. Other keys, all optional: `projects`
-(`~/.claude/projects`), `scan` (relic-scan's out dir, `~/.relic-scan`), `archive` (`~/.claude-archive`), `reconciled`
+(`~/.claude/projects`), `scan` (relic-scan's out dir, `~/.relic-scan`), `archive` (`~/.relic5-archive`), `reconciled`
 (a directory of `<YYYY-MM>.json` seal-day records; default `<store root>/index/_seals/days`).
 
 ## What is eligible
 
-A month, when relic-scan sealed it (`meta/months.json`) **and** its seal-day record exists (the hub reconciled it:
-`relic5 seal-day`; a machine that is not the hub copies `index/_seals/days/` over and points `reconciled` at it). The
+A month, when relic-scan sealed it (`meta/months.json`) **and** its seal-day record holds this machine's seal: the
+record (`index/_seals/days/<month>.json`, written by `relic5 seal-day` on the hub; a machine that is not the hub copies
+that folder over and points `reconciled` at it) must have an entry for this machine (RELIC5_MACHINE, else
+`~/.config/relic5/machine`, else the short hostname; or the `machine` key) whose `sealed_keys` equals the local
+`months.json`, or whose latest amendment ends (`sealed_to`) at it. A record without this machine, or a month resealed
+since, stays and the dry run says why. The
 current month is never touched.
 
 A file, when all hold: its last write (Bangkok month) is that month; relic-scan read all of it (`_state.tsv`: size and
 offset equal the size now); its mtime is before the seal time. A file relic-scan never read, one that grew since, or one
-written after the seal stays, and the dry run counts each reason.
+written after the seal stays, and the dry run counts each reason. A session put back with `unarchive` is not archived
+again (the manifest's `restored` list), and `unarchive` also finds held copies of a run that died mid-move.
 
 ## Order of work (per month)
 
-1. Pack the files into `~/.claude-archive/<YYYY-MM>.tar.zst.part`, hashing each member as it is read (a file that
+1. Pack the files into `~/.relic5-archive/<YYYY-MM>.tar.zst.part`, hashing each member as it is read (a file that
    changes while read is left out). A second run for the same month writes `<YYYY-MM>-2.tar.zst`.
 2. Verify the `.part`: list it, take its sha256, and test-extract every member against its sha256. A failure renames
    it `.failed`, moves nothing, exits 1.
 3. Rename it to `.tar.zst` and write `<YYYY-MM>.json` (archive sha256, the seal time, every member's size, mtime and
    sha256).
-4. Per file: check (size, mtime) again right now; unchanged: `rename` into `~/.claude-archive/_held/<name>/<path>`.
+4. Per file: check (size, mtime) again right now; unchanged: `rename` into `~/.relic5-archive/_held/<name>/<path>`.
    Changed (a session wrote to it): it stays. A move that cannot be a rename (another filesystem) stays too.
 5. The manifest is rewritten with what moved.
 
@@ -60,7 +65,9 @@ Anything that reads `~/.claude/projects/**/*.jsonl` directly:
 - `claude --resume` and `claude --continue`: the session is not listed, and resuming its id fails. `relic5 unarchive`
   first.
 - relite, Wake, and any script or hook that walks the projects folder.
-- relic-scan on this machine: it no longer sees those files (that is the point). Its month files, parts and the hub
+- relic-scan on this machine: it no longer sees those files (that is the point). The archive dir is `~/.relic5-archive`
+  on purpose: relic-scan treats any `~/.claude*` / `~/.codex*` ... folder as an agent home and would walk the held
+  copies as new paths. `relic5` refuses a configured `archive` with such a name. Its month files, parts and the hub
   already hold their rows, so search, show, recap and the index are unchanged.
 
 What still works: everything that reads the hub or the parts.

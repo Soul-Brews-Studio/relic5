@@ -1,4 +1,4 @@
-"""archive.py: sealed months of ~/.claude/projects move to ~/.claude-archive, verified first, never rm (#367).
+"""archive.py: sealed months of ~/.claude/projects move to ~/.relic5-archive, verified first, never rm (#367).
 Everything runs on a temp HOME with a fake ~/.claude/projects."""
 import json, os, tarfile, time
 from datetime import datetime
@@ -19,6 +19,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("RELIC5_ROOT", str(tmp_path / "relic5"))
     monkeypatch.delenv("RELIC5_ARCHIVE_CONFIG", raising=False)
+    monkeypatch.setenv("RELIC5_MACHINE", "testbox")
     h = tmp_path
     proj = h / ".claude" / "projects" / "-opt-x"
     proj.mkdir(parents=True)
@@ -37,7 +38,7 @@ def home(tmp_path, monkeypatch):
     (scan / "meta" / "months.json").write_text(json.dumps({"months": [seal("2026-09"), seal("2026-08")]}))
     days = h / "relic5" / "index" / "_seals" / "days"
     days.mkdir(parents=True)
-    (days / "2026-09.json").write_text("{}")          # Sept is reconciled on the hub, August is only sealed
+    (days / "2026-09.json").write_text(json.dumps({"machines": {"testbox": {"sealed_keys": "k"}}}))          # Sept is reconciled on the hub, August is only sealed
     cfg = h / ".config" / "relic5"
     cfg.mkdir(parents=True)
     (cfg / "archive.json").write_text('{"apply": true}')
@@ -50,18 +51,18 @@ def test_dry_run_names_what_would_move_and_changes_nothing(home, capsys):
     out = capsys.readouterr().out
     assert "2026-09" in out and "2 files" in out and "dry run: 2 files" in out
     assert "2026-08  stays: sealed, but no seal-day record" in out
-    assert sorted(os.listdir(home / ".claude/projects/-opt-x")) == before and not (home / ".claude-archive").exists()
+    assert sorted(os.listdir(home / ".claude/projects/-opt-x")) == before and not (home / ".relic5-archive").exists()
 
 
 def test_apply_needs_the_machines_opt_in(home, capsys):
     (home / ".config/relic5/archive.json").write_text("{}")
     assert archive.cli("archive", ["--apply"]) == 2
     assert "has not opted in" in capsys.readouterr().err
-    assert (home / ".claude/projects/-opt-x/old-1.jsonl").exists() and not (home / ".claude-archive").exists()
+    assert (home / ".claude/projects/-opt-x/old-1.jsonl").exists() and not (home / ".relic5-archive").exists()
 
 
 def test_apply_archives_verifies_then_moves_never_deletes(home):
-    proj, arch = home / ".claude/projects/-opt-x", home / ".claude-archive"
+    proj, arch = home / ".claude/projects/-opt-x", home / ".relic5-archive"
     data = (proj / "old-1.jsonl").read_bytes()
     assert archive.cli("archive", ["--apply"]) == 0
     assert not (proj / "old-1.jsonl").exists() and not (proj / "old-2.jsonl").exists()
@@ -115,11 +116,11 @@ def test_a_bad_archive_moves_nothing(home, monkeypatch, capsys):
     monkeypatch.setattr(archive.zstandard.ZstdDecompressor, "stream_reader", lambda *a, **k: (_ for _ in ()).throw(zstandard.ZstdError("boom")))
     assert archive.cli("archive", ["--apply"]) == 1
     assert (home / ".claude/projects/-opt-x/old-1.jsonl").exists()
-    assert not (home / ".claude-archive/_held").exists() and "did not verify" in capsys.readouterr().err
+    assert not (home / ".relic5-archive/_held").exists() and "did not verify" in capsys.readouterr().err
 
 
 def test_unarchive_from_held_and_from_the_archive(home):
-    proj, arch = home / ".claude/projects/-opt-x", home / ".claude-archive"
+    proj, arch = home / ".claude/projects/-opt-x", home / ".relic5-archive"
     data = (proj / "old-1.jsonl").read_bytes()
     mt = (proj / "old-1.jsonl").stat().st_mtime_ns
     assert archive.cli("archive", ["--apply"]) == 0
@@ -139,3 +140,59 @@ def test_unarchive_never_overwrites(home):
     p = home / ".claude/projects/-opt-x/old-1.jsonl"
     p.write_bytes(b"new session\n")
     assert archive.cli("unarchive", ["old-1"]) == 1 and p.read_bytes() == b"new session\n"
+
+
+def _day(home, rec):
+    (home / "relic5/index/_seals/days/2026-09.json").write_text(json.dumps(rec))
+
+
+def test_default_archive_dir_is_not_an_agent_home_for_relic_scan(home):
+    base = os.path.basename(archive.load_cfg().archive)
+    assert not base.lower().startswith(archive.AGENT_HOME_PREFIXES) and not archive.walked_by_relic_scan(base)
+    (home / ".config/relic5/archive.json").write_text('{"apply": true, "archive": "~/.claude-archive"}')
+    with pytest.raises(archive.ArchiveError, match="walked by relic-scan"):
+        archive.load_cfg()
+    assert archive.cli("archive", ["--apply"]) == 1 and (home / ".claude/projects/-opt-x/old-1.jsonl").exists()
+
+
+@pytest.mark.parametrize("rec, why", [
+    ({"machines": {"other": {"sealed_keys": "zzz"}}}, "no entry for machine 'testbox'"),
+    ({"machines": {"testbox": {"sealed_keys": "zzz"}}}, "different seal for this machine"),
+    ({"machines": {"testbox": {"sealed_keys": "k"}}, "amendments": [{"machine": "testbox", "sealed_to": "k2"}]}, "different seal"),
+])
+def test_month_stays_unless_the_record_holds_this_machines_seal(home, capsys, rec, why):
+    _day(home, rec)
+    assert archive.cli("archive", []) == 0
+    out = capsys.readouterr().out
+    assert "2026-09  stays: " in out and why in out and "dry run: 0 files" in out
+
+
+def test_an_amendment_that_ends_at_the_local_seal_counts(home, capsys):
+    _day(home, {"machines": {"testbox": {"sealed_keys": "old"}}, "amendments": [{"machine": "testbox", "sealed_to": "k"}]})
+    assert archive.cli("archive", []) == 0 and "dry run: 2 files" in capsys.readouterr().out
+
+
+def test_unarchive_finds_files_moved_by_a_run_that_died(home, monkeypatch):
+    real, calls = os.rename, []
+
+    def dying(a, b):
+        calls.append(a)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        real(a, b)
+    monkeypatch.setattr(archive.os, "rename", dying)
+    with pytest.raises(KeyboardInterrupt):
+        archive.apply_month(archive.load_cfg(), archive.plan(archive.load_cfg())[0][0])
+    monkeypatch.setattr(archive.os, "rename", real)
+    proj = home / ".claude/projects/-opt-x"
+    assert not (proj / "old-1.jsonl").exists()               # renamed into _held/, and "moved" never written
+    assert archive.cli("unarchive", ["old-1"]) == 0 and (proj / "old-1.jsonl").exists()
+
+
+def test_a_restored_session_is_not_archived_again(home, capsys):
+    assert archive.cli("archive", ["--apply"]) == 0
+    assert archive.cli("unarchive", ["old-1"]) == 0
+    capsys.readouterr()
+    assert archive.cli("archive", []) == 0
+    out = capsys.readouterr().out
+    assert "restored by unarchive" in out and "dry run: 0 files" in out

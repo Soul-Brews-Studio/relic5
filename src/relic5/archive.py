@@ -5,9 +5,9 @@ is huge), so the walk only grows. Once a month is sealed (relic-scan, meta/month
 (seal-day: index/_seals/days/<YYYY-MM>.json), its transcripts are in the parts and the hub; the raw files are a second
 copy. This module packs them:
 
-  ~/.claude-archive/<YYYY-MM>.tar.zst        the month's files, paths relative to ~/.claude/projects
-  ~/.claude-archive/<YYYY-MM>.json           manifest: archive sha256, seal, per member size / mtime_ns / sha256
-  ~/.claude-archive/_held/<YYYY-MM>/<rel>    the originals, MOVED here after the archive verified (never deleted)
+  ~/.relic5-archive/<YYYY-MM>.tar.zst        the month's files, paths relative to ~/.claude/projects
+  ~/.relic5-archive/<YYYY-MM>.json           manifest: archive sha256, seal, per member size / mtime_ns / sha256
+  ~/.relic5-archive/_held/<YYYY-MM>/<rel>    the originals, MOVED here after the archive verified (never deleted)
 
 A file is eligible when all hold: its Bangkok mtime month is the month; the month is sealed and reconciled; relic-scan
 read all of it (_state.tsv: size == offset == the size now); its mtime is before the seal time. Order of work, per
@@ -20,7 +20,7 @@ scan (relic-scan's out dir), archive (the archive dir), reconciled (a dir of <YY
 <store root>/index/_seals/days). Everything is under $HOME, so a test on a temp HOME never touches the real one.
 What stops seeing archived sessions: docs/ARCHIVE.md.
 """
-import hashlib, io, json, os, tarfile, time
+import hashlib, io, json, os, socket, tarfile, time
 from typing import Any
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -32,6 +32,29 @@ from .parts import BKK
 
 class ArchiveError(Exception):
     pass
+
+
+# relic-scan (relic4-scan scan.rs agent_kind) treats any folder under ~ whose name starts with one of these as an agent
+# home and walks it. An archive dir named like that would keep every held file in the walk, as new paths.
+AGENT_HOME_PREFIXES = (".claude", ".codex", ".omp", ".omx", ".thclaws", ".gemini", ".grokbot", ".pi")
+
+
+def walked_by_relic_scan(path: str) -> bool:
+    n = os.path.basename(path.rstrip("/")).lower()
+    return n.startswith(AGENT_HOME_PREFIXES) or n.startswith(("claude", "codex"))
+
+
+def machine_name() -> str:
+    """The name relic5-push uses: RELIC5_MACHINE, else ~/.config/relic5/machine, else the short hostname."""
+    n = os.environ.get("RELIC5_MACHINE", "").strip()
+    if n:
+        return n
+    try:
+        with open(_home(os.environ.get("RELIC5_MACHINE_FILE", "~/.config/relic5/machine"))) as f:
+            n = f.readline().replace(" ", "").strip()
+    except OSError:
+        pass
+    return n or socket.gethostname().split(".")[0].lower()
 
 
 def _home(p: str) -> str:
@@ -49,6 +72,7 @@ class Cfg:
     scan: str
     archive: str
     reconciled: str
+    machine: str = ""
 
 
 def load_cfg() -> Cfg:
@@ -66,9 +90,14 @@ def load_cfg() -> Cfg:
         root = local.root()
     except Exception:
         pass
-    return Cfg(apply=c.get("apply") is True, projects=_home(c.get("projects", "~/.claude/projects")),
-               scan=_home(c.get("scan", "~/.relic-scan")), archive=_home(c.get("archive", "~/.claude-archive")),
-               reconciled=_home(c.get("reconciled", os.path.join(root, "index", "_seals", "days"))))
+    cfg = Cfg(apply=c.get("apply") is True, projects=_home(c.get("projects", "~/.claude/projects")),
+              scan=_home(c.get("scan", "~/.relic-scan")), archive=_home(c.get("archive", "~/.relic5-archive")),
+              reconciled=_home(c.get("reconciled", os.path.join(root, "index", "_seals", "days"))),
+              machine=str(c.get("machine") or machine_name()))
+    if walked_by_relic_scan(cfg.archive):
+        raise ArchiveError(f"archive dir {cfg.archive} would be walked by relic-scan as an agent home (a name starting "
+                           f"with {', '.join(AGENT_HOME_PREFIXES[:3])} ...); pick another name, e.g. ~/.relic5-archive")
+    return cfg
 
 
 def sha256_file(path: str) -> str:
@@ -83,14 +112,14 @@ def month_of(mtime: float) -> str:
     return datetime.fromtimestamp(mtime, BKK).strftime("%Y-%m")
 
 
-def sealed_months(scan: str) -> dict[str, str]:
-    """{month: sealed_at} from relic-scan's meta/months.json."""
+def sealed_months(scan: str) -> dict[str, tuple[str, str]]:
+    """{month: (sealed_at, sealed_keys)} from relic-scan's meta/months.json."""
     try:
         with open(os.path.join(scan, "meta", "months.json")) as f:
             ms = json.load(f).get("months", [])
     except (OSError, ValueError):
         return {}
-    return {m["month"]: m["sealed_at"] for m in ms if m.get("sealed") and m.get("sealed_at") and m.get("sealed_keys")}
+    return {m["month"]: (m["sealed_at"], m["sealed_keys"]) for m in ms if m.get("sealed") and m.get("sealed_at") and m.get("sealed_keys")}
 
 
 def scan_state(scan: str) -> dict[str, tuple[int, int]]:
@@ -108,8 +137,28 @@ def scan_state(scan: str) -> dict[str, tuple[int, int]]:
     return out
 
 
-def is_reconciled(cfg: Cfg, month: str) -> bool:
-    return os.path.isfile(os.path.join(cfg.reconciled, month + ".json"))
+def reconciled_why_not(cfg: Cfg, month: str, keys: str) -> str:
+    """'' when the hub's seal-day record for the month holds THIS machine's seal (sealed_keys equal to the local one,
+    or the latest amendment of this machine ends at it); else why the month stays."""
+    try:
+        with open(os.path.join(cfg.reconciled, month + ".json")) as f:
+            day = json.load(f)
+    except FileNotFoundError:
+        return "sealed, but no seal-day record (not reconciled on the hub)"
+    except (OSError, ValueError):
+        return "seal-day record unreadable"
+    mine = (day.get("machines") or {}).get(cfg.machine) if isinstance(day, dict) else None
+    if not isinstance(mine, dict):
+        return f"seal-day record has no entry for machine '{cfg.machine}'"
+    ams = [a for a in day.get("amendments") or [] if isinstance(a, dict) and a.get("machine") == cfg.machine]
+    latest = ams[-1].get("sealed_to") if ams else mine.get("sealed_keys")
+    if latest != keys:
+        return "seal-day record holds a different seal for this machine (resealed since; not reconciled)"
+    return ""
+
+
+def restored_paths(cfg: Cfg) -> set[str]:
+    return {r for man in manifests(cfg) for r in man.get("restored", [])}
 
 
 @dataclass
@@ -130,16 +179,17 @@ class Plan:
 def plan(cfg: Cfg, only: list[str] | None = None) -> tuple[list[Plan], dict[str, str]]:
     """What would move. Returns (plans of months that are sealed and reconciled, {month: why not} for the rest)."""
     sealed, state = sealed_months(cfg.scan), scan_state(cfg.scan)
+    back = restored_paths(cfg)
     now = month_of(time.time())
     plans: dict[str, Plan] = {}
     not_ready: dict[str, str] = {}
-    for m, at in sealed.items():
+    for m, (at, keys) in sealed.items():
         if only and m not in only:
             continue
         if m >= now:
             not_ready[m] = "not over yet"
-        elif not is_reconciled(cfg, m):
-            not_ready[m] = "sealed, but no seal-day record (not reconciled on the hub)"
+        elif reconciled_why_not(cfg, m, keys):
+            not_ready[m] = reconciled_why_not(cfg, m, keys)
         else:
             plans[m] = Plan(m, at)
     for d, _, names in os.walk(cfg.projects):
@@ -155,7 +205,9 @@ def plan(cfg: Cfg, only: list[str] | None = None) -> tuple[list[Plan], dict[str,
             if pl is None:
                 continue
             seen = state.get(p) or state.get(os.path.realpath(p))
-            if seen is None:
+            if os.path.relpath(p, cfg.projects) in back:
+                pl.skip("restored by unarchive")
+            elif seen is None:
                 pl.skip("not read by relic-scan")
             elif seen[0] != st.st_size or seen[1] != st.st_size:
                 pl.skip("size differs from what relic-scan read")
@@ -278,7 +330,7 @@ def apply_month(cfg: Cfg, pl: Plan) -> dict[str, Any]:
         os.replace(part, part.replace(".part", ".failed"))
         raise ArchiveError(f"{pl.month}: archive did not verify, nothing moved ({'; '.join(problems[:3])})")
     os.replace(part, os.path.join(cfg.archive, man["name"] + ".tar.zst"))
-    _write_json(os.path.join(cfg.archive, man["name"] + ".json"), man)   # the manifest first: a crash mid-move loses nothing
+    _write_json(os.path.join(cfg.archive, man["name"] + ".json"), man)   # manifest first; unarchive also finds held copies a dead run did not list in "moved"
     n, kept = move_originals(cfg, man)
     _write_json(os.path.join(cfg.archive, man["name"] + ".json"), man)
     return {"month": pl.month, "name": man["name"], "archive_sha256": man["sha256"], "members": len(man["members"]),
@@ -304,9 +356,13 @@ def manifests(cfg: Cfg) -> list[dict[str, Any]]:
 def unarchive(cfg: Cfg, session: str) -> list[str]:
     """Put a session's file(s) back under ~/.claude/projects (mtime kept, so relic-scan sees it unchanged). `session`
     is the file's stem (the session id) or its relative path. Returns the paths restored."""
-    hits = [(man, rel) for man in manifests(cfg) for rel in man["members"]
-            if rel in man["moved"] and rel not in man.get("restored", [])
-            and (rel == session or os.path.basename(rel) == session + ".jsonl" or os.path.basename(rel) == session)]
+    hits: list[tuple[dict[str, Any], str]] = []
+    for man in manifests(cfg):
+        moved, back = set(man["moved"]), set(man.get("restored", []))
+        # moved, or renamed into _held/ by a run that died before it wrote "moved"
+        hits += [(man, rel) for rel in man["members"] if rel not in back
+                 and (rel in moved or os.path.isfile(os.path.join(cfg.archive, "_held", man["name"], rel)))
+                 and (rel == session or os.path.basename(rel) == session + ".jsonl" or os.path.basename(rel) == session)]
     if not hits:
         raise ArchiveError(f"{session}: no archived session of that name in {cfg.archive}")
     done = []
