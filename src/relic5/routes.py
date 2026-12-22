@@ -38,11 +38,12 @@ def args_of(items: Iterable[tuple[str, str]]) -> Json:
 
 
 def conversation(relic: "Relic5", id: str, offset: int = 0, limit: int = 200, tools: int = 0, role: str = "",
-                 since: str = "", until: str = "") -> Reply:
+                 since: str = "", until: str = "", max_chars: int = 0, max_message_chars: int = 0, fold: int = 1) -> Reply:
     from .recap import conversation as conv
     from .query import NotFound, UsageError
     try:
-        return 200, conv(relic, id, max(offset, 0), min(max(limit, 0), 1000), bool(tools), role or None, since or None, until or None)
+        return 200, conv(relic, id, max(offset, 0), min(max(limit, 0), 1000), bool(tools), role or None,
+                                since or None, until or None, max(max_chars, 0), max(max_message_chars, 0), bool(fold))
     except (NotFound, UsageError) as ex:
         return (404 if isinstance(ex, NotFound) else 400), {"error": str(ex)}
 

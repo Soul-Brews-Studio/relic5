@@ -27,7 +27,8 @@
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
   relic5 show <uid | relic5://… | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
   relic5 --version
-  relic5 conversation <session> [--tools] [--role user] [--offset 0] [--limit 0]   the whole session, every turn in full
+  relic5 conversation <session> [--tools] [--role user] [--offset 0] [--limit 0] [--max-chars N] [--max-message-chars N] [--no-fold]
+                                the whole session, every turn in full unless capped; a page ends with `next: --offset N` or `End of transcript.`
   relic5 readings [--since D] [--until D] [--grain day|3h|1h|15m] [--model zai] [--q words] [--limit 20]
                                   what gb300 / z.ai made of each window (relic-extract's readings on the hub)
   relic5 readings --kind sessions [--q words]   one reading per whole session (relic-extract session_readings.py)
@@ -574,6 +575,11 @@ def _main(argv: list[str] | None = None) -> None:
             p["tools"] = "1"
         if who := _opt(rest, "--role"):
             p["role"] = who
+        for flag, key in (("--max-chars", "max_chars"), ("--max-message-chars", "max_message_chars")):
+            if val := _opt(rest, flag):
+                p[key] = val
+        if "--no-fold" in rest:
+            p["fold"] = "0"
         off, total = int(p["offset"]), None
         while True:
             r = call("/api/conversation", p | {"offset": str(off), "limit": p["limit"] if p["limit"] != "0" else "1000"})
@@ -588,7 +594,8 @@ def _main(argv: list[str] | None = None) -> None:
                     print(f"   {t['ts_th'][11:16]} {t['name']}: {t['text']}")
                 else:
                     print(f"── {t['ts_th'][:16].replace('T', ' ')} {t['role']}\n{(t['text'] or '').rstrip()}\n")
-            if p["limit"] != "0" or r["next_offset"] is None:
+            if p["limit"] != "0" or int(p.get("max_chars") or 0) > 0 or r["next_offset"] is None:   # a budget is one page, not a total to page through
+                print(f"next: --offset {r['next_offset']}" if r["next_offset"] is not None else r.get("hint") or "")
                 break
             off = r["next_offset"]
     elif cmd == "readings":
