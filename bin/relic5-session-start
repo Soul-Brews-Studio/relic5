@@ -8,7 +8,7 @@
 #
 # ~/.claude/settings.json (docs/CLI.md, "Start every session where the last one left off"):
 #   "hooks": {"SessionStart": [{"matcher": "startup|clear", "hooks": [
-#     {"type": "command", "command": "<relic5 checkout>/bin/relic5-session-start", "timeout": 15}]}]}
+#     {"type": "command", "command": "<relic5 checkout>/bin/relic5-session-start", "timeout": 30}]}]}
 #
 # RELIC5_CONTEXT_TIMEOUT  seconds the hub may take (default 5); the whole run is cut 3 s after that
 # RELIC5_CONTEXT_ARGS     extra arguments for relic5 context (e.g. "--days 7 --limit 3")
