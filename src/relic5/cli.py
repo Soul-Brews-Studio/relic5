@@ -25,7 +25,7 @@
                                   a change only from the hub itself or Nat's tailnet (no token is sent)
   relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]     any machine, over tailscale
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
-  relic5 show <uid | relic5://… | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
+  relic5 show <uid | relic5://… | relic5://<YYYY-MM>/<msgkey>#<seq> | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
   relic5 --version
   relic5 conversation <session> [--tools] [--role user] [--offset 0] [--limit 0] [--max-chars N] [--max-message-chars N] [--no-fold]
                                 the whole session, every turn in full unless capped; a page ends with `next: --offset N` or `End of transcript.`
@@ -549,6 +549,8 @@ def _main(argv: list[str] | None = None) -> None:
         else:
             for h in r["hits"]:
                 print(_line(h))
+                if h.get("at_link"):
+                    print(f"{'':>9}{h['at_link']}")   # #372: the link that opens at this message
             more = ""
             if r.get("next_cursor"):   # #317: the next page, as a command to run
                 import shlex
@@ -566,6 +568,8 @@ def _main(argv: list[str] | None = None) -> None:
             for x in r.get("before") or []:
                 print(f"   {x['ts_th'][:16].replace('T', ' ')} {x['role']}: {' '.join((x.get('text') or '').split())[:200]}")
             print(f"── {t['ts_th'][:16].replace('T', ' ')} {t['role']}  {t.get('sid') or ''}  {t.get('src_path') or ''}:{t.get('src_line') or ''}")
+            if r.get("at_link"):
+                print(f"   {r['at_link']}")
             print("".join(x.get("text") or "" for x in r.get("parts") or [t]).rstrip() + "\n")
             for x in r.get("after") or []:
                 print(f"   {x['ts_th'][:16].replace('T', ' ')} {x['role']}: {' '.join((x.get('text') or '').split())[:200]}")

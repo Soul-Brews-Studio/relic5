@@ -74,8 +74,8 @@ export interface SearchResult { older_hits?: number; trace?: TraceRef;
   hits: Hit[]; horizon: string; horizons_tried: string[]; searched_months: string[]; widened?: boolean; fallback?: string;
 }
 
-export interface Msg { ts: string; role: string; text: string; machines?: string[]; sid?: string; seq?: number | null; seq_link?: string | null }
-export interface ShowResult { before: Msg[]; target: Msg; after: Msg[]; link: string; seq_link?: string | null; trace?: TraceRef }
+export interface Msg { ts: string; role: string; text: string; machines?: string[]; sid?: string; seq?: number | null; seq_link?: string | null; at_link?: string | null }
+export interface ShowResult { before: Msg[]; target: Msg; after: Msg[]; link: string; seq_link?: string | null; at_link?: string | null; notes?: string[]; trace?: TraceRef }
 
 export interface TailRow { ts_th?: string; machines?: string[]; role: string; session_name?: string; sid?: string; cat?: string; link?: string; text?: string; uid?: string }
 export interface TailResult { rows: TailRow[]; newest?: string }

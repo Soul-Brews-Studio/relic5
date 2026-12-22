@@ -65,8 +65,10 @@ TOOLS = [
      "layer `self`: with=tools and with=all leave them out, with=self searches them.",
      "inputSchema": {"type": "object", "properties": SEARCH_PROPS, "required": ["query"], "additionalProperties": False}},
     {"name": "relic_show", "description": "Show one message (msgkey | relic5:// link | relic5://session/<sid>#<seq> | session id + seq) "
-     "with its neighbours in the session. Search hits and show results carry seq_link, the relic5://session/<sid>#<seq> of each message.",
-     "inputSchema": {"type": "object", "properties": {"id": STR, "seq": INT, "before": INT, "after": INT, "parent": PARENT}, "required": ["id"],
+     "with its neighbours in the session. Search hits and show results carry seq_link, the relic5://session/<sid>#<seq> of each message, "
+     "and at_link, the same place on the month link: relic5://<YYYY-MM>/<msgkey>#<seq> (the msgkey is exact, the seq a hint). nearest: a seq "
+     "past the session's last message opens the last one instead of failing. On the hub, /r/<link> opens a link in the page.",
+     "inputSchema": {"type": "object", "properties": {"id": STR, "seq": INT, "before": INT, "after": INT, "nearest": {"type": "boolean"}, "parent": PARENT}, "required": ["id"],
                      "additionalProperties": False}},
     {"name": "relic_sessions", "description": "List top-level sessions, newest first. Subagent and workflow-agent sessions are not listed: each folds "
                     "into its parent's `children` count, so `total` is smaller than relic-scan's session count (it counts every tier).",
@@ -442,10 +444,10 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
             r = r | {"note": note + (f" · {r['note']}" if r.get("note") else "")}
         return r
     if name == "relic_show":
-        _check(a, ["id", "seq", "before", "after"])
+        _check(a, ["id", "seq", "before", "after", "nearest"])
         before, after = _int(a, "before"), _int(a, "after")
         return relic.show(_str(a, "id"), seq=_int(a, "seq"), before=min(2 if before is None else before, 50),
-                          after=min(2 if after is None else after, 50))
+                          after=min(2 if after is None else after, 50), nearest=a.get("nearest") is True)
     if name == "relic_sessions":
         _check(a, ["repo", "since", "until", "limit", "via", "chat", "from_user", "by_repo", "home", "engine", "machine", "with_children"])
         return relic.sessions(repo=_str(a, "repo"), since=_str(a, "since"), until=_str(a, "until"), limit=min(_int(a, "limit") or DEFAULT_LIMIT, 500),

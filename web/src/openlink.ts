@@ -14,3 +14,9 @@ export function writeOpen(h: URLSearchParams, open: OpenMsg | null): URLSearchPa
   if (open) { h.set("open", open.sid); h.set("at", String(open.seq)); }
   return h;
 }
+
+/** The seq a link really opened at (#372): the message the hub answered with, which is the nearest real one when the
+ *  link named a seq that is not a message (past the session's end). Without a seq in the answer, the one asked for. */
+export function landed(asked: number, target: { seq?: number | null }): number {
+  return typeof target.seq === "number" && Number.isInteger(target.seq) && target.seq >= 0 ? target.seq : asked;
+}
