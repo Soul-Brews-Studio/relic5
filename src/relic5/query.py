@@ -239,11 +239,13 @@ class Relic5:
                with_: str | None = None, limit: int = DEFAULT_LIMIT, cursor: str | None = None,
                vector: Sequence[float] | None = None, model: str | None = None, hybrid: bool = False, sort: str | None = None,
                min_chars: int | None = None, cwd: str | None = None, branch: str | None = None, title: str | None = None,
-               via: str | None = None, chat: str | None = None, from_user: str | None = None, home: str | None = None) -> Json:
+               via: str | None = None, chat: str | None = None, from_user: str | None = None, home: str | None = None, recency: float = 0.0) -> Json:
         """BM25 over the published index (search.py); ILIKE over the parts when none is built or FTS cannot parse
         the query (relic3 falls back the same way, query.ts:127-140)."""
         if query is None or not query.split():   # None or blank
             raise UsageError(NEEDS_QUERY)
+        if not 0 <= recency <= 10:
+            raise UsageError("recency is a weight from 0 (off) to 10")
         if with_ == "discord":
             from .discord import guard
             guard()   # never through the public MCP, whichever path answers (discord.py)
@@ -255,12 +257,12 @@ class Relic5:
             if not self.index.built():
                 raise UsageError("no index published yet")
             from . import search as S
-            return S.search(self, self.index, query, vector=vector, model=model, hybrid=hybrid, sort=sort, min_chars=min_chars, cwd=cwd, branch=branch, title=title, via=via, chat=chat, from_user=from_user, home=home, **kw)
+            return S.search(self, self.index, query, vector=vector, model=model, hybrid=hybrid, sort=sort, min_chars=min_chars, cwd=cwd, branch=branch, title=title, via=via, chat=chat, from_user=from_user, home=home, recency=recency, **kw)
         if self.index.built():
             from . import search as S
             try:
                 return S.search(self, self.index, query, sort=sort, cwd=cwd, branch=branch, title=title, via=via, chat=chat,
-                                from_user=from_user, home=home, **kw)
+                                from_user=from_user, home=home, recency=recency, **kw)
             except UsageError:
                 raise
             except NotFound:
@@ -268,8 +270,15 @@ class Relic5:
             except Exception as ex:   # an FTS parse error: answer by substring, and say so
                 r = self.search_ilike(query, **kw)
                 r["fallback"] = f"substring match ({type(ex).__name__})"
-                return r
-        return self.search_ilike(query, **kw)
+                return self._no_recency(r, recency)
+        return self._no_recency(self.search_ilike(query, **kw), recency)
+
+    @staticmethod
+    def _no_recency(r: Json, recency: float) -> Json:
+        """The substring match pages in SQL, so a recency boost cannot re-rank it: say so rather than ignore it."""
+        if recency > 0:
+            r["recency_applied"] = False
+        return r
 
     def search_ilike(self, query: str | None, since: str | None = None, until: str | None = None, horizon: str | None = None,
                      repo: str | None = None, session: str | None = None, role: str | None = None, tier: str | None = None,
@@ -340,7 +349,7 @@ class Relic5:
             repos = self._repos({r["sid"] for r in rows if r["sid"]})
             seqs = self._seqs([r for r in rows if r["layer"] == "text"])
             for r in rows:
-                hits.append(self._hit(r, repos, seqs))
+                hits.append(self._hit(r, repos, seqs, words))
             months = sorted({r["month"] for r in rows if r["month"]})
         else:
             more = False
@@ -348,11 +357,14 @@ class Relic5:
         return {"hits": hits, "next_cursor": nxt, "horizon": hz, "horizons_tried": [hz], "widened": False,
                 "searched_weeks": months, "searched_months": months}
 
-    def _hit(self, r: Json, repos: dict[str, str], seqs: dict[tuple[str, str], int]) -> Json:
-        text = " ".join((r.get("snip") or "").split())
+    def _hit(self, r: Json, repos: dict[str, str], seqs: dict[tuple[str, str], int], words: list[str] | None = None) -> Json:
+        from .search import snippet_marks
+        sn, mk = snippet_marks(" ".join((r.get("snip") or "").split()), words or [])   # re-anchored on the best hit inside the SQL cut
+        lead = "" if sn.startswith("…") else "…"
         n = seqs.get((r["sid"] or "", r["msgkey"])) if r["layer"] == "text" else None
         return {"uid": uid(r), "partition": r["month"], "session_uuid": r["sid"], "role": r["role"], "ts": r["ts"],
-                "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": "…" + text + "…",
+                "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": lead + sn + ("" if sn.endswith("…") else "…"),
+                "snippet_marks": [[a + len(lead), b + len(lead)] for a, b in mk],
                 "score": r.get("score", 0), "layer": r["layer"], "source_present": False, "machines": r["machines"],
                 "link": f"relic5://{r['month']}/{uid(r)}", "seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
                 "at_link": msg_link(r["month"], uid(r), n) if n is not None else None,

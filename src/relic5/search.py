@@ -11,11 +11,12 @@ fold.ts @9f0bdb5.
   fetch      over-fetch want * 1.5 + 8 rows, growing x4 while the fold eats them (query.ts:158-168)
 """
 import base64, hashlib, json, re
+from datetime import datetime, timezone
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from .types_ import Json
-from .window import HORIZONS, window
+from .window import HORIZONS, utcnow, window
 from . import store as rfs
 
 if TYPE_CHECKING:   # for annotations only: query.py imports this module
@@ -33,11 +34,122 @@ def q_(v: object) -> str:
     return "'" + str(v).replace("'", "''") + "'"
 
 
-def snippet(text: str, words: list[str], width: int = 240) -> str:
-    low = text.lower()
-    at = min((i for i in (low.find(w.lower()) for w in words) if i >= 0), default=0)
-    s = max(0, at - width // 3)
-    return ("…" if s else "") + " ".join(text[s:s + width].split()) + ("…" if s + width < len(text) else "")
+BEFORE, AFTER = 40, 80   # a snippet shows about 40 characters before the earliest hit and 80 after it (Wake's text.rs, #354)
+
+
+def _fold(text: str) -> str:
+    """Lower case one character at a time, so the folded text keeps the length (and every offset) of the original:
+    str.lower() alone turns "İ" into two characters and shifts every mark after it."""
+    return "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+
+
+_WORDY = re.compile(r"[0-9A-Za-z_\u00c0-\u024f]+")
+_WORDCH = "0-9A-Za-z_\u00c0-\u024f"
+
+
+def _term_hits(folded: str, words: list[str]) -> list[tuple[int, int, str]]:
+    """(start, end, term) of every occurrence of any term in the folded text, in order. A Latin or number term matches a
+    whole word only (the index's tokens are whole words: "we" is not marked inside "were"); Thai and other terms have no
+    word breaks and match inside text. Offsets are code points."""
+    hits: list[tuple[int, int, str]] = []
+    for t in {_fold(w.strip('"')) for w in words if w.strip('"')}:
+        pat = re.escape(t)
+        if _WORDY.fullmatch(t):
+            pat = f"(?<![{_WORDCH}]){pat}(?![{_WORDCH}])"
+        hits += [(m.start(), m.end(), t) for m in re.finditer(pat, folded)]
+    return sorted(hits)
+
+
+def _anchor(hits: list[tuple[int, int, str]], before: int, after: int) -> int | None:
+    """Where the snippet starts its window: the hit whose window holds the most distinct terms, then the longer terms
+    (a long word is the rarer one: "the" must not push "parquet" out), then the earliest. A sliding window over the sorted
+    hits, so a megabyte of tool output costs one pass."""
+    if not hits:
+        return None
+    count: dict[str, int] = {}
+    lo = hi = 0
+    best: tuple[int, int, int] | None = None
+    at = hits[0][0]
+    for pos, _, _ in hits:
+        while hi < len(hits) and hits[hi][0] < pos + after:
+            count[hits[hi][2]] = count.get(hits[hi][2], 0) + 1
+            hi += 1
+        while hits[lo][0] < pos - before:
+            t = hits[lo][2]
+            count[t] -= 1
+            if not count[t]:
+                del count[t]
+            lo += 1
+        key = (len(count), sum(len(t) for t in count), -pos)
+        if best is None or key > best:
+            best, at = key, pos
+    return at
+
+
+def snippet_marks(text: str, words: list[str], before: int = BEFORE, after: int = AFTER) -> tuple[str, list[list[int]]]:
+    """The snippet and the [start, end) offsets (code points) of every query term inside it. It is anchored on the best
+    hit (_anchor), and the marks are offsets into the returned string, so the web and the CLI draw them without searching
+    again. Terms are found in the whole text, then cut to the window, so a word the window edge cuts in two is not a hit.
+    A snippet with no hit (a semantic match) starts at the top and has no marks."""
+    hits = _term_hits(_fold(text), words)
+    at = _anchor(hits, before, after)
+    s = max(0, at - before) if at is not None else 0
+    e = at + after if at is not None else before + after
+    flat: list[str] = []
+    new = [-1] * (e - s + 1)   # window offset -> offset in the collapsed snippet
+    gap = True   # nothing written yet, or the last character was a space: a whitespace run writes no second space
+    for i, c in enumerate(text[s:e]):
+        new[i] = len(flat)
+        if c.isspace():
+            if not gap:
+                flat.append(" ")
+            gap = True
+        else:
+            flat.append(c)
+            gap = False
+    if flat and flat[-1] == " ":
+        flat.pop()
+    n = len(text[s:e])
+    new[n] = len(flat)
+    pre = "…" if s else ""
+    spans: list[list[int]] = []
+    for a, b, _ in hits:
+        if a >= s and b <= e and a < e:
+            x, y = new[a - s], new[b - 1 - s] + 1
+            if spans and x <= spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], y)
+            else:
+                spans.append([x, y])
+    return pre + "".join(flat) + ("…" if e < len(text) else ""), [[a + len(pre), b + len(pre)] for a, b in spans]
+
+
+def snippet(text: str, words: list[str]) -> str:
+    return snippet_marks(text, words)[0]
+
+
+RERANK = 600   # the candidate pool a recency boost re-ranks, as sort=newest does
+HALF_LIFE = 30.0   # days: a hit this old gets half the boost of one from now
+
+
+def recency_boost(rows: list[Json], weight: float, now: datetime | None = None, half_life: float = HALF_LIFE) -> list[Json]:
+    """Multiply each BM25 score by 1 + weight * 0.5 ** (age / half_life), smooth, so a newer hit passes an older one only
+    when their scores are close (Wake's RECENCY_BOOST, #354). Off by default (weight 0): the order inside a layer is
+    re-sorted, the layers keep their order (prose first), and the stable sort keeps ties as they were."""
+    if weight <= 0 or not rows:
+        return rows
+    now = now or utcnow()
+
+    def factor(r: Json) -> float:
+        try:
+            age = max(0.0, (now - datetime.fromisoformat(str(r["ts"]).replace("Z", "+00:00"))).total_seconds() / 86400)
+        except (TypeError, ValueError):
+            return 1.0
+        return float(1 + weight * 0.5 ** (age / half_life))
+
+    out: list[Json] = []
+    for layer in dict.fromkeys(r["layer"] for r in rows):
+        out += sorted((r for r in rows if r["layer"] == layer), key=lambda r: -float(r.get("_score") or 0) * factor(r))
+    return out
 
 
 def fold(rows: list[Json], seen: set[tuple[object, ...]]) -> list[Json]:
@@ -139,9 +251,11 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
            tier: str | None = None, with_: str | None = None, limit: int = 20, cursor: str | None = None,
            vector: Sequence[float] | None = None, model: str | None = None, hybrid: bool = False, sort: str | None = None,
            min_chars: int | None = None, cwd: str | None = None, branch: str | None = None, title: str | None = None,
-           via: str | None = None, chat: str | None = None, from_user: str | None = None, home: str | None = None) -> Json:
+           via: str | None = None, chat: str | None = None, from_user: str | None = None, home: str | None = None, recency: float = 0.0) -> Json:
     from .links import msg_link
     from .query import UsageError, like, repo_pattern, session_link
+    if not 0 <= recency <= 10:
+        raise UsageError("recency is a weight from 0 (off) to 10")
     if sort not in (None, "", "relevant", "newest"):
         raise UsageError("sort is relevant | newest")
     words = query.split()
@@ -217,7 +331,7 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
                     "searched_weeks": [], "searched_months": [], "scope_empty": True}
         conds.append("sid IN (" + ",".join(q_(s) for s in sids) + ")")
         filt["sids"] = set(sids)
-    sig = hashlib.sha1(json.dumps([query, lo, hi, repo, session, role, tier, with_, sort, cwd, branch, title, via, chat, from_user]).encode()).hexdigest()[:12]
+    sig = hashlib.sha1(json.dumps([query, lo, hi, repo, session, role, tier, with_, sort, cwd, branch, title, via, chat, from_user, recency or None]).encode()).hexdigest()[:12]
     off, pinned = 0, None
     if cursor:
         try:
@@ -234,6 +348,8 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
     hits: list[Json] = []
     chosen: str | None = None
     want = off + limit + 1
+    if recency > 0:   # re-rank one pool for every page (like sort=newest, nothing past it), or each page re-sorts a larger one and paging repeats and skips hits
+        want = RERANK
     for hz in ([fixed] if fixed else WIDEN):
         start = lo if hz == "window" else window(horizon=hz)[0]
         where = " AND ".join(conds + ([f"ts >= {q_(start)}"] if start else [])) or None
@@ -255,6 +371,7 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
             hits = vector_hits(index, slug, vector, vf, want)
         else:
             hits = run(index, query, layers, where, want)
+        hits = recency_boost(hits, recency)
         chosen = hz
         if fixed or len(hits) >= min(10, limit):
             break
@@ -293,12 +410,13 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
     # each conversation message's place in its session (#353): relic5://session/<sid>#<seq> opens it (ψ notes have none)
     seqs = relic._seqs([r for r in page if r["layer"] == "prose" and not (r["sid"] or "").startswith("vault:")])
     for r in page:
+        snip, marks = snippet_marks(r["text"] or "", words)
         htok = set(tokens((r["text"] or "")[:20000])) if qtok else set()
         n = seqs.get((r["sid"] or "", r.get("msgkey") or "")) if r["layer"] == "prose" else None
         vlt = vaults_.of(vs, r["sid"], r["machines"])
         out.append({"uid": r["uid"], "partition": r["month"], "session_uuid": r["sid"], "role": r["role"], "ts": r["ts"],
                     "day": (r["ts_th"] or "")[:10] or None, "repo_key": vlt["repo_key"] if vlt else r["sid"][4:] if (r["sid"] or "").startswith("git:") else repos.get(r["sid"]),
-                    "session_name": vlt["name"] if vlt else names.get(r["sid"]), "text_snippet": snippet(r["text"] or "", words), "score": round(float(r["_score"]), 4),
+                    "session_name": vlt["name"] if vlt else names.get(r["sid"]), "text_snippet": snip, "snippet_marks": marks, "score": round(float(r["_score"]), 4),
                     "layer": r["layer"], "source_present": False,
                     "ephemeral": sorted(set(EPHEMERAL.findall(r["text"] or "")))[:5] or None, "machines": r["machines"], "title": r.get("title"),
                     "home": r.get("home"), "homes": (r.get("homes") or "").split("\n") if r.get("homes") else None, "agent": r.get("agent"),
@@ -322,7 +440,7 @@ def freshness(root: str) -> Json:
     """How current a result is (issue #25): when the published BM25 generation was built, when vectors were last
     published, and how many messages still wait for one. Cheap: two small files, no scan."""
     import os
-    from datetime import datetime, timezone
+    from datetime import datetime
     from .fts import search_dir
     sd = search_dir(root)
     cur = os.path.join(sd, "current.json")

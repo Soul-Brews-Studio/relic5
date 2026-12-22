@@ -70,10 +70,50 @@ fn flags(a: &mut Args, names: &[&str]) -> Result<P, Fail> {
     Ok(p)
 }
 
+/// _marked(txt, marks, on): the snippet with its query terms in bold yellow on a terminal (#354); plain text otherwise.
+/// Offsets are code points, as the hub counts them. Not compiled here (no cargo); built at merge.
+fn marked(txt: &str, marks: &[(usize, usize)], on: bool) -> String {
+    if !on {
+        return txt.to_string();
+    }
+    let chars: Vec<char> = txt.chars().collect();
+    let mut out = String::new();
+    let mut at = 0;
+    for &(a, b) in marks {
+        if a >= chars.len() {
+            break;
+        }
+        let b = b.min(chars.len());
+        out.extend(&chars[at..a]);
+        out.push_str("\x1b[1;33m");
+        out.extend(&chars[a..b]);
+        out.push_str("\x1b[0m");
+        at = b;
+    }
+    out.extend(&chars[at..]);
+    out
+}
+
 /// _line(h): one search hit on one line
 fn line(h: &Value, width: usize) -> String {
+    use std::io::IsTerminal;
     let src = if py::truthy(h.get("text_snippet")) { h.get("text_snippet") } else { h.get("text") };
-    let txt = head(&squash(&text(src)), width);
+    let raw = text(src);
+    let flat = squash(&raw);
+    // snippet_marks index the snippet as sent: dropped when the whitespace squash changed the text
+    let marks: Vec<(usize, usize)> = if flat == raw {
+        arr(h.get("snippet_marks"))
+            .iter()
+            .filter_map(|m| {
+                let p = m.as_array()?;
+                let (a, b) = (p.first()?.as_u64()? as usize, p.get(1)?.as_u64()? as usize);
+                if a < width { Some((a, b.min(width))) } else { None }
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    let txt = marked(&head(&flat, width), &marks, std::io::stdout().is_terminal());
     let who = arr(h.get("machines")).iter().map(s).collect::<Vec<_>>().join(",");
     format!(
         "{}  {} {} {}  {txt}",
@@ -85,8 +125,9 @@ fn line(h: &Value, width: usize) -> String {
 }
 
 /// `relic5 search`'s options, as relic_search takes them (cli.py SEARCH_FLAGS, #316, #317)
-const SEARCH_FLAGS: [&str; 15] =
-    ["with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch", "home", "title", "tier"];
+const SEARCH_FLAGS: [&str; 16] = [
+    "with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch", "home", "title", "tier", "recency",
+];
 
 /// shlex.quote: as is when only [A-Za-z0-9_@%+=:,./-], else in single quotes
 fn shell_quote(s: &str) -> String {

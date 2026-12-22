@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { get, usePoll } from "../api";
 import { ago, bkk, repoColor, shortRepo, copyText } from "../format";
 import type { Explain, Hit, HomeRow, SearchResult, ShowResult } from "../types";
+import { cleanWithMarks } from "../marks";
 import { Drawer } from "../components/Drawer";
 import { Markdown } from "../components/Markdown";
 import { SearchExplain } from "../components/SearchExplain";
@@ -58,6 +59,7 @@ function fold(hits: Hit[]): Row[] {
 function HitRow({ h, q, active, onOpen, more, onMore }: { h: Hit; q: string; active: boolean; onOpen: () => void; more?: number; onMore?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (active) ref.current?.scrollIntoView({ block: "nearest" }); }, [active]);
+  const shown = useMemo(() => cleanWithMarks(h.text_snippet, h.snippet_marks, clean), [h.text_snippet, h.snippet_marks]);
   const where = h.layer === "memory" || h.layer === "git" ? h.title : h.session_name || h.title;
   return (
     <div ref={ref} className={cx("rounded-xl transition-colors duration-[120ms]", active ? "bg-raised" : "hover:bg-panel")}>
@@ -72,7 +74,7 @@ function HitRow({ h, q, active, onOpen, more, onMore }: { h: Hit; q: string; act
           <span className="size-2 flex-none rounded-full" style={{ background: repoColor(shortRepo(h.repo_key)) }} />
           <span className="truncate"><span style={{ color: repoColor(shortRepo(h.repo_key)) }}>{shortRepo(h.repo_key)}</span>{where ? <> · {where}</> : null}</span>
         </span>
-        <span className="mt-1.5 line-clamp-3 block max-w-[78ch] text-sm leading-[1.65] break-words whitespace-pre-wrap text-soft"><Marked text={clean(h.text_snippet)} q={q} /></span>
+        <span className="mt-1.5 line-clamp-3 block max-w-[78ch] text-sm leading-[1.65] break-words whitespace-pre-wrap text-soft"><Marked text={shown.text} q={q} marks={shown.marks} /></span>
       </button>
       {!!more && <button type="button" onClick={onMore} className="mb-2 ml-3 inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-accent hover:bg-raised">+{more} more in this session</button>}
     </div>
