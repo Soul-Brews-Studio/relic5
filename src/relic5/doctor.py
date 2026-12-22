@@ -68,9 +68,41 @@ def check(key: str, title: str, level: str, text: str, fix: str | None = None, w
     return {"key": key, "title": title, "level": level, "text": text, "fix": fix, "where": where if fix else None}
 
 
-def checks(s: Json, me: str) -> list[Json]:
+DAY = 24 * 3600
+
+
+def _t(iso: str | None) -> float | None:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def store_check(s: Json, me: str, store: Json) -> Json:
+    """#386: this machine's own store against the hub (which lives elsewhere). The store's newest row for this machine
+    (else of any machine) more than a day behind the hub's: a warning, because the store answers when the hub is down."""
+    fr = (s.get("freshness") or {}).get("machines") or {}
+    mine, hub = store.get("newest_ts"), (fr.get(me) or {}).get("newest_ts")
+    if not (mine and hub):
+        mine, hub = store.get("newest_all"), max((v.get("newest_ts") or "" for v in fr.values()), default="") or None
+    a, b = _t(mine), _t(hub)
+    if a is None or b is None:
+        return check("store", "Local store", "unknown", f"{store.get('root')}: cannot compare its newest row with the hub's")
+    if b - a <= DAY:
+        return check("store", "Local store", "ok", f"{store.get('root')}: newest row {mine}, as new as the hub's")
+    return check("store", "Local store", "warning",
+                 f"{store.get('root')} stops at {mine}; the hub has rows to {hub} ({_age(b - a)} later). Reads ask the hub, "
+                 "and this old store answers when the hub is down",
+                 f"move it away if it is a former hub's (mv {store.get('root')} {store.get('root')}.old), or keep it as the "
+                 "answer for when the hub is down", "agent")
+
+
+def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
     """The Home page's checks, from one /api/status, with where each fix runs as seen from machine `me`."""
     out: list[Json] = []
+    if store:
+        out.append(store_check(s, me, store))
     copy = bool(s.get("copy"))
     fr = (s.get("freshness") or {}).get("machines") or {}
     names = sorted(m for m in {**(s.get("machines") or {}), **(s.get("versions") or {})} if not m.endswith("-import"))
@@ -192,9 +224,9 @@ def fix(cs: list[Json], me: str, run: Runner = _run) -> list[tuple[str, int]]:
     return done
 
 
-def main(rest: list[str], status: Callable[[], Json]) -> int:
+def main(rest: list[str], status: Callable[[], Json], store: Callable[[], Json | None] = lambda: None) -> int:
     me = this_machine()
-    cs = checks(status(), me)
+    cs = checks(status(), me, store())
     if "--json" in rest and "--fix" not in rest:
         print(json.dumps({"machine": me, "checks": cs}, ensure_ascii=False, indent=1))
         return 1 if problems(cs) else 0
@@ -208,5 +240,5 @@ def main(rest: list[str], status: Callable[[], Json]) -> int:
     else:
         print("\n" + "\n".join(f"  {'ok' if rc == 0 else f'FAILED (exit {rc})'}  {step}" for step, rc in done) +
               f"\n  ({int(time.time() - t0)} s)")
-    print("\n" + render(checks(status(), me), me))
+    print("\n" + render(checks(status(), me, store()), me))
     return 0 if all(rc == 0 for _, rc in done) else 1

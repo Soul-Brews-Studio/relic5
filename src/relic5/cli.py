@@ -60,7 +60,8 @@
 Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795),
 RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
 hub; a hub with no token line gets none, which loopback and the owner's tailnet need none of).
-No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly;
+No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly
+(and say so on stderr, with the store's newest row), unless ~/.config/relic5/hub-url names a hub on another machine;
 --hub / RELIC5_HUB=1 / RELIC5_URL ask the hub, --local / RELIC5_LOCAL=1 never does. `relic5 mcp`, `status` and `context` ask
 the hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
 Hub settings: RELIC5_ROOT (default ~/relic5), RELIC5_TOKENS (default ~/.config/relic5/tokens: `<machine> <token>` lines).
@@ -176,6 +177,12 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
     if local.local_first(path):
         return _local(path, params, local.DEFAULT_WHY)
     import io
+    # asked by default (no --hub, no RELIC5_URL), so a store here may answer when the hub does not
+    elsewhere = not local.hub_forced() and "RELIC5_URL" not in os.environ and local.hub_elsewhere() and local.has_store()
+    if elsewhere and path not in local.HUB_FIRST:   # #386: do not wait a minute for a hub that is switched off
+        no = local.hub_connects(URL)
+        if no:
+            return _local(path, params, f"hub unreachable ({URL}): {no}")
     tok = _client.token_for(URL)   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     url = URL.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
@@ -188,8 +195,10 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
             if not _client.hub_json(body):
                 return _local(path, params, f"hub answered {ex.code} (not relic5): read the local store")
             # ... or status / context, asked first by default, was refused: the store answers it as well
-            if ex.code in (401, 403) and path in local.HUB_FIRST and not local.hub_forced() and "RELIC5_URL" not in os.environ:
-                return _local(path, params, f"hub answered {ex.code}: read the local store")
+            # (#386: so is any read sent to a hub on another machine; each request decides for itself)
+            if ex.code in (401, 403) and not local.hub_forced() and "RELIC5_URL" not in os.environ \
+                    and (path in local.HUB_FIRST or elsewhere):
+                return _local(path, params, f"hub answered {ex.code}: read the local store", refused=ex.code)
         raise urllib.error.HTTPError(ex.url, ex.code, ex.msg, ex.hdrs, io.BytesIO(body)) from None
     except urllib.error.URLError as ex:   # never reached the hub (refused, no route, connect timeout)
         if local.has_store():
@@ -203,10 +212,12 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
     return out
 
 
-def _local(path: str, params: dict[str, str], why: str) -> Json:
-    """The same route answered from this machine's store; an error is raised as the hub's would be (same text, same exit)."""
+def _local(path: str, params: dict[str, str], why: str, refused: int = 0) -> Json:
+    """The same route answered from this machine's store; an error is raised as the hub's would be (same text, same exit).
+    It says so on stderr, with the store's newest row (#386)."""
     import io
     from . import local
+    print(local.notice(why, refused), file=sys.stderr)
     status, body = local.Reader().get(path, list(params.items()))
     MODE.clear()
     MODE.update(used="local", why=why, root=local.root())
@@ -874,7 +885,13 @@ def _main(argv: list[str] | None = None) -> None:
         print("engine py   (the Python CLI)\nthis build has: py")
     elif cmd == "doctor":
         from . import doctor
-        sys.exit(doctor.main(rest, lambda: call("/api/status", {})))
+        from . import local
+
+        def store() -> Json | None:   # #386: a store here while the hub is elsewhere, and the hub answered
+            if MODE.get("used") != "hub" or not (local.hub_elsewhere() and local.has_store()):
+                return None
+            return {"root": local.root(), "newest_ts": local.newest(machine=doctor.this_machine()), "newest_all": local.newest()}
+        sys.exit(doctor.main(rest, lambda: call("/api/status", {}), store))
     elif cmd == "status":
         r = call("/api/status", {})
         print(json.dumps({"mode": dict(MODE) | {"engine": "py"}, **r}, ensure_ascii=False, indent=1))   # the Python CLI: py only

@@ -81,3 +81,23 @@ def test_render_says_nothing_needs_you_when_all_is_fine():
     s = status(freshness={"machines": {}, "fts": {"age_s": 60}}, backup={"at": "x", "age_s": 60}, warnings=[], machines={}, versions={})
     out = doctor.render(doctor.checks(s, "m5"), "m5")
     assert "nothing needs you" in out and "--fix" not in out
+
+
+def test_local_store_behind_the_hub():
+    """#386: a store on this machine while the hub is elsewhere. More than a day behind the hub for this machine: a
+    warning with both times; the fix is printed only."""
+    s = status()
+    s["freshness"]["machines"]["m5"]["newest_ts"] = "2026-12-22T04:03:37Z"
+    old = {"root": "/home/x/relic5", "newest_ts": "2026-12-18T01:28:00Z", "newest_all": "2026-12-18T01:28:00Z"}
+    c = next(c for c in doctor.checks(s, "m5", old) if c["key"] == "store")
+    assert c["level"] == "warning" and c["where"] == "agent" and "mv /home/x/relic5 /home/x/relic5.old" in c["fix"]
+    assert "stops at 2026-12-18T01:28:00Z" in c["text"] and "rows to 2026-12-22T04:03:37Z (4 d later)" in c["text"]
+    assert doctor.fix([c], "m5", run=lambda argv, label: 1 / 0) == []   # never run
+    ok = dict(old, newest_ts="2026-12-21T20:00:00Z")
+    assert next(c for c in doctor.checks(s, "m5", ok) if c["key"] == "store")["level"] == "ok"
+    # this machine pushes nothing of its own: the newest row of any machine is compared
+    other = {"root": "/r", "newest_ts": None, "newest_all": "2026-12-01T00:00:00Z"}
+    assert next(c for c in doctor.checks(s, "mba", other) if c["key"] == "store")["level"] == "warning"
+    assert next(c for c in doctor.checks(s, "m5", {"root": "/r", "newest_ts": None, "newest_all": None})
+                if c["key"] == "store")["level"] == "unknown"
+    assert not [c for c in doctor.checks(s, "m5") if c["key"] == "store"]   # no store here, or the hub is this machine

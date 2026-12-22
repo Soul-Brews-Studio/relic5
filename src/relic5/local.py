@@ -7,6 +7,8 @@ the call, answers through the very functions the hub uses (mcp.call_tool, routes
 When (the CLI's read commands):
   RELIC5_LOCAL=1 (or --local)                      always embedded
   RELIC5_HUB=1 (or --hub), or RELIC5_URL set       the hub; embedded only when it cannot be reached
+  the hub-url file names another machine (#386)    the hub: this store may be an old copy (a former hub's). Embedded
+                                                   when no connection comes in CONNECT_S, or the hub refuses this machine
   otherwise, a store at the root                   embedded: the default, no `relic5 serve` needed. `status` and
                                                    `context` ask the hub first (HUB_FIRST: a local status reads
                                                    everything, tens of s; context wants every machine's sessions)
@@ -26,7 +28,7 @@ Reader safety against a concurrent `relic5 index`: DuckDB here is an in-memory c
 (no database file, so no lock to take or break); the index publishes a new Lance generation and then renames
 current.json last, keeping the newest 3 generations, so a reader holds one whole generation for its call.
 """
-import json, os, threading, time
+import json, os, threading, time, urllib.parse
 from typing import Any
 
 from .types_ import Json
@@ -61,10 +63,96 @@ a new session wants every machine's latest sessions, and this machine's copy may
 still answers them when the hub cannot be reached or refuses this machine."""
 
 
+CONNECT_S = float(os.environ.get("RELIC5_HUB_CONNECT_S", "3"))
+"""How long the hub named in hub-url may take to accept a connection before the store answers instead (#386)."""
+
+
+def this_machine() -> str:
+    """This machine's name for the hub: RELIC5_MACHINE, else ~/.config/relic5/machine, else the short hostname."""
+    m = os.environ.get("RELIC5_MACHINE", "").strip()
+    if not m:
+        try:
+            with open(os.path.expanduser(os.environ.get("RELIC5_MACHINE_FILE", "~/.config/relic5/machine"))) as f:
+                m = f.readline().strip()
+        except OSError:
+            pass
+    return (m or os.uname().nodename.split(".")[0]).lower()
+
+
+def hub_elsewhere() -> bool:
+    """#386: the hub-url file names a hub on another machine (and RELIC5_URL does not overrule it). Then a store on this
+    machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub."""
+    from . import client
+    if os.environ.get("RELIC5_URL"):
+        return False
+    try:
+        with open(client.hub_url_file()) as f:
+            line = f.readline().strip()
+    except OSError:
+        return False
+    host = (urllib.parse.urlsplit(line if "://" in line else "http://" + line).hostname or "").lower()
+    if not host or host in ("localhost", "::1") or host.startswith("127."):
+        return False
+    return host.split(".")[0] not in {this_machine(), os.uname().nodename.split(".")[0].lower()}
+
+
+def hub_connects(url: str, timeout: float | None = None) -> str | None:
+    """None when the hub's port accepts a connection within CONNECT_S, else why not."""
+    import socket
+    u = urllib.parse.urlsplit(url)
+    try:
+        socket.create_connection((u.hostname or "", u.port or (443 if u.scheme == "https" else 80)),
+                                 CONNECT_S if timeout is None else timeout).close()
+    except OSError as ex:
+        return str(ex) or type(ex).__name__
+    return None
+
+
 def local_first(path: str) -> bool:
     """The CLI's default (#311): this machine's store when one is here, unless the hub was asked for (--hub,
-    RELIC5_HUB=1, an explicit RELIC5_URL). The HUB_FIRST routes ask the hub first."""
-    return not hub_forced() and "RELIC5_URL" not in os.environ and path not in HUB_FIRST and has_store()
+    RELIC5_HUB=1, an explicit RELIC5_URL) or lives on another machine (hub_elsewhere). The HUB_FIRST routes ask the
+    hub first."""
+    return (not hub_forced() and "RELIC5_URL" not in os.environ and path not in HUB_FIRST and not hub_elsewhere()
+            and has_store())
+
+
+def newest(r: str | None = None, machine: str | None = None) -> str | None:
+    """The newest text row the store's month manifests record (of one machine, or of all): no query, a few small
+    JSON files. None when the store has no manifest (never indexed)."""
+    from .parts import Parts
+    best: str | None = None
+    try:
+        for man in Parts(r or root()).manifests().values():
+            for m, v in (((man.get("streams") or {}).get("text") or {}).get("machines") or {}).items():
+                ts = v.get("newest_ts")
+                if ts and (machine is None or m == machine) and (best is None or ts > best):
+                    best = ts
+    except Exception:
+        return None
+    return best
+
+
+def age(ts: str | None, now: float | None = None) -> str:
+    from datetime import datetime
+    try:
+        s = int((time.time() if now is None else now) - datetime.fromisoformat((ts or "").replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return "of unknown age"
+    s = max(s, 0)
+    return (f"{s // 86400} d" if s >= 86400 else f"{s // 3600} h" if s >= 3600 else f"{s // 60} min") + " old"
+
+
+def notice(why: str, refused: int = 0) -> str:
+    """#386: the stderr line of every read the store answered, so an old copy cannot pass for the hub."""
+    from . import client
+    ts = newest()
+    out = (f"relic5: answered from this machine's store {root()}, newest row "
+           f"{ts + ' (' + age(ts) + ')' if ts else 'unknown'}: {why}")
+    if refused:
+        u = client.url()
+        out += (f"\n  the hub refused this machine ({refused}). To have the hub answer, give this machine a token: a line "
+                f"`{client.origin(u)} <token>` in {client.token_file()}")
+    return out
 
 
 def root() -> str:
