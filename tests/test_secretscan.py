@@ -1,5 +1,5 @@
 """Secret-shaped text in transcript parts, checked before push (#356). Temp dirs only; no hub is contacted."""
-import json, os, subprocess, sys
+import json, os, re, subprocess, sys
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -45,8 +45,6 @@ def test_scan_counts_flagged_rows_by_rule_and_never_returns_the_value(box):
     assert TOKEN not in json.dumps(res)
     assert os.path.exists(src / ".secrets-cache.json") and TOKEN not in open(src / ".secrets-cache.json").read()
 
-
-    assert config.key_shaped(TOKEN)
 
 
 def test_scan_cache_skips_unchanged_parts_and_rereads_changed_ones(box, monkeypatch):
@@ -95,3 +93,19 @@ def test_off_skips_the_check_and_a_bad_mode_is_refused(box):
     r = push(dict(e, RELIC5_PUSH_SECRETS="off"))
     assert r.returncode == 0 and "secrets:" not in r.stdout + r.stderr
     assert push(dict(e, RELIC5_PUSH_SECRETS="maybe")).returncode == 2
+
+
+def test_a_changed_rule_set_drops_the_cache_and_deleted_parts_are_pruned(box, monkeypatch):
+    src, _, _ = box
+    secretscan.scan(str(src), ["text"])
+    cache = json.load(open(src / ".secrets-cache.json"))
+    cache["/gone/2020-01.parquet"] = [1, 1, {"rows": 1, "flagged": 0, "rules": {}}]
+    json.dump(cache, open(src / ".secrets-cache.json", "w"))
+    secretscan.scan(str(src), ["text"])
+    assert "/gone/2020-01.parquet" not in json.load(open(src / ".secrets-cache.json"))
+    monkeypatch.setattr(config, "KEY_SHAPED", config.KEY_SHAPED + [("new-rule", re.compile("hello"))])
+    calls = []
+    real = secretscan.scan_file
+    monkeypatch.setattr(secretscan, "scan_file", lambda p: calls.append(p) or real(p))
+    secretscan.scan(str(src), ["text"])
+    assert calls

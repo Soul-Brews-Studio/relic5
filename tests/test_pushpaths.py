@@ -134,3 +134,18 @@ def test_the_readme_privacy_statement_and_product_agree_with_the_list():
         assert f"`{stream}`" in priv, stream
     product = open(os.path.join(REPO, "PRODUCT.md")).read()
     assert "no public exposure" not in product and "/mcp" in product and "Privacy" in product
+
+
+def test_the_readme_states_the_real_size_of_the_public_mcp_surface():
+    from relic5 import mcp
+    readme = open(os.path.join(REPO, "README.md")).read()
+    priv = readme[readme.index("## Privacy"):]
+    priv = priv[:priv.index("\n## ", 5)]
+    assert "five MCP tools" not in priv and "five tools" not in readme
+    assert f"{len(mcp.TOOLS)} MCP tools" in priv and "relic_artifact_put" in priv and "writes" in priv
+    assert "relic_artifact_put" in {t["name"] for t in mcp._public_tools()}
+
+
+def test_the_push_finds_the_checkout_venv_python_when_none_is_given():
+    script = open(os.path.join(REPO, "bin/relic5-push")).read()
+    assert "RELIC5_PYTHON" in script and ".venv/bin/python" in script

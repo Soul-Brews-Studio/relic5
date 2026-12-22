@@ -115,7 +115,9 @@ jobev() {   # state, extra JSON fields (no leading comma)
 SECMODE="${RELIC5_PUSH_SECRETS:-warn}"
 case "$SECMODE" in warn|refuse|off) ;; *) echo "bad RELIC5_PUSH_SECRETS '$SECMODE' (warn, refuse, off)" >&2; exit 2;; esac
 if [ "$SECMODE" != off ]; then
-  sres=$(PYTHONPATH="$(dirname "$0")/../src${PYTHONPATH:+:$PYTHONPATH}" ${RELIC5_PYTHON:-python3} -m relic5.secretscan "$SRC" $STREAMS 2>/dev/null)
+  SECPY=python3   # the checkout's own venv has pyarrow; the system python3 on a fleet machine usually does not
+  [ -x "$(dirname "$0")/../.venv/bin/python" ] && SECPY="$(dirname "$0")/../.venv/bin/python"
+  sres=$(PYTHONPATH="$(dirname "$0")/../src${PYTHONPATH:+:$PYTHONPATH}" "${RELIC5_PYTHON:-$SECPY}" -m relic5.secretscan "$SRC" $STREAMS 2>/dev/null)
   src_rc=$?
   [ -n "$sres" ] || src_rc=2   # no answer at all (no python, import error): the check did not run
   if [ $src_rc -eq 0 ]; then echo "secrets: no key-shaped text in the parts"

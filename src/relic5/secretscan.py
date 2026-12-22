@@ -13,10 +13,11 @@ Results are cached by size + mtime in `<src>/.secrets-cache.json`, so a sealed m
 
   python3 -m relic5.secretscan <src> [streams...]   -> exit 0 clean, 1 flagged, 2 cannot run; JSON on stdout
 """
-import json, os, sys
+import hashlib, json, os, sys
 from collections import Counter
 from typing import Any
 
+from . import config
 from .config import key_shaped
 
 MODES = ("warn", "refuse", "off")
@@ -57,14 +58,25 @@ def parts(src: str, streams: "list[str]") -> "list[str]":
     return out
 
 
+def _rules_hash() -> str:
+    """Names + patterns of the rules in force: a new or edited rule must re-read parts cached clean under the old ones."""
+    return hashlib.sha256(repr([(n, rx.pattern) for n, rx in config.KEY_SHAPED]).encode()).hexdigest()[:16]
+
+
 def scan(src: str, streams: "list[str]") -> dict[str, Any]:
     cache_p = os.path.join(src, ".secrets-cache.json")
     try:
         cache = json.load(open(cache_p))
     except (OSError, ValueError):
         cache = {}
+    rules = _rules_hash()
+    if not isinstance(cache, dict) or cache.get("__rules__") != rules:
+        cache = {"__rules__": rules}
     res: dict[str, Any] = {"ok": True, "parts": 0, "flagged_rows": 0, "flagged_parts": [], "rules": {}}
-    for p in parts(src, streams):
+    seen = parts(src, streams)
+    for k in [k for k in cache if k != "__rules__" and not os.path.exists(k)]:
+        del cache[k]   # a part that no longer exists
+    for p in seen:
         st = os.stat(p)
         c = cache.get(p)
         if not c or c[0] != st.st_size or c[1] != int(st.st_mtime):
