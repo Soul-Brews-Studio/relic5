@@ -11,7 +11,7 @@ embedder and the MCP server stay in Python, unchanged.
 |---|---|---|
 | `search`, `show`, `recap`, `conversation`, `readings`, `handoff`, `tail [-f] [--full]`, `pending`, `status`, `--version` | any machine, over the tailnet | **Rust** (`cli/src/cmds.rs`, line for line from `src/relic5/cli.py`) |
 | `searched <words>`, `searched --link relic5://…`, `trace [<id>]` | any machine | **Rust** (`cli/src/searched.rs`): search what was already searched (past queries, found notes, tags), the way back from a message to the searches that found it, a trace chain. Hub: `/api/searched`, MCP `relic_searched` |
-| `context [--project PATH] [--days 14] [--limit 5]` | any machine, at a session's start | **Rust** (`cli/src/cmds.rs`; the Python CLI has it too): where the last sessions of this repo left off, as short plain text for a `SessionStart` hook (#352, below). Hub: `/api/context`; MCP `relic_context`; the core: `src/relic5/context.py` |
+| `context [--repo PATH] [--days 14] [--limit 5]` | any machine, at a session's start | **Rust** (`cli/src/cmds.rs`; the Python CLI has it too): where the last sessions of this repo left off, as short plain text for a `SessionStart` hook (#352, below). Hub: `/api/context`; MCP `relic_context`; the core: `src/relic5/context.py` |
 | `memory status \| list \| search` | any machine | **Rust** (`cli/src/notes.rs`): relic5's memory notes on the hub |
 | `hindsight …` | m5 | **Rust** (`cli/src/memory.rs`, `top.rs`): the Hindsight bank, its dispatcher workers, the live TUI (docs/HINDSIGHT.md) |
 | `import` (no subcommand) | each machine, by hand | **Rust** (`cli/src/import.rs`, docs/IMPORT.md); `bin/relic5-import` now calls it |
@@ -143,7 +143,7 @@ relic5: where the last sessions in this project left off (2 of 7, the last 14 da
 Read one: relic5 recap <id> (relic_recap tool); paste-ready: relic5 handoff <id>.
 ```
 
-- **Which repo:** `--project PATH`, else the git repo of the current folder. A folder on this machine (`.`, a
+- **Which repo:** `--repo PATH` (also `--project`), else the git repo of the current folder. A folder on this machine (`.`, a
   subfolder, a worktree) is sent as the git repo it is in; `github.com/<org>/<repo>` is sent as typed. A linked
   worktree counts as its main checkout (git's common dir), and the hub also folds `<repo>/wt/<slug>` and
   `<repo>/.claude/worktrees/<slug>` into the repo, so a session in any worktree shows up (only a worktree folder
@@ -173,7 +173,7 @@ project has no sessions. Add it to `~/.claude/settings.json` (merge with the hoo
       {
         "matcher": "startup|clear",
         "hooks": [
-          {"type": "command", "command": "/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/relic5-session-start", "timeout": 15}
+          {"type": "command", "command": "/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/relic5-session-start", "timeout": 30}
         ]
       }
     ]
@@ -181,7 +181,7 @@ project has no sessions. Add it to `~/.claude/settings.json` (merge with the hoo
 }
 ```
 
-Use your own checkout's path (`ghq root` differs per machine). `startup|clear` gives a fresh session the block;
+Use your own checkout's path (`ghq root` differs per machine), or let relic5 write it (the hook script ships inside the installed package, so no checkout is needed): `relic5 context install-hook` prints this JSON, and `relic5 context install-hook --settings ~/.claude/settings.json` merges it into that file (other hooks kept, a second run adds nothing (an entry under a matcher that is not startup and clear does not count), a file that is not JSON or has the wrong shape is left alone; an older entry with a timeout under 30 is raised to 30; a symlinked settings file is followed and its mode kept; the Rust client hands this command to `relic5-core`). `startup|clear` gives a fresh session the block;
 `resume` and `compact` already carry their history. Settings for the script: `RELIC5_CONTEXT_TIMEOUT` (seconds for
 the hub, default 5), `RELIC5_CONTEXT_ARGS` (e.g. `--days 7 --limit 3`), `RELIC5_BIN` (the relic5 to run). Try it by
 hand: `CLAUDE_PROJECT_DIR=$PWD bin/relic5-session-start`.

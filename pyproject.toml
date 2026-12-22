@@ -38,6 +38,10 @@ build-backend = "hatchling.build"
 packages = ["src/relic5"]
 artifacts = ["src/relic5/web/*.html", "src/relic5/web/assets/*", "src/relic5/icons/*"]
 
+[tool.hatch.build.targets.wheel.force-include]
+# the SessionStart hook ships inside the package so `relic5 context install-hook` finds it outside a checkout (#370)
+"bin/relic5-session-start" = "relic5/hooks/relic5-session-start"
+
 [tool.mypy]
 # Strict typing for src/relic5, enforced by tests/test_types.py (Nat, 2026-10-24: "can python have a strong type?").
 strict = true

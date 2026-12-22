@@ -32,7 +32,7 @@
                                   what gb300 / z.ai made of each window (relic-extract's readings on the hub)
   relic5 readings --kind sessions [--q words]   one reading per whole session (relic-extract session_readings.py)
   relic5 handoff <session> [--role user]   paste-ready block for a new session's first prompt (relic3 tail --handoff)
-  relic5 context [--project PATH] [--days 14] [--limit 5] [--json]   where the last sessions of this repo left off
+  relic5 context [--repo PATH] [--days 14] [--limit 5] [--json]   where the last sessions of this repo left off
                                   (default: the git repo of the current folder; a worktree counts as its repo): short
                                   plain text for a new session's start; prints nothing and exits 0 when the hub is down
   relic5 chain <session> [--before 3] [--after 3] [--scope auto|worktree|repo|branch] [--gap-hours 6]
@@ -243,7 +243,12 @@ def context_project(value: str | None) -> str:
 def _context(rest: list[str], as_json: bool) -> None:
     """relic5 context: never fails a session start. Bad flags exit 2; a hub that is down, slow or refuses prints one
     line on stderr and nothing on stdout, exit 0."""
-    p = {"project": context_project(_opt(rest, "--project")), "days": _opt(rest, "--days", "14"), "limit": _opt(rest, "--limit", "5")}
+    if rest and rest[0] == "install-hook":   # the SessionStart hook into a settings file named with --settings (#370)
+        from .context_hook import install
+        sys.exit(install(rest[1:]))
+    project = _opt(rest, "--project")
+    repo = _opt(rest, "--repo")   # --repo is --project's other name (#370)
+    p = {"project": context_project(project or repo), "days": _opt(rest, "--days", "14"), "limit": _opt(rest, "--limit", "5")}
     for k in ("days", "limit"):
         if not p[k].isdigit() or (k == "limit" and int(p[k]) < 1):
             print(f"relic5: --{k} must be a whole number" + (" >= 1" if k == "limit" else ""), file=sys.stderr)

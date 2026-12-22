@@ -390,7 +390,15 @@ pub fn context_project(value: Option<String>) -> String {
 }
 
 pub fn context(mut a: Args, json: bool) -> Result<(), Fail> {
-    let project = context_project(a.opt("--project")?);
+    if a.0.first().map(String::as_str) == Some("install-hook") {
+        // the installer lives in the Python core (#370): hand the whole command over
+        let mut argv = vec!["context".to_string()];
+        argv.extend(a.0.iter().cloned());
+        crate::core::exec(&argv);
+    }
+    let project = a.opt("--project")?;
+    let repo = a.opt("--repo")?; // --repo is --project's other name (#370)
+    let project = context_project(project.or(repo));
     let days = a.opt_or("--days", "14")?;
     let limit = a.opt_or("--limit", "5")?;
     for (k, v) in [("days", &days), ("limit", &limit)] {
