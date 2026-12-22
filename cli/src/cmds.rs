@@ -192,6 +192,18 @@ pub fn conversation(mut a: Args, json: bool) -> Result<(), Fail> {
             p.push(kv("role", who));
         }
     }
+    let mut budget = false;
+    for (flag, key) in [("--max-chars", "max_chars"), ("--max-message-chars", "max_message_chars")] {
+        if let Some(v) = a.opt(flag)? {
+            if !v.is_empty() {
+                budget = budget || (key == "max_chars" && v.parse::<i64>().map_or(false, |n| n > 0));
+                p.push(kv(key, v));
+            }
+        }
+    }
+    if a.has("--no-fold") {
+        p.push(kv("fold", "0"));
+    }
     let mut off: i64 = offset.parse().map_err(|_| Fail::Other("relic5: --offset must be a number".into(), 2))?;
     let mut total: Option<Value> = None;
     loop {
@@ -223,7 +235,12 @@ pub fn conversation(mut a: Args, json: bool) -> Result<(), Fail> {
             }
         }
         let next = g(&r, "next_offset")?;
-        if limit != "0" || next.is_null() {
+        // a --max-chars budget is one page, not a total to page through (python: cli.py)
+        if limit != "0" || budget || next.is_null() {
+            match next.as_i64() {
+                Some(n) => println!("next: --offset {n}"),
+                None => println!("{}", text(r.get("hint"))),
+            }
             break;
         }
         off = next.as_i64().ok_or_else(|| missing("next_offset"))?;

@@ -143,6 +143,8 @@ relic5: where the last sessions in this project left off (2 of 7, the last 14 da
 Read one: relic5 recap <id> (relic_recap tool); paste-ready: relic5 handoff <id>.
 ```
 
+`relic5 conversation <id> [--max-chars N] [--max-message-chars N] [--no-fold]` caps a page (relic_conversation: max_chars 30000 and max_message_chars 4000 by default, tool calls one line each; relic_handoff is the paste-ready block over MCP). Every page ends `next: --offset N` or `End of transcript.`; `--max-chars N` (N above 0) is one page; 0 is no limit. Offsets count turns of the filtered list, not the message seq of `relic5 show`.
+
 - **Which repo:** `--repo PATH` (also `--project`), else the git repo of the current folder. A folder on this machine (`.`, a
   subfolder, a worktree) is sent as the git repo it is in; `github.com/<org>/<repo>` is sent as typed. A linked
   worktree counts as its main checkout (git's common dir), and the hub also folds `<repo>/wt/<slug>` and
