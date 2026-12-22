@@ -23,6 +23,23 @@ from .config import key_shaped
 MODES = ("warn", "refuse", "off")
 
 
+# A superset of config.KEY_SHAPED and its high-entropy run, in RE2 syntax (no lookaheads): a row it does not match
+# cannot be key-shaped. tests/test_secretscan.py checks it against every rule's examples; a new rule needs a branch here.
+PREFILTER = "|".join([
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----",
+    r"(?i:PrivateKey|PresharedKey)\s*=",
+    r"gh[pousr]_|github_pat_",
+    r"sk-",
+    r"xox[abprs]-",
+    r"(?:AKIA|ASIA)[0-9A-Z]{16}",
+    r"AIza",
+    r"eyJ",
+    r"(?i:bearer)\s",
+    r"(?i:api[_-]?key|secret|token|password|passwd|client[_-]?secret|access[_-]?key)",
+    r"[A-Za-z0-9+/]{24,}",
+])
+
+
 def _rule(why: str) -> str:
     return why.rsplit(" line ", 1)[0]
 
@@ -38,9 +55,14 @@ def scan_file(path: str) -> "dict[str, Any] | None":
     pf = pq.ParquetFile(path)
     if "text" not in pf.schema_arrow.names:
         return {"rows": pf.metadata.num_rows, "flagged": 0, "rules": {}}
-    for batch in pf.iter_batches(columns=["text"], batch_size=2048):
-        for t in batch.column(0).to_pylist():
-            rows += 1
+    import pyarrow.compute as pc
+    for batch in pf.iter_batches(columns=["text"], batch_size=8192):
+        col = batch.column(0)
+        rows += len(col)
+        # RE2 in C++ over the whole batch first; only rows that could match go through key_shaped in Python. The open
+        # month is rewritten every cycle, so without this each push re-read all of it row by row (#356 review).
+        hit = pc.fill_null(pc.match_substring_regex(col, PREFILTER), False)
+        for t in col.filter(hit).to_pylist():
             why = key_shaped(t) if t else None
             if why:
                 flagged += 1

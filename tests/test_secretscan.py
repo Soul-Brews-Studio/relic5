@@ -109,3 +109,30 @@ def test_a_changed_rule_set_drops_the_cache_and_deleted_parts_are_pruned(box, mo
     monkeypatch.setattr(secretscan, "scan_file", lambda p: calls.append(p) or real(p))
     secretscan.scan(str(src), ["text"])
     assert calls
+
+
+def test_the_prefilter_lets_through_every_rule_and_the_high_entropy_run():
+    """The RE2 prefilter only skips rows that cannot be key-shaped: every rule's example must pass it (#356 review)."""
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.compute as pc
+    from relic5 import config
+    tok = "Zx9" + "q7Lm2Np4Rt6Vw8Yb1Dc3Fg5Hj" + "K0"
+    ex = {
+        "private-key-block": "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "wireguard-key": "PrivateKey = " + "a" * 42 + "=",
+        "github-token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+        "api-key": "sk-ant-" + "a" * 30,
+        "slack-token": "xoxb-" + "1234567890-abc",
+        "aws-key": "AKIA" + "ABCDEFGHIJKLMNOP",
+        "google-key": "AIza" + "B" * 35,
+        "jwt": "eyJ" + "a" * 12 + "." + "b" * 12 + "." + "c" * 12,
+        "bearer": "Authorization: Bearer " + tok,
+        "secret-assigned": f'token: "{tok}"',
+        "high-entropy": "value jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ",
+    }
+    assert {n for n, _ in config.KEY_SHAPED} | {"high-entropy"} == set(ex), "a new rule needs an example here and a branch in PREFILTER"
+    for rule, text in ex.items():
+        assert (config.key_shaped(text) or "").startswith(rule), rule
+        assert pc.match_substring_regex(pa.array([text]), secretscan.PREFILTER)[0].as_py(), rule
+    plain = pa.array(["the build failed and the log says why", None, "ok"])
+    assert pc.match_substring_regex(plain, secretscan.PREFILTER).to_pylist() == [False, None, False]
