@@ -11,7 +11,7 @@ import { cx, Loading, State } from "./components/ui";
 import { Context, SearchView, shortRepo, type SearchState } from "./views/SearchView";
 import { Incidents } from "./components/Incidents";
 import { GlancePage } from "./views/GlancePage";
-import { readOpen, writeOpen, type OpenMsg } from "./openlink";
+import { landed, readOpen, writeOpen, type OpenMsg } from "./openlink";
 // Every view but Home and Search loads on first use, so the first page carries only those two (relic4-scan's
 // review, 2026-10-25: "fast"; the main JS had grown to 51.9 KB gz with all ten views in it).
 const MemoryView = lazy(() => import("./views/MemoryView").then(m => ({ default: m.MemoryView })));
@@ -78,9 +78,14 @@ export function App() {
     setReading({ x, seq, r: null });
     const same = (v: { x: PaletteSession; seq?: number } | null) => !!v && v.x.sid === x.sid && v.seq === seq;
     const q = seq === undefined ? `id=${encodeURIComponent(x.sid)}&seq=0&before=0&after=14`
-      : `id=${encodeURIComponent(`relic5://session/${x.sid}#${seq}`)}&before=6&after=6`;
+      : `id=${encodeURIComponent(`relic5://session/${x.sid}#${seq}`)}&before=6&after=6&nearest=1`;
     get<ShowResult>(`/api/show?${q}`)
-      .then(r => setReading(v => same(v) ? { x, seq, r } : v)).catch(e => setReading(v => same(v) ? { x, seq, r: null, err: String(e.message ?? e) } : v));
+      .then(r => {
+        // a seq that is not a message (past the end) opens the nearest one: the page, the hash and the copied link then say that seq (#372)
+        const at = seq === undefined ? undefined : landed(seq, r.target);
+        if (at !== undefined && at !== seq) setSt(v => v.open?.sid === x.sid && v.open.seq === seq ? { ...v, open: { sid: x.sid, seq: at } } : v);
+        setReading(v => same(v) ? { x, seq: at, r } : v);
+      }).catch(e => setReading(v => same(v) ? { x, seq, r: null, err: String(e.message ?? e) } : v));
   };
   const closeReading = () => { setReading(null); setSt(v => v.open ? { ...v, open: null } : v); };
 

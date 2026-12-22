@@ -19,6 +19,7 @@ import base64, hashlib, json, os, re, time
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
+from .links import msg_link
 from .parts import LAYER_WHERE, STREAMS, Parts
 from .types_ import Json
 from .window import window
@@ -354,6 +355,7 @@ class Relic5:
                 "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": "…" + text + "…",
                 "score": r.get("score", 0), "layer": r["layer"], "source_present": False, "machines": r["machines"],
                 "link": f"relic5://{r['month']}/{uid(r)}", "seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
+                "at_link": msg_link(r["month"], uid(r), n) if n is not None else None,
                 "locator": {"month": r["month"], "stream": r["layer"], "key": r["key"], "chunk": r["chunk"]}}
 
     # ---- show ----
@@ -416,9 +418,13 @@ class Relic5:
             return month, m.group(1), int(m.group(2) or 0)
         return None
 
-    def show(self, ident: str | None, seq: int | None = None, before: int = 2, after: int = 2) -> Json:
+    def show(self, ident: str | None, seq: int | None = None, before: int = 2, after: int = 2, nearest: bool = False) -> Json:
+        """nearest (#372): a seq past the session's last message opens the last one, with a note, instead of NotFound."""
         if not ident:
             raise UsageError("show needs id (msgkey | relic5:// link | session id with seq)")
+        from .links import split_msg_link
+        ident, hint = split_msg_link(ident)   # relic5://<month>/<msgkey>#<seq> (#372): the msgkey is exact, the seq a hint
+        extra: list[str] = []
         link = parse_session_link(ident)   # relic5://session/<sid>#<seq> (#353): that message of that session, the sid exact
         if link:
             if link[1] is None and seq is None:
@@ -437,6 +443,13 @@ class Relic5:
             src = self.parts.source("text")
             rows = self._rows(f"""SELECT msgkey FROM {folded(src, ("sid = ?" if link else "starts_with(sid, ?)") + " AND chunk = 0")}
                                   ORDER BY ts, msgkey LIMIT 1 OFFSET ?""", [ident, seq]) if src else []
+            if not rows and nearest and src and seq > 0:
+                n = self._rows(f"SELECT count(DISTINCT msgkey) AS n FROM {folded(src, ('sid = ?' if link else 'starts_with(sid, ?)') + ' AND chunk = 0')}", [ident])
+                if n and n[0]["n"]:
+                    extra.append(f"message {seq} is past the end of the session: opened the last one (#{n[0]['n'] - 1})")
+                    seq = n[0]["n"] - 1
+                    rows = self._rows(f"""SELECT msgkey FROM {folded(src, ("sid = ?" if link else "starts_with(sid, ?)") + " AND chunk = 0")}
+                                          ORDER BY ts, msgkey LIMIT 1 OFFSET ?""", [ident, seq])
             if not rows:
                 raise NotFound(f"no message {seq} in session {ident}")
             month, msgkey, chunk = None, rows[0]["msgkey"], 0
@@ -467,7 +480,7 @@ class Relic5:
                 note = f"{what} ({t['role']}) from {t['path']}" + (f", {t['hash']} in {', '.join(t['repos'])}" if side == "git" else
                                                                      f", {t['guild_name']} {t['title']}" if side == "discord" else
                                                                      f", {'current' if t['current'] else 'an older wording, last seen ' + t['last_seen']} in {len(t['paths'])} place(s)" if side == "config" else "")
-                return {"link": t["link"], "seq_link": None, "target": t, "notes": [note], "parts": [t], "before": [], "after": [], "raw": None,
+                return {"link": t["link"], "at_link": None, "seq_link": None, "target": t, "notes": [note], "parts": [t], "before": [], "after": [], "raw": None,
                         "layer": side}
         if not parts:
             raise NotFound(f"no message {msgkey}" + (f" in {month}" if month else ""))
@@ -477,17 +490,20 @@ class Relic5:
         seqs = self._seqs(([target] if layer == "text" else []) + before_rows + after_rows)
         def placed(r: Json) -> Json:
             n = seqs.get((r.get("sid") or "", r.get("msgkey") or ""))
-            return r | {"seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None}
+            return r | {"seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
+                        "at_link": msg_link(r["month"], uid(r), n) if n is not None else None}
         before_rows, after_rows = [placed(r) for r in before_rows], [placed(r) for r in after_rows]
         clean: Callable[[Json], Json] = lambda r: {k: v for k, v in r.items() if k not in ("machine",)} | {"uid": uid(r), "link": f"relic5://{r['month']}/{uid(r)}"}
-        notes: list[str] = []
+        notes: list[str] = list(extra)
         if getattr(self, "_resolved", None):
             notes.append(f"resolved an old relic3 id: {self._resolved}")
             self._resolved = None
         if target.get("type") == "relic3-merged":
             notes.append("imported from relic3: this assistant row may carry its thinking inline (relic3 stored them as one row)")
-        tgt = placed(clean(target)) if layer == "text" else clean(target) | {"seq": None, "seq_link": None}
-        return {"link": f"relic5://{target['month']}/{uid(target)}", "seq_link": tgt["seq_link"], "target": tgt, "notes": notes,
+        tgt = placed(clean(target)) if layer == "text" else clean(target) | {"seq": None, "seq_link": None, "at_link": None}
+        if hint is not None and tgt["seq"] is not None and hint != tgt["seq"]:
+            notes.append(f"the link said #{hint}, this message is #{tgt['seq']} now: opened the message")
+        return {"link": f"relic5://{target['month']}/{uid(target)}", "at_link": tgt.get("at_link"), "seq_link": tgt["seq_link"], "target": tgt, "notes": notes,
                 "parts": [clean(p) for p in parts], "before": before_rows, "after": after_rows, "raw": None, "layer": layer}
 
     def _neighbours(self, t: Json, before: int, after: int) -> tuple[list[Json], list[Json]]:
@@ -542,9 +558,12 @@ class Relic5:
             for r in rows:
                 r["text"] = whole.get(r["msgkey"], r["text"])
         names = self._names({r["sid"] for r in rows if r["sid"]})
+        seqs = self._seqs(rows)
         for r in rows:
             r["session_name"] = names.get(r["sid"])
             r["link"] = f"relic5://{r['month']}/{r['msgkey']}"
+            at = seqs.get((r["sid"] or "", r["msgkey"]))
+            r["seq"], r["at_link"] = at, msg_link(r["month"], r["msgkey"], at) if at is not None else None   # #372
         return {"rows": rows, "newest": rows[0]["ts"] if rows else None}
 
     # ---- sessions ----

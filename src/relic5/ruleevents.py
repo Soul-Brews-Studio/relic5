@@ -38,7 +38,7 @@ RULE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]{1,63}$")
 WINDOW = 90          # days
 MANY = 3             # restatements in the window that count as "restated often"
 DUG_MANY = 2         # search chains in the window that count as "dug for often"
-_LINK = re.compile(r"^relic5://[\w-]+/[\w:.-]+$")
+_LINK = re.compile(r"^relic5://[\w-]+/[\w:.-]+(#\d+)?$")
 
 
 def _log(root: str) -> str:

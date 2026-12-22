@@ -766,6 +766,26 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
                                 "message": f"passkey {name}: revoked (by {request.state.door})"})
         return JSONResponse({"name": name, "revoked": True})
 
+    @app.get("/r/{link:path}", response_model=None)
+    def open_link(link: str, at: str = "") -> Response:
+        """#372: /r/<link> opens a relic5:// link in the page, at its message: relic5://2026-10/<msgkey>#3 as
+        /r/relic5://2026-10/<msgkey>%233 (or /r/2026-10/<msgkey>?at=3, or /r/session/<sid>?at=3). A browser never sends
+        the part after a '#', so a pasted link needs %23 (the link itself, or ?at=). Redirects to /#open=<sid>&at=<seq>."""
+        import re
+        from .links import reader_path, target
+        from .query import NotFound, UsageError
+        raw = re.sub(r"^(relic5:/*)?", "", link.strip())
+        if "#" not in raw and at:
+            raw += "#" + at
+        full = "relic5://" + raw if re.match(r"(session/|\d{4}-\d{2}/|undated/)", raw) else raw   # a bare msgkey stays bare
+        try:
+            t = target(relic, full)
+        except UsageError as ex:
+            return JSONResponse({"error": str(ex)}, status_code=400)
+        except NotFound as ex:
+            return JSONResponse({"error": str(ex)}, status_code=404)
+        return RedirectResponse(reader_path(t["sid"], t["seq"]), status_code=302)
+
     @app.get("/")
     def ui() -> HTMLResponse:
         return HTMLResponse(open(WEB, encoding="utf-8").read())

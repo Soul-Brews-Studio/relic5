@@ -140,6 +140,7 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
            vector: Sequence[float] | None = None, model: str | None = None, hybrid: bool = False, sort: str | None = None,
            min_chars: int | None = None, cwd: str | None = None, branch: str | None = None, title: str | None = None,
            via: str | None = None, chat: str | None = None, from_user: str | None = None, home: str | None = None) -> Json:
+    from .links import msg_link
     from .query import UsageError, like, repo_pattern, session_link
     if sort not in (None, "", "relevant", "newest"):
         raise UsageError("sort is relevant | newest")
@@ -302,6 +303,7 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
                     "ephemeral": sorted(set(EPHEMERAL.findall(r["text"] or "")))[:5] or None, "machines": r["machines"], "title": r.get("title"),
                     "home": r.get("home"), "homes": (r.get("homes") or "").split("\n") if r.get("homes") else None, "agent": r.get("agent"),
                     "link": f"relic5://{r['month']}/{r['uid']}", "seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
+                    "at_link": msg_link(r["month"], r["uid"], n) if n is not None else None,
                     "matched": [t for t in qtok if t in htok] if qtok else None,
                     "locator": {"month": r["month"], "stream": r["layer"], "key": r["key"], "chunk": r["chunk"]}}
                    | ({"near_duplicates": r["_dups"]} if r.get("_dups") else {}))
