@@ -31,6 +31,7 @@ SEARCH_PROPS = {
     "query": {**STR, "description": "BM25 (ICU tokens, Thai inside words works): ANY term matches and hits are ranked, so "
               "every extra word widens the result. BM25 finds TOPICS, not facts: for 'did I already do X' search the most unique "
               "literal string (an id, a filename, an error), not topic words (relic3's measured advice). With semantic: meaning."},
+    "recency": {"type": "number", "minimum": 0, "maximum": 10, "description": "recency weight: score x (1 + w * 0.5^(age/30d)); 0 (default) is off"},
     "sort": {**STR, "enum": ["relevant", "newest"], "description": "relevant (default) | newest: the most relevant 600, newest first"},
     "horizon": {**STR, "description": "7d | 15d | 1m | 3m | archive: search only that window. Default (none): widen 7d -> 15d -> 1m -> 3m -> archive until 10 hits, then add the best older hits after them (older_hits, note), so every month is searched; exclusive with since/until"},
     "since": {**STR, "description": "YYYY-MM-DD (from 00:00 of that day in Bangkok, +07), an ISO time, or Nd/Nh/Nm before now (1m = one minute)"},
@@ -295,6 +296,16 @@ def _check(args: Iterable[str], allowed: list[str]) -> None:
             raise UsageError(f"unknown argument {json.dumps(k)} (allowed: {', '.join(allowed) or 'none'})")
 
 
+def _num(a: Json, k: str) -> float:
+    v = a.get(k, 0)
+    try:   # the HTTP route hands query-string values over as text
+        if isinstance(v, bool):
+            raise ValueError
+        return float(v)
+    except (TypeError, ValueError):
+        raise UsageError(f"{k} must be a number")
+
+
 def _str(a: Json, k: str) -> str | None:
     v = a.get(k)
     if v is not None and not isinstance(v, str):
@@ -424,6 +435,7 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
                          vector=vec, model=_str(a, "model") if vec is not None else None,
                          hybrid=bool(a.get("hybrid")) and vec is not None, sort=_str(a, "sort"), cwd=_str(a, "cwd"), branch=_str(a, "branch"), title=_str(a, "title"),
                          via=_str(a, "via"), chat=_str(a, "chat"), from_user=_str(a, "from_user"), home=_str(a, "home"),
+                         recency=_num(a, "recency"),
                          min_chars=_int(a, "min_chars") if vec is not None else None)
         if note:   # keep the search's own note (older hits) after this one; never overwrite it (regression of #20)
             r = r | {"note": note + (f" · {r['note']}" if r.get("note") else "")}

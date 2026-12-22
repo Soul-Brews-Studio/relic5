@@ -2,6 +2,7 @@
 // action, hairline borders, 16px cards, tracked uppercase stat labels, numbers in tabular figures. Each one owns its
 // Tailwind classes, so a view only composes them.
 import type { ReactNode } from "react";
+import { cutByMarks } from "../marks";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 export { cx };
@@ -124,7 +125,9 @@ export const queryWords = (q: string) => [...new Set((q.toLowerCase().match(/[\p
 /** Text with each query word wrapped in <mark>, without ever injecting HTML. A Latin word or number matches only as a
  *  whole word ("we" not inside "were", the index's tokens are whole words); Thai has no spaces, so it matches inside.
  *  Each word wears its token colour. */
-export function Marked({ text, q }: { text: string; q: string }) {
+export function Marked({ text, q, marks }: { text: string; q: string; marks?: number[][] | null }) {
+  const cut = cutByMarks(text, marks);   // the hub's own marks (every term, substring), when they fit this text
+  if (cut) return <>{cut.map((p, i) => (i % 2 === 0 ? p : <mark key={i} style={{ background: "color-mix(in srgb, var(--accent) 26%, transparent)", color: "var(--text)", boxShadow: "inset 0 -2px 0 var(--accent)" }}>{p}</mark>))}</>;
   const words = queryWords(q);
   if (!words.length) return <>{text}</>;
   const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

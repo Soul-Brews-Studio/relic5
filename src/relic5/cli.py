@@ -283,14 +283,30 @@ def _left_out(r: Json) -> str:
     return f" ({', '.join(parts)} left out: --all shows them)" if parts else ""
 
 
-def _line(h: Json, width: int = 110) -> str:
-    txt = " ".join((h.get("text_snippet") or h.get("text") or "").split())[:width]
+def _marked(txt: str, marks: list[list[int]], on: bool) -> str:
+    """The snippet with its query terms in bold when the output is a terminal (#354); the plain text otherwise."""
+    if not on:
+        return txt
+    out, at = "", 0
+    for a, b in marks:
+        if a >= len(txt):
+            break
+        out += txt[at:a] + "\x1b[1;33m" + txt[a:b] + "\x1b[0m"
+        at = min(b, len(txt))
+    return out + txt[at:]
+
+
+def _line(h: Json, width: int = 110, color: bool | None = None) -> str:
+    raw = h.get("text_snippet") or h.get("text") or ""
+    txt = " ".join(raw.split())[:width]
+    marks = h.get("snippet_marks") if " ".join(raw.split()) == raw else None   # marks index the snippet as sent
+    txt = _marked(txt, [[a, min(b, width)] for a, b in marks or [] if a < width], sys.stdout.isatty() if color is None else color)
     who = ",".join(h.get("machines") or [])
     return f"{_th(h.get('ts'))}  {who:<7} {h.get('role') or '':<9} {(h.get('session_uuid') or '')[:8]}  {txt}"
 
 
 SEARCH_FLAGS = ("with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch",
-                "home", "title", "tier")
+                "home", "title", "tier", "recency")
 """`relic5 search`'s options, as relic_search takes them (#316, #317): anything else that starts with -- is refused."""
 
 USAGE = {ln.split()[1]: re.split(r" {3,}", ln.strip())[0] for ln in (__doc__ or "").splitlines()

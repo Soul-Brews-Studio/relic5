@@ -57,7 +57,7 @@ export interface Status {
 
 export interface Hit {
   uid: string; partition: string; session_uuid: string; role: string; ts: string; repo_key?: string;
-  session_name?: string | null; title?: string | null; text_snippet: string; score: number; layer: string;
+  session_name?: string | null; title?: string | null; text_snippet: string; snippet_marks?: number[][] | null; score: number; layer: string;
   machines: string[]; link: string; matched?: string[] | null; home?: string | null; homes?: string[] | null; agent?: string | null;
   seq?: number | null; seq_link?: string | null;   // the message's place in its session: relic5://session/<sid>#<seq> (#353)
 }

@@ -72,7 +72,7 @@ function HitRow({ h, q, active, onOpen, more, onMore }: { h: Hit; q: string; act
           <span className="size-2 flex-none rounded-full" style={{ background: repoColor(shortRepo(h.repo_key)) }} />
           <span className="truncate"><span style={{ color: repoColor(shortRepo(h.repo_key)) }}>{shortRepo(h.repo_key)}</span>{where ? <> · {where}</> : null}</span>
         </span>
-        <span className="mt-1.5 line-clamp-3 block max-w-[78ch] text-sm leading-[1.65] break-words whitespace-pre-wrap text-soft"><Marked text={clean(h.text_snippet)} q={q} /></span>
+        <span className="mt-1.5 line-clamp-3 block max-w-[78ch] text-sm leading-[1.65] break-words whitespace-pre-wrap text-soft"><Marked text={clean(h.text_snippet)} q={q} marks={clean(h.text_snippet) === h.text_snippet ? h.snippet_marks : null} /></span>
       </button>
       {!!more && <button type="button" onClick={onMore} className="mb-2 ml-3 inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-accent hover:bg-raised">+{more} more in this session</button>}
     </div>
