@@ -7,6 +7,9 @@
   relic5 seals [--verify]                    on the hub: each machine's sealed months as the hub holds them (exit 1: a seal broke)
   relic5 seals --retire <machine> --succeeded-by S [--why W]   on the hub: a machine moved to the attic (docs/RETIRED.md)
   relic5 seal-day [YYYY-MM]                  on the hub: reconcile closed months end to end (exit 1: one is blocked)
+  relic5 archive [--dry-run | --apply] [YYYY-MM ...]   this machine: what of ~/.claude/projects a sealed, reconciled month
+                                  would move to ~/.claude-archive (dry run by default; --apply only once opted in, docs/ARCHIVE.md)
+  relic5 unarchive <session>      this machine: put an archived session's file back for `claude --resume`
   relic5 import repair-meta <machine> [--root ~/relic5]   on the hub: fill an import machine's session counters
                                   from its parts (the old meta kept as sessions.parquet.bak-<stamp>)
   relic5 import relic3 [--weeks 2026W40-2026-09-28,...] [--all] [--out ~/.relic-import/relic3]
@@ -829,6 +832,9 @@ def _main(argv: list[str] | None = None) -> None:
             for p_ in vf["problems"]:
                 print("  " + p_)
             sys.exit(1 if vf["problems"] else 0)
+    elif cmd in ("archive", "unarchive"):   # this machine only, no hub (archive.py, #367)
+        from . import archive
+        sys.exit(archive.cli(cmd, rest))
     elif cmd == "engine":   # the Rust relic5 switches engines (#311); the Python CLI has only its own
         if rest and rest[0] not in ("py", "default"):
             print("relic5: this relic5 has only the py engine\n  install the rs one: just cli --engine rs (in a relic5 checkout)",
