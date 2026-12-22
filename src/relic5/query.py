@@ -243,6 +243,8 @@ class Relic5:
         the query (relic3 falls back the same way, query.ts:127-140)."""
         if query is None or not query.split():   # None or blank
             raise UsageError(NEEDS_QUERY)
+        if not 0 <= recency <= 10:
+            raise UsageError("recency is a weight from 0 (off) to 10")
         if with_ == "discord":
             from .discord import guard
             guard()   # never through the public MCP, whichever path answers (discord.py)
@@ -267,8 +269,15 @@ class Relic5:
             except Exception as ex:   # an FTS parse error: answer by substring, and say so
                 r = self.search_ilike(query, **kw)
                 r["fallback"] = f"substring match ({type(ex).__name__})"
-                return r
-        return self.search_ilike(query, **kw)
+                return self._no_recency(r, recency)
+        return self._no_recency(self.search_ilike(query, **kw), recency)
+
+    @staticmethod
+    def _no_recency(r: Json, recency: float) -> Json:
+        """The substring match pages in SQL, so a recency boost cannot re-rank it: say so rather than ignore it."""
+        if recency > 0:
+            r["recency_applied"] = False
+        return r
 
     def search_ilike(self, query: str | None, since: str | None = None, until: str | None = None, horizon: str | None = None,
                      repo: str | None = None, session: str | None = None, role: str | None = None, tier: str | None = None,
@@ -348,12 +357,13 @@ class Relic5:
                 "searched_weeks": months, "searched_months": months}
 
     def _hit(self, r: Json, repos: dict[str, str], seqs: dict[tuple[str, str], int], words: list[str] | None = None) -> Json:
-        from .search import _spans
-        text = " ".join((r.get("snip") or "").split())
+        from .search import snippet_marks
+        sn, mk = snippet_marks(" ".join((r.get("snip") or "").split()), words or [])   # re-anchored on the best hit inside the SQL cut
+        lead = "" if sn.startswith("…") else "…"
         n = seqs.get((r["sid"] or "", r["msgkey"])) if r["layer"] == "text" else None
         return {"uid": uid(r), "partition": r["month"], "session_uuid": r["sid"], "role": r["role"], "ts": r["ts"],
-                "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": "…" + text + "…",
-                "snippet_marks": [[a + 1, b + 1] for a, b in _spans(text, words or [])],
+                "day": (r["ts_th"] or "")[:10] or None, "repo_key": repos.get(r["sid"]), "text_snippet": lead + sn + ("" if sn.endswith("…") else "…"),
+                "snippet_marks": [[a + len(lead), b + len(lead)] for a, b in mk],
                 "score": r.get("score", 0), "layer": r["layer"], "source_present": False, "machines": r["machines"],
                 "link": f"relic5://{r['month']}/{uid(r)}", "seq": n, "seq_link": session_link(r["sid"], n) if n is not None else None,
                 "locator": {"month": r["month"], "stream": r["layer"], "key": r["key"], "chunk": r["chunk"]}}

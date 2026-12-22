@@ -11,3 +11,7 @@ test("no marks, or marks that do not fit the text, give null", () => {
   expect(cutByMarks("abc", [[2, 9]])).toBeNull();
   expect(cutByMarks("abcdef", [[3, 5], [1, 2]])).toBeNull();
 });
+
+test("offsets are code points: an emoji before a mark does not shift it", () => {
+  expect(cutByMarks("🎉🎉 deploy the parquet file", [[14, 21]])).toEqual(["🎉🎉 deploy the ", "parquet", " file"]);
+});

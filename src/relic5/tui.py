@@ -26,6 +26,28 @@ class Hub:
             return json.load(r)
 
 
+def hit_line(h: Json, mark: str = "  ") -> tuple[str, list[list[int]]]:
+    """One search row and the [start, end) of each query term in it (the hub's snippet_marks, shifted past the prefix).
+    The marks index the snippet as sent, so they are dropped when collapsing its whitespace would move them (#354)."""
+    raw = h["text_snippet"]
+    flat = " ".join(raw.split())
+    head = (f"{mark}{h['ts'][:16]} {','.join(h['machines']):<10} {h['role']:<9} {(h.get('session_name') or '')[:24]:<24} ")
+    marks = [[a + len(head), b + len(head)] for a, b in (h.get("snippet_marks") or [])] if flat == raw else []
+    return head + flat, marks
+
+
+def segments(line: str, marks: list[list[int]]) -> list[tuple[str, bool]]:
+    """The line cut into (text, marked) pieces, for drawing the marked ones bold."""
+    out: list[tuple[str, bool]] = []
+    at = 0
+    for a, b in marks:
+        if a >= len(line):
+            break
+        out += [(line[at:a], False), (line[a:b], True)]
+        at = min(b, len(line))
+    return [(t, m) for t, m in out + [(line[at:], False)] if t]
+
+
 def size(b: float | None) -> str:
     return "?" if b is None else f"{b / 1e9:.2f} GB" if b > 1e9 else f"{b / 1e6:.1f} MB"
 
@@ -125,17 +147,24 @@ def run(stdscr: curses.window, hub: Hub) -> None:
         if TABS[tab] == "search":
             stdscr.addnstr(2, 0, f" / {query}" + ("▏" if typing else "") + ("   (Enter: search · ↑↓ pick · Enter: show · Esc: back)"), w - 1,
                            curses.color_pair(2) if typing else 0)
+            hit_marks: dict[str, list[list[int]]] = {}
             if shown:
                 view = shown
             else:
                 view = []
                 for i, x2 in enumerate(hits):
                     mark = "▶ " if i == sel else "  "
-                    view.append(f"{mark}{x2['ts'][:16]} {','.join(x2['machines']):<10} {x2['role']:<9} {(x2.get('session_name') or '')[:24]:<24} "
-                                f"{' '.join(x2['text_snippet'].split())}")
+                    view.append(hit_line(x2, mark)[0])
+                    hit_marks[view[-1]] = hit_line(x2, mark)[1]
             rows = view[scroll:scroll + body - 1]
             for i, line in enumerate(rows):
-                stdscr.addnstr(3 + i, 0, line, w - 1, curses.A_BOLD if (not shown and i + scroll == sel) else 0)
+                base = curses.A_BOLD if (not shown and i + scroll == sel) else 0
+                x3 = 0
+                for piece, marked in segments(line, hit_marks.get(line, []) if not shown else []):
+                    if x3 >= w - 1:
+                        break
+                    stdscr.addnstr(3 + i, x3, piece, w - 1 - x3, base | (curses.A_UNDERLINE | curses.A_BOLD if marked else 0))
+                    x3 += len(piece)
         else:
             for i, line in enumerate(lines[scroll:scroll + body]):
                 attr = curses.color_pair(3) if line.startswith("! ") or " error " in line else 0

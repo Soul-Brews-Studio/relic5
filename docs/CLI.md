@@ -121,7 +121,10 @@ with the next page as a command: `N hits (more: relic5 search … --cursor …)`
 `snippet_marks` lists `[start, end)` offsets of every term inside it: the Search page draws them, `relic5 search` bolds
 them on a terminal and prints plain text when piped. `--recency W` (0-10, default 0 = off) multiplies each BM25 score by
 `1 + W * 0.5^(age / 30 days)` inside a layer; measured on `tests/eval/recency.py` it helps "what was I just working on"
-and leaves known-item search where it was, so it stays opt-in (#354). A command called without what it needs
+and leaves known-item search where it was, so it stays opt-in (#354). It re-ranks the best 600 hits whatever the page, so paging stays stable; a substring match
+(no index) cannot be re-ranked and answers `recency_applied: false`. Offsets count code points; Latin terms mark whole
+words only, Thai matches inside text, and the snippet is anchored on the window holding the most (then longest) terms.
+A command called without what it needs
 (`relic5 show`, `relic5 recap`, an empty `search`) prints its usage line, exit 2.
 
 `--with tools` and `--with all` leave out relic's own MCP calls (`relic_search`, `relic_found`, ...), so a search does not
