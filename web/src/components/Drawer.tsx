@@ -3,8 +3,8 @@ import { Btn } from "./ui";
 import { Close } from "./Icons";
 
 /** A native <dialog>: Escape, focus containment and focus return come from the browser. 16px corners like every card. */
-export function Drawer({ open, title, note, onClose, onCopy, children }: {
-  open: boolean; title: ReactNode; note?: ReactNode; onClose: () => void; onCopy?: () => void; children: ReactNode;
+export function Drawer({ open, title, note, onClose, onCopy, actions, children }: {
+  open: boolean; title: ReactNode; note?: ReactNode; onClose: () => void; onCopy?: () => void; actions?: ReactNode; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function Drawer({ open, title, note, onClose, onCopy, children }: {
         <div className="overflow-auto">{children}</div>
         <footer className="flex items-center justify-between gap-3 border-t border-line px-6 py-3 text-xs text-muted">
           <span className="min-w-0 truncate font-mono">{note}</span>
-          {onCopy && <CopyBtn onCopy={onCopy} />}
+          <span className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}{onCopy && <CopyBtn onCopy={onCopy} />}</span>
         </footer>
       </div>
     </dialog>

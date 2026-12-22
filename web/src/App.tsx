@@ -6,8 +6,9 @@ import { ago, bkk, clock, copyText } from "./format";
 import type { Queries, ShowResult, Status } from "./types";
 import { NavDrawer, Palette, Sidebar, TabBar, TopNav, type Layout, type HubState, type PaletteSession, type Theme, type View, VIEWS } from "./components/Shell";
 import { Drawer } from "./components/Drawer";
+import { Reader, ReaderActions } from "./components/Reader";
 import { Mark, Menu as MenuIcon, Search as SearchIcon } from "./components/Icons";
-import { cx, Loading, State } from "./components/ui";
+import { Btn, cx, Loading, State } from "./components/ui";
 import { Context, SearchView, shortRepo, type SearchState } from "./views/SearchView";
 import { Incidents } from "./components/Incidents";
 import { GlancePage } from "./views/GlancePage";
@@ -73,7 +74,7 @@ export function App() {
   const queries = usePoll<Queries>("/api/queries", 60000);
   const s = status.data;
   const sess = usePoll<{ sessions: { uuid: string | null; name?: string | null; repo?: string | null; endedAt?: string }[] }>("/api/sessions?limit=500", 120000);
-  const [reading, setReading] = useState<{ x: PaletteSession; seq?: number; r: ShowResult | null; err?: string } | null>(null);
+  const [reading, setReading] = useState<{ x: PaletteSession; seq?: number; r: ShowResult | null; err?: string; whole?: boolean } | null>(null);
   // a session from its first messages; with seq, one message of it with its neighbours, scrolled to and marked (#353)
   const openSession = (x: PaletteSession, seq?: number) => {
     setReading({ x, seq, r: null });
@@ -181,8 +182,11 @@ export function App() {
       <Palette open={palette} onClose={() => setPalette(false)} go={go} search={search} recent={recent} sessions={palSessions} openSession={openSession} />
       <Drawer open={!!reading} onClose={closeReading} title={reading ? <>{reading.x.repo ? <>{reading.x.repo} · </> : null}{reading.x.name}</> : ""}
         note={reading ? (reading.seq === undefined ? `relic5://session/${reading.x.sid} · the first messages` : `relic5://session/${reading.x.sid}#${reading.seq}`) : ""}
-        onCopy={() => reading && copyText(`relic5://session/${reading.x.sid}` + (reading.seq === undefined ? "" : `#${reading.seq}`))}>
-        {reading?.err ? <State error>{reading.err}</State> : reading?.r ? <Context r={reading.r} q="" /> : <Loading label="Reading the session" />}
+        onCopy={() => reading && copyText(`relic5://session/${reading.x.sid}` + (reading.seq === undefined ? "" : `#${reading.seq}`))}
+        actions={reading && <>
+          {reading.seq !== undefined && <Btn type="button" onClick={() => setReading(v => v && { ...v, whole: !v.whole })}>{reading.whole ? "Show the message" : "Whole session"}</Btn>}
+          <ReaderActions sid={reading.x.sid} /></>}>
+        {reading && (reading.seq === undefined || reading.whole) ? <Reader sid={reading.x.sid} /> : reading?.err ? <State error>{reading.err}</State> : reading?.r ? <Context r={reading.r} q="" /> : <Loading label="Reading the session" />}
       </Drawer>
     </div>
   );

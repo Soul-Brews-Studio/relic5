@@ -956,8 +956,13 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
 
     @app.get("/api/conversation", response_model=None)
     def conversation_route(id: str, offset: int = 0, limit: int = 200, tools: int = 0, role: str = "",
-                           since: str = "", until: str = "", max_chars: int = 0, max_message_chars: int = 0, fold: int = 1) -> Json | JSONResponse:
-        return reply(*routes.conversation(relic, id, offset, limit, tools, role, since, until, max_chars, max_message_chars, fold))
+                           since: str = "", until: str = "", max_chars: int = 0, max_message_chars: int = 0, fold: int = 1,
+                           thinking: int = 0) -> Json | JSONResponse:
+        return reply(*routes.conversation(relic, id, offset, limit, tools, role, since, until, max_chars, max_message_chars, fold, thinking))
+
+    @app.get("/api/export", response_model=None)
+    def export_route(id: str) -> Json | JSONResponse:
+        return reply(*routes.export(relic, id))
 
     @app.get("/api/readings", response_model=None)
     def readings_route(since: str = "", until: str = "", grain: str = "", model: str = "", q: str = "",
