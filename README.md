@@ -266,7 +266,7 @@ This is the one statement; PRODUCT.md and docs/PARTS.md point here.
 - **The public route.** The hub is not public, with one exception: a Cloudflare tunnel host
   (`RELIC5_PUBLIC_URL`, `https://relic5-mcp.buildwithoracle.com`) answers `/mcp`, `/.well-known/oauth-*` and `/oauth/*`
   to the internet. `/mcp` takes a hub token or OAuth 2.1 (claude.ai connectors; a hub token is pasted on the hub's
-  approve page). Whoever holds either can search and read transcripts, tool output and notes through all 33 MCP tools
+  approve page). Whoever holds either can search and read transcripts, tool output and notes through all 34 MCP tools
   (search, sessions, files, hub memory, status, and `relic_artifact_put`, which writes). Only the `discord` layer is never served there. The page and the rest of `/api` answer on the tailnet only.
 - **Nothing else leaves**: no telemetry, no external requests from the web page, no hosted model reads the parts.
   Chunks go to another machine only if you run an embedding engine there (docs/EMBED-ENGINES.md).
