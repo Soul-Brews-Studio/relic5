@@ -85,7 +85,7 @@ Two choices, both changeable later:
 | choice | when | how |
 |---|---|---|
 | **engine** (how a no-hub `search` runs) | at install; switch any time | `rs`: Rust, ~0.3 s, no Python needed. `py`: the Python core, ~1 s. `relic5 engine` shows it, `relic5 engine py\|rs\|default` switches it (rs needs the rs build) |
-| **store or hub** (where reads come from) | per command | a store on this machine (`~/relic5`, or `--root DIR`) is read by default, no `relic5 serve`. `--hub` asks the hub (every machine's newest pushes), `--local` never does. `export RELIC5_HUB=1` / `RELIC5_LOCAL=1` makes either the default |
+| **store or hub** (where reads come from) | per command | a store on this machine (`~/relic5`, or `--root DIR`) is read by default, no `relic5 serve`, and stderr says so with the store's newest row. If `~/.config/relic5/hub-url` names a hub on another machine, that hub is asked instead. `--hub` asks the hub (every machine's newest pushes), `--local` never does. `export RELIC5_HUB=1` / `RELIC5_LOCAL=1` makes either the default |
 
 No store on the machine: every read goes to the hub (token in `~/.config/relic5/token`). `relic5 status` says which
 was used (`mode`). The details: [docs/CLI.md](docs/CLI.md#install).

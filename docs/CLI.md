@@ -45,6 +45,13 @@ How the client picks:
 - **The default: a store is here, so it is read.** No `relic5 serve`, no hub. `status` is the one exception: it asks
   the hub first (a local status reads the readings, the git log and the query log in full: tens of seconds cold) and
   says `"reads": "local"` for the rest.
+- **`~/.config/relic5/hub-url` names a hub on another machine: the hub is asked** (#386), because a store here is
+  then a copy at best (a former hub keeps its old store). "Another machine": not loopback, not this machine's name
+  (`RELIC5_MACHINE`, `~/.config/relic5/machine`), not its hostname. The store answers when the hub's port accepts no
+  connection in 3 s (`RELIC5_HUB_CONNECT_S`), or when the hub refuses that one request (401/403); `--local` still
+  reads the store.
+- **Every read the store answers says so on stderr**: the store's path, its newest row and how old that is, and why
+  the store answered. After a 401/403 a second line names the token line to add. stdout is unchanged.
 - `--hub`, `RELIC5_HUB=1`, or an explicit `RELIC5_URL`: the hub. No store here: the hub too. If it cannot be reached
   (refused, no route, connect timeout, or no token file) **and** a store exists at the root, the same command is
   answered embedded. A hub that answers with an error is never re-asked locally.
