@@ -75,7 +75,7 @@ just mirror-stop mini
   again when the job ends.
 - **Not copied:** `app/` (the mirror's code checkout, `~/relic5/app`), `logs/`, `switch/`, `backups/`. The mirror
   makes no backups and no offsite copies. It is rebuilt by running `mirror-sync` again.
-- **Code version.** `mirror-serve` reads the version the hub runs (`/api/status`), checks out that release tag on the
+- **Code version.** `mirror-serve` reads the version the hub runs (`/api/status`), checks out that release tag (made by `.github/workflows/release.yml` when a bump lands; it never replaces a tag) on the
   mirror and runs `uv sync --no-dev --frozen`. Pass a commit as the second word (`just mirror-serve mini <commit>`) when the hub runs an unreleased commit.
 - **Who gets in.** The mirror opens loopback and its own tailnet address. The tokenless doors are the mirror's own:
   its loopback and the tailnet nodes of the mirror's own login. Every other machine needs a token made on the

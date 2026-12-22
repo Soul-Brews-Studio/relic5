@@ -1,0 +1,69 @@
+# The GitHub release is made from the bump (#375), so tags never fall behind pyproject.toml again.
+# A bump lands on alpha / main -> this reads the version, makes the tag v<version> on that commit and the release with
+# notes from the merged PRs since the previous tag. Alpha versions are marked prerelease.
+# It NEVER replaces anything: if the tag or the release already exists the job fails; there is no --clobber, no
+# tag move and no force push. The deploy on m6 (bin/relic5-mirror serve) checks out this tag, never an untagged commit.
+name: release
+on:
+  push:
+    branches: [alpha, main]
+    paths: [pyproject.toml]
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read the version and stop unless this push changed it
+        id: v
+        run: |
+          set -euo pipefail
+          now=$(sed -nE 's/^version = "([^"]+)"$/\1/p' pyproject.toml | head -n1)
+          [ -n "$now" ] || { echo "no version in pyproject.toml" >&2; exit 1; }
+          before=$(git show "${{ github.event.before }}:pyproject.toml" 2>/dev/null | sed -nE 's/^version = "([^"]+)"$/\1/p' | head -n1 || true)
+          if [ "$now" = "$before" ]; then echo "version unchanged ($now): no release"; echo "bump=no" >> "$GITHUB_OUTPUT"; exit 0; fi
+          tag="v$(echo "$now" | sed -E 's/a([0-9]+)$/-alpha.\1/')"
+          pre=false; case "$now" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) pre=true;; esac
+          echo "bump=yes" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "pre=$pre" >> "$GITHUB_OUTPUT"
+      - name: Refuse when the tag or the release already exists
+        if: steps.v.outputs.bump == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag $TAG already exists: not touching it" >&2; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists: not touching it" >&2; exit 1
+          fi
+      - name: Notes from the PRs since the last tag
+        if: steps.v.outputs.bump == 'yes'
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -euo pipefail
+          last=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
+          range=HEAD; [ -n "$last" ] && range="$last..HEAD"
+          { echo "relic5 $TAG"; echo
+            echo "Changes since ${last:-the first commit} (merged PRs, newest first):"; echo
+            git log "$range" --no-merges --format='- %s' | grep -E '\(#[0-9]+\)$' | grep -v '^- bump: ' || echo "- no merged PRs"
+          } > "$RUNNER_TEMP/notes.md"
+      - name: Create the release (this creates the tag on this commit)
+        if: steps.v.outputs.bump == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          PRE: ${{ steps.v.outputs.pre }}
+        run: |
+          set -euo pipefail
+          flag=""; [ "$PRE" = "true" ] && flag="--prerelease"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" $flag
