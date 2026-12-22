@@ -124,6 +124,11 @@ fn line(h: &Value, width: usize) -> String {
     )
 }
 
+/// The link that opens at this message (#372), under a search hit or show's header, `indent` spaces in; None without one
+fn at_line(v: &Value, indent: usize) -> Option<String> {
+    py::truthy(v.get("at_link")).then(|| format!("{}{}", " ".repeat(indent), s(&v["at_link"])))
+}
+
 /// `relic5 search`'s options, as relic_search takes them (cli.py SEARCH_FLAGS, #316, #317)
 const SEARCH_FLAGS: [&str; 16] = [
     "with", "limit", "role", "since", "until", "repo", "session", "horizon", "cursor", "sort", "cwd", "branch", "home", "title", "tier", "recency",
@@ -174,6 +179,9 @@ pub fn search(mut a: Args, json: bool) -> Result<(), Fail> {
     let hits = arr(r.get("hits"));
     for h in &hits {
         println!("{}", line(h, 110));
+        if let Some(l) = at_line(h, 9) {
+            println!("{l}");
+        }
     }
     let mut more = String::new();
     if py::truthy(r.get("next_cursor")) {   // #317: the next page, as a command to run
@@ -210,6 +218,9 @@ pub fn show(mut a: Args, json: bool) -> Result<(), Fail> {
         println!("{}", near(&x)?);
     }
     println!("── {} {}  {}  {}:{}", when(t)?, gs(t, "role")?, text(t.get("sid")), text(t.get("src_path")), text(t.get("src_line")));
+    if let Some(l) = at_line(&r, 3) {
+        println!("{l}");
+    }
     let parts = if py::truthy(r.get("parts")) { arr(r.get("parts")) } else { vec![t.clone()] };
     let body: String = parts.iter().map(|x| text(x.get("text"))).collect();
     println!("{}\n", rstrip(&body));
@@ -621,4 +632,20 @@ pub fn engine(a: Args) -> Result<(), Fail> {
     println!("engine {e}   ({why})");
     println!("this build has: {built}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_address_line_like_python() {
+        let h = json!({"at_link": "relic5://2026-10/0123456789abcdef0123456789abcdef#1"});
+        assert_eq!(at_line(&h, 9).as_deref(), Some("         relic5://2026-10/0123456789abcdef0123456789abcdef#1"));
+        assert_eq!(at_line(&h, 3).as_deref(), Some("   relic5://2026-10/0123456789abcdef0123456789abcdef#1"));
+        for none in [json!({}), json!({"at_link": null}), json!({"at_link": ""})] {
+            assert_eq!(at_line(&none, 9), None, "{none}");
+        }
+    }
 }

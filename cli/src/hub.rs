@@ -290,6 +290,11 @@ pub fn age(ts: &str, now: i64) -> String {
 /// #386: the stderr line of every read the store answered (local.py notice: the same text)
 fn notice(why: &str, refused: u16) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    // the system's own words differ between the two CLIs: the line stops at the URL
+    let why = match why.split_once("): ") {
+        Some((head, _)) if why.starts_with("hub unreachable (") => format!("{head})"),
+        _ => why.to_string(),
+    };
     let row = newest().map(|ts| format!("{ts} ({})", age(&ts, now))).unwrap_or_else(|| "unknown".into());
     let mut out = format!("relic5: answered from this machine's store {}, newest row {row}: {why}", root());
     if refused != 0 {
