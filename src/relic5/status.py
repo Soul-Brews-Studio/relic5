@@ -16,21 +16,24 @@ from . import store as rfs
 
 
 _HUB_MACHINE: list[str] = []
+_ASK_AT = [0.0]   # when to ask tailscale for it again, while it does not say
 
 
 def hub_machine() -> str:
     """The machine this hub runs on, by its tailnet short name (white, m5): the page names it instead of a fixed
     "white", since the hub can move (2026-11-13: run on m5 behind white's door, switched back any time)."""
-    if not _HUB_MACHINE:
-        import socket, subprocess
-        name = ""
+    import socket, subprocess
+    if not _HUB_MACHINE and os.environ.get("RELIC5_HUB_MACHINE"):
+        _HUB_MACHINE.append(os.environ["RELIC5_HUB_MACHINE"])
+    if not _HUB_MACHINE and time.monotonic() >= _ASK_AT[0]:
+        _ASK_AT[0] = time.monotonic() + 30
         try:
             d = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=3).stdout)
-            name = (d["Self"].get("DNSName") or d["Self"].get("HostName") or "").split(".")[0]
-        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+            if name := d["Self"]["DNSName"].split(".")[0]:   # empty while tailscale starts, as after a boot, or is signed out
+                _HUB_MACHINE.append(name)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
             pass
-        _HUB_MACHINE.append(os.environ.get("RELIC5_HUB_MACHINE") or name or socket.gethostname().split(".")[0])
-    return _HUB_MACHINE[0]
+    return _HUB_MACHINE[0] if _HUB_MACHINE else socket.gethostname().split(".")[0]
 
 
 BACKUP_STALE_S = 36 * 3600   # nightly, plus a day of slack (relic4-scan, 2026-10-24)

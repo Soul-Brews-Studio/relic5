@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 LOOPBACK = {"127.0.0.1", "::1"}
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
 TTL = 300
+AGAIN = 30   # seconds between two questions, while tailscale does not say who this hub is, or who an address is
 
 
 class Whois(TypedDict):
@@ -40,13 +41,15 @@ def tailscale_whois(ip: str) -> Whois | None:
 
 
 def tailscale_self() -> tuple[str | None, set[str]]:
-    """-> (owner login, {names and addresses that mean this hub})."""
+    """-> (owner login, {names and addresses that mean this hub}); (None, empty) while tailscale starts or is signed out: "User" is null
+    then, and the name empty."""
     try:
         d = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=3).stdout)
         s = d["Self"]
         name = s["DNSName"].rstrip(".")
-        return d["User"][str(s["UserID"])]["LoginName"], {name, name.split(".")[0], *s.get("TailscaleIPs", [])}
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        owner = d["User"][str(s["UserID"])]["LoginName"]
+        return (owner, {name, name.split(".")[0], *(s.get("TailscaleIPs") or [])}) if owner and name else (None, set())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
         return None, set()
 
 
@@ -54,16 +57,25 @@ class Doors:
     def __init__(self, tokens: "Tokens | dict[str, str]", owner: str | None = None, names: set[str] | None = None,
                  whois: Callable[[str], Whois | None] = tailscale_whois, enabled: bool = True) -> None:
         self.tokens, self.whois, self.enabled = tokens, whois, enabled
-        if enabled and (owner is None or names is None):
-            o, n = tailscale_self()
-            owner, names = owner or o, names if names is not None else n
         self.owner = owner
         self.names = {x.lower() for x in (names or set())} | {socket.gethostname().lower(), "localhost", "127.0.0.1", "::1"}
         self.cache: dict[str, tuple[float, Whois | None]] = {}
+        self.ask_at = 0.0 if enabled and (owner is None or names is None) else None   # None: it is known who this hub is
+        self._ask()
+
+    def _ask(self) -> None:
+        """Who owns this hub and what it is called, from tailscale. A hub that starts before tailscale is up, as after a boot, does not
+        get to know it at once: it asks again when somebody comes in, or it would refuse its owner until the next restart."""
+        if self.ask_at is None or time.monotonic() < self.ask_at:
+            return
+        owner, names = tailscale_self()
+        self.ask_at = None if owner else time.monotonic() + AGAIN
+        self.owner = self.owner or owner
+        self.names |= {x.lower() for x in names}
 
     def _whois(self, ip: str) -> Whois | None:
         hit = self.cache.get(ip)
-        if hit and time.time() - hit[0] < TTL:
+        if hit and time.time() - hit[0] < (TTL if hit[1] else AGAIN):   # no answer in time is no answer for good
             return hit[1]
         r = self.whois(ip)
         self.cache[ip] = (time.time(), r)
@@ -73,6 +85,7 @@ class Doors:
         """A request `tailscale serve` (HTTPS on the tailnet) passed on to the hub's serve port: tailscaled names the
         caller (Tailscale-User-Login, X-Forwarded-For), and the hub asks tailscaled again who that address is. Only
         trusted on the serve port, which only tailscale serve connects to (api.py SERVE_PORT)."""
+        self._ask()
         if not self.enabled or not self.owner or (host or "").lower().strip("[]") not in self.names:
             return None
         try:
@@ -98,10 +111,11 @@ class Doors:
         if not self.enabled:
             return None
         host = (host or "").lower().strip("[]")
-        if host not in self.names:
-            return None
         if server in LOOPBACK and client in LOOPBACK and host in {"localhost", "127.0.0.1", "::1"}:
             return "loopback"
+        self._ask()
+        if host not in self.names:
+            return None
         try:
             ip = ipaddress.ip_address(client)
         except ValueError:
