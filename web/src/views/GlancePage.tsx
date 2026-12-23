@@ -359,9 +359,10 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
   return (
     <div className="grid gap-x-10 min-[1500px]:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0">
-        {/* the verdict: one sentence, the badge hung in the margin so the text shares the cards' left edge */}
+        {/* the verdict: one sentence, the badge hung in the margin so the text shares the cards' left edge. Only on a window with room
+            for it there (the page is 1600 at most, a sidebar 232): on a smaller one it was cut off at the edge */}
         <section className="relative lg:pl-0">
-          <span className="absolute top-1 -left-[60px] hidden xl:block"><Badge level={level} /></span>
+          <span className="absolute top-1 -left-[60px] hidden min-[1900px]:block"><Badge level={level} /></span>
           <h1 className={cx("m-0 max-w-[30ch] text-xl leading-[1.12] font-extrabold tracking-[-0.02em] text-balance lg:text-[40px]", open ? levelText(level) : "text-text")}>{verdict}</h1>
           <p className="m-0 mt-3 text-base text-muted">{levelWord(level)} · read {clock(at)} · {s.months.list.filter(m => m.sealed && m.rows.text > 0).length} sealed months, {s.months.open ?? "no"} open</p>
           {/* where each machine stands, without scrolling (Panel A) */}
