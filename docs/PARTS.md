@@ -15,7 +15,8 @@ from exactly these columns and searches it, so this page cannot drift from the c
 <root>/parts/<machine>/vault/notes.parquet        markdown notes (optional; the three streams' columns plus `title`)
 ```
 
-- `<machine>` matches `^[a-z0-9-]+$`. A name ending in `-import` is treated as an import, not a live machine.
+- `<machine>` matches `^[a-z0-9-]+$`. A name ending in `-import` is treated as an import, not a live machine
+  (`<machine>-kept-import`: what the hub had of a session that stays at home now, docs/IMPORT.md).
 - A file name is a month, `YYYY-MM`, or `undated` for rows with no time. The month is the **Bangkok** month
   (UTC+7) of the row's `ts`; `relic5 index` seals every month before the current Bangkok month.
 - Write a file under a temporary name and rename it. Names starting with `.` and names not ending in `.parquet` are ignored.

@@ -252,7 +252,8 @@ This is the one statement; PRODUCT.md and docs/PARTS.md point here.
   `vault`: your psi notes), session and month tables, Claude Code memory notes, CLAUDE.md / AGENTS.md / SKILL.md
   files, commit metadata and messages of the repos in `ghq list`, text of verified Discord backups, readings, and
   version and sync stamps. Never sent: `settings.json`, `.env*`, keys, `~/.ssh`, credentials, browser data, any
-  database. Anything else under `~/.claude` is not read.
+  database. Anything else under `~/.claude` is not read. A session named in `~/.config/relic5/skip-sessions` stays on the
+  machine, with its subagents and its memory notes (docs/IMPORT.md, "Keep a session at home": what that covers, and what not).
 - **Filtering.** Config files are refused whole when anything in them is key-shaped (`config.key_shaped`).
   Transcripts are **not redacted**: before a push, every part's text goes through the same check
   (`src/relic5/secretscan.py`). Default `RELIC5_PUSH_SECRETS=warn` prints how many rows are flagged, by which rule and in

@@ -234,8 +234,8 @@ the agent on that machine runs them.
 ## Same as before, on purpose
 
 - **Settings:** `RELIC5_URL` (default: `~/.config/relic5/hub-url`, else the hub on m5), `RELIC5_TOKEN_FILE` (default
-  `~/.config/relic5/token`), and for `import` `~/.config/relic5/machine` or `RELIC5_MACHINE`. See "Hub address and
-  tokens" below.
+  `~/.config/relic5/token`), and for `import` `~/.config/relic5/machine` or `RELIC5_MACHINE`, and the sessions that stay
+  at home, `~/.config/relic5/skip-sessions` (docs/IMPORT.md). See "Hub address and tokens" below.
 - **Flags:** parsed the way `cli.py`'s `_opt` does (first occurrence, value after it; `--json` anywhere).
 - **Requests:** the same routes and the same query strings, in the same order (`urlencode`, `+` for a space).
 - **Output:** `--json` is `json.dumps(indent=1, ensure_ascii=False)` byte for byte (serde_json with `preserve_order`
