@@ -374,8 +374,9 @@ fn read_parquet(path: &str, want: &[&str]) -> Vec<HashMap<String, Value>> {
     out
 }
 
-/// query.py _repos() over Relic5._meta(): one row per sid (main over subagent, a real machine over an import, the
-/// first machine by name, the latest last_ts, the most rows, then the file name), its proj
+/// query.py _repos() over Relic5._meta(): one row per sid (main over subagent, a real machine over an import, one that has
+/// the session's file over one that deleted it, the first machine by name, the latest last_ts, the most rows, then the file
+/// name), its proj
 fn repos(root: &str, sids: &HashSet<String>) -> HashMap<String, Value> {
     let mut best: HashMap<String, (Vec<Value>, Value)> = HashMap::new();
     let Ok(rd) = std::fs::read_dir(format!("{root}/parts")) else { return HashMap::new() };
@@ -384,15 +385,18 @@ fn repos(root: &str, sids: &HashSet<String>) -> HashMap<String, Value> {
     machines.sort();
     for m in machines {
         let p = format!("{root}/parts/{m}/meta/sessions.parquet");
-        for r in read_parquet(&p, &["sid", "tier", "last_ts", "n_rows", "base", "proj"]) {
+        for r in read_parquet(&p, &["sid", "tier", "copies", "last_ts", "n_rows", "base", "proj"]) {
             let sid = s(r.get("sid").unwrap_or(&Value::Null)).to_string();
             if !sids.contains(&sid) {
                 continue;
             }
             let g = |k: &str| r.get(k).cloned().unwrap_or(Value::Null);
-            let n_rows = g("n_rows").as_str().and_then(|x| x.parse::<i64>().ok()).or_else(|| g("n_rows").as_i64());
-            // ORDER BY tier <> 'main', machine LIKE '%-import', machine, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base
-            let key = vec![json!(g("tier").as_str() != Some("main")), json!(m.ends_with("-import")), json!(m),
+            let int = |k: &str| g(k).as_str().and_then(|x| x.parse::<i64>().ok()).or_else(|| g(k).as_i64());
+            let n_rows = int("n_rows");
+            let file = if int("copies").unwrap_or(1) > 0 { 0 } else if n_rows.unwrap_or(0) > 0 { 1 } else { 2 };
+            // ORDER BY tier <> 'main', machine LIKE '%-import', CASE WHEN coalesce(copies, 1) > 0 THEN 0 WHEN n_rows > 0 THEN 1
+            // ELSE 2 END, machine, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base
+            let key = vec![json!(g("tier").as_str() != Some("main")), json!(m.ends_with("-import")), json!(file), json!(m),
                            json!(g("last_ts").is_null()), g("last_ts"), json!(n_rows.is_none()), json!(n_rows.unwrap_or(0)), g("base")];
             let better = match best.get(&sid) {
                 None => true,
@@ -418,7 +422,7 @@ fn cmp_key(a: &[Value], b: &[Value]) -> std::cmp::Ordering {
             (_, Value::Null) => Less,
             _ => Equal,
         };
-        let o = if i == 4 || i == 6 { o.reverse() } else { o };   // last_ts and n_rows: DESC
+        let o = if i == 5 || i == 7 { o.reverse() } else { o };   // last_ts and n_rows: DESC
         if o != Equal {
             return o;
         }
