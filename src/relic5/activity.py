@@ -163,7 +163,7 @@ def usage(relic: Any, by: str = "month", group: str = "engine", since: str | Non
         params += [len(until), until.replace("T", " ")]
     cols = {c for c in ("user_text", "assistant_text", "thinking", "tool_calls", "tool_results", "tool_errors") if relic.meta_has(c)}
     toks = [c for c in ("in_tokens", "out_tokens", "cache_read_tokens", "cache_write_tokens") if relic.meta_has(c)]
-    tok_sql = "".join(f", sum({c}) AS {c}" for c in toks) + (", count(*) FILTER (WHERE out_tokens IS NOT NULL) AS tokens_known"
+    tok_sql = "".join(f", sum({c}) AS {c}" for c in toks) + (", count(*) FILTER (WHERE out_tokens > 0) AS tokens_known"
                                                            if "out_tokens" in toks else "")
 
     def s(c: str) -> str:
@@ -190,5 +190,5 @@ def usage(relic: Any, by: str = "month", group: str = "engine", since: str | Non
             "note": "sessions counted in the period they started (Bangkok), only those with a message or a tool call; "
                     "empty_sessions = placeholders with every counter 0 (e.g. jsonl-truth-import shells); typed = the human's "
                     "messages; tool_errors = tool results flagged as errors (is_error: a failed command, a refused edit); "
-                    + ("tokens: summed over the sessions that carry them (tokens_known); the others were indexed before "
-                       "relic-scan extracted tokens" if toks else "model names and token counts are not extracted yet")}
+                    + ("tokens: summed over the sessions that carry them (tokens_known); the others have none in their "
+                       "transcript, or were indexed before relic-scan read them" if toks else "model names and token counts are not extracted yet")}
