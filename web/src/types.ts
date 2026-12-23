@@ -11,7 +11,7 @@ export interface JobEvent {
 export type MachineState = "mismatch" | "away" | "late" | "stale" | "ok" | "unknown";
 export interface MachineFresh {
   newest_ts?: string; pushed_at?: string; lag_s?: number; push_age_s?: number; sync?: string;
-  state?: MachineState; occasional?: boolean; sync_stale?: boolean;   // absent = false; a one-time import has no state
+  state?: MachineState; occasional?: boolean; sync_stale?: boolean; partial?: boolean;   // absent = false; a one-time import has no state
 }
 
 export interface Layer { rows: number; bytes: number; newest_ts?: string; pushed_at?: string }

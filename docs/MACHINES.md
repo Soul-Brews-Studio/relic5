@@ -12,16 +12,17 @@ page, `relic5 doctor` and the hub's own warnings all follow that one word.
 |---|---|---|---|
 | `ok` | it pushed within a week | green | no |
 | `mismatch` | its last check found other counts on the hub than on the machine, less than a week ago, and no push came after it | red | yes: import there again, then compare |
-| `late` | no push for a week | amber | yes: import there |
-| `away` | no push for a week, and it is an occasional machine | grey, "away 13 d" | no |
+| `late` | no push for a week, or none that arrived whole | amber | yes: import there |
+| `away` | no push and no check for a week, and it is an occasional machine | grey, "away 13 d" | no |
 | `stale` | its last check said MISMATCH, but that is older than a week, or a push came after it | grey, "check stale" | no: its next import compares again |
-| `unknown` | no push seen: a folder without the file every push writes | grey | not counted; look why |
+| `unknown` | no push seen, or none that arrived whole yet: a folder without the file every whole push writes | grey | not counted; look why |
 
 - `relic5 import` sends its check at once. `relic-chain` checks after its push, and the result reaches the hub with the
   *next* push. A MISMATCH from relic-chain is therefore always older than the last push, and shows as stale: read the
   machine's own log (`relic-chain.log`), or run `relic5 import` there.
 - "Pushed" is the last push that brought every part file. One that lost some does not count, so it makes no MISMATCH
-  stale; the hub says "last push failed" until the next good one.
+  stale; the hub says "last push failed" until that machine's next good one. A machine whose checks arrive and whose pushes
+  do not is there, so it is `late` and not `away`: its own import says what fails.
 - A push to the hub is manual (docs/IMPORT.md), so a push some days old is normal for every machine.
 
 ## Add one
@@ -37,11 +38,14 @@ Then, on the new machine:
 
 ```sh
 mkdir -p ~/.config/relic5
-echo mini > ~/.config/relic5/machine                     # its name: a-z, 0-9 and "-". The hub files its rows under it
-echo you@your-hub > ~/.config/relic5/hub-ssh             # where to push ("local" on the hub itself)
-echo http://your-hub:8795 > ~/.config/relic5/hub-url     # where to read
-RELIC5_NEW_MACHINE=1 relic5 import                       # the first time only
+echo mini > ~/.config/relic5/machine
+echo you@your-hub > ~/.config/relic5/hub-ssh
+echo http://your-hub:8795 > ~/.config/relic5/hub-url
+RELIC5_NEW_MACHINE=1 relic5 import
 ```
+
+`machine` is its name: a-z, 0-9 and `-`; the hub files its rows under it. `hub-ssh` is where it pushes to (`local` on the
+hub itself), and `hub-url` where it reads.
 
 Without `RELIC5_NEW_MACHINE=1` the push of a name the hub has never seen is refused. That is on purpose: once a push by
 hand took the computer's own name and opened a second folder beside the real one. From the second time on it is just
@@ -53,16 +57,17 @@ and on the machine it is the line `http://your-hub:8795 <token>` in `~/.config/r
 A laptop, or a box that is off most of the time. On the hub:
 
 ```sh
-relic5 occasional                  # which ones are marked
-relic5 occasional mba white        # mark them
-relic5 occasional --not white      # white is always there again
+relic5 occasional
+relic5 occasional mba white
+relic5 occasional --not white
 ```
 
+The first says which ones are marked, the second marks two, and the third takes the mark from one that is always there again.
 It is one line in the hub's own settings, `~/.config/relic5/hub.json` (`{"occasional": ["mba", "white"]}`,
 `RELIC5_HUB_CONFIG`). Nothing changes on the machine, the hub needs no restart, and a backup of the hub carries it. A
 mirror hub (docs/SELF-HOSTING.md) has settings of its own: mark them there too.
 
-An occasional machine that has not pushed for a week is `away`. While it is away:
+An occasional machine that has neither pushed nor checked for a week is `away`. While it is away:
 
 - it is no problem on Home and in `relic5 doctor`, whatever its last check said, and the hub warns about nothing that only
   an import there could put right. Damage to what the hub itself holds of it is still said: an unreadable file, a sealed
@@ -79,21 +84,27 @@ on the hub yet.
 Only when its history should leave the search. The rows that no other machine holds are not found any more, so a
 computer that is gone but whose history you still want is an occasional machine, not a retired one.
 
-The three steps of docs/RETIRED.md, on the hub, with `old` as the machine:
+The three steps of docs/RETIRED.md, with `old` as the machine:
+
+1. **Stop it**: on the machine, remove whatever starts an import there (`launchctl bootout …`, `systemctl --user disable --now …`).
+2. **Keep it**: on the hub, move its folder, and its readings if it sent any. Never delete them.
+3. **Name what took its place**: another machine, or `"nothing: <reason>"`.
+
+Steps 2 and 3, on the hub:
 
 ```sh
-# 1. stop it: on the machine, remove whatever starts an import there (launchctl bootout …, systemctl --user disable --now …)
-# 2. keep it: move the folder, never delete it
 a=~/relic5/attic/old-$(date +%Y%m%d); mkdir -p "$a"
 mv ~/relic5/parts/old "$a/parts"
-[ -e ~/relic5/readings/old.jsonl ] && mv ~/relic5/readings/old.jsonl "$a/readings.jsonl"                      # if it sent any
+[ -e ~/relic5/readings/old.jsonl ] && mv ~/relic5/readings/old.jsonl "$a/readings.jsonl"
 [ -e ~/relic5/readings/sessions/old.jsonl ] && mv ~/relic5/readings/sessions/old.jsonl "$a/session-readings.jsonl"
-# 3. name what took its place: another machine, or 'nothing: <reason>'
 relic5 seals --retire old --succeeded-by m5 --why "its homes moved to m5"
-relic5 index --wait                # the months are built again without it
-relic5 index --vectors --wait      # and the vectors: without this its rows are still found by meaning
-relic5 seals --verify              # nothing misses its parts
+relic5 index --wait
+relic5 index --vectors --wait
+relic5 seals --verify
 ```
+
+The two `index` commands build the months and the vectors again without it (without the second its rows are still found by
+meaning), and the last line says that nothing misses its parts.
 
 Before step 2, check that the successor holds its rows. Step 3 keeps its seals in `index/_seals/retired.json` and takes
 the occasional mark away; a machine that never sealed a month says "no seal records" there, then it is

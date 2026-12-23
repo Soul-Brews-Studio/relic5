@@ -141,9 +141,20 @@ def status(root: str, now: _datetime | None = None) -> Json:
         warnings.append("no BM25 index published: search answers by substring (run relic5 index)")
     from .jobs import read as read_jobs
     evs, running = read_jobs(p.root)
-    last_error = next((e for e in evs if e.get("state") == "error"), None)
-    if last_error and not any(e["verb"] == last_error["verb"] and e.get("state") == "done" and e["at"] > last_error["at"] for e in evs):
-        warnings.append(f"last {last_error['verb']} failed at {last_error['at']}: {(last_error.get('message') or '')[:200]}")
+    errors = [e for e in evs if e.get("state") == "error"]   # the newest first
+    last_error = errors[0] if errors else None
+    # the newest failure of each machine's push, and of all else, until the same goes well: another machine's push says nothing
+    # about this one's. One that is away cannot push now. A name without a folder (retired, or never arrived) counts as "else"
+    names = {f"machine {m}": m for m in p.machines()}
+    told: set[str | None] = set()
+    for bad in errors:
+        whose = names.get(bad.get("message") or "") if bad["verb"] == "push" else None
+        if whose in told or whose in away:
+            continue
+        told.add(whose)
+        if not any(x["verb"] == bad["verb"] and x.get("state") == "done" and x["at"] > bad["at"]
+                   and (whose is None or x.get("message") == bad.get("message")) for x in evs):
+            warnings.append(f"last {bad['verb']} failed at {bad['at']}: {(bad.get('message') or '')[:200]}")
     from . import seals as SL
     seal_info = SL.summary(p.root)
     vfy = seal_info["verify"]
@@ -156,9 +167,10 @@ def status(root: str, now: _datetime | None = None) -> Json:
         warnings += SD.overdue(seal_days, now, away)
     from . import config as C
     cref = C.refused(p.root)
-    if cref:   # a refused file loses every rule in it from the config layer: say which, so a climbing count is seen
-        warnings.append(f"config: {len(cref)} file(s) refused as key-shaped, not indexed: " + ", ".join(
-            f"{r['user']}@{r['machine']}:{r['rel']} ({r['why']})" for r in cref[:5]) + (" ..." if len(cref) > 5 else ""))
+    refused = [r for r in cref if r["machine"] not in away]   # of one that is away only its next import can bring another version
+    if refused:   # a refused file loses every rule in it from the config layer: say which, so a climbing count is seen
+        warnings.append(f"config: {len(refused)} file(s) refused as key-shaped, not indexed: " + ", ".join(
+            f"{r['user']}@{r['machine']}:{r['rel']} ({r['why']})" for r in refused[:5]) + (" ..." if len(refused) > 5 else ""))
     from .jobs import last_done
     # the tail (evs) first; a nightly event older than the tail is still the last backup, not "no backup yet"
     backup = last_backup(evs, now) if any(e.get("verb") == "backup" and e.get("state") == "done" for e in evs) \

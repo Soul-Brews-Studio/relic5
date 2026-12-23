@@ -115,6 +115,39 @@ def test_a_check_that_cannot_tell_is_named_but_not_counted():
     assert (me["level"], me["fix"], me["where"]) == ("warning", "relic5 import", "here")
 
 
+def test_a_machine_that_only_has_a_folder_is_not_left_out():
+    """A new machine whose first push lost a stream: no indexed rows and no push time yet, and its check says MISMATCH."""
+    line = f"{stamp(0.1)} SYNC MISMATCH  mini: text|2  hub: text|1"
+    s = status(warnings=[f"machine mini: {line}"])
+    s["freshness"]["machines"]["mini"] = {"sync": line, "state": "mismatch"}
+    cs = doctor.checks(s, "m5")
+    assert by_key(cs)["m-mini"]["level"] == "failed" and not [c for c in cs if c["key"] == "warn"]
+    del s["freshness"]["machines"]["mini"]   # no check says it: then the hub's warning stands
+    assert [c["text"] for c in doctor.checks(s, "m5") if c["key"] == "warn"] == [f"machine mini: {line}"]
+    s["freshness"]["machines"]["mini"] = {"sync": line.replace("MISMATCH", "OK"), "state": "unknown", "partial": True}
+    assert by_key(doctor.checks(s, "m5"))["m-mini"]["text"] == "no push arrived whole yet: its import says what fails"
+
+
+def test_a_word_of_a_later_hub_is_no_all_clear():
+    s = status(backup={"at": "x", "age_s": 60}, warnings=[], freshness={"machines": {"mba": {"state": "paused", "push_age_s": 60}}, "fts": {"age_s": 60}}, machines={"mba": {}})
+    mba = by_key(doctor.checks(s, "m5"))["m-mba"]
+    assert mba["level"] == "unknown" and mba["text"] == "the hub calls it paused, and this relic5 does not know that word"
+
+
+def test_the_index_of_a_copy_is_as_old_as_the_copy():
+    s = status(copy={"of": "m5", "at": "x", "snapshot": "x"}, warnings=[])
+    assert by_key(doctor.checks(s, "m5"))["index"]["level"] == "ok" and doctor.problems(doctor.checks(s, "m5")) == []
+    s["freshness"]["fts"]["age_s"] = None
+    assert by_key(doctor.checks(s, "m5"))["index"]["level"] == "failed"
+
+
+def test_an_old_index_does_not_hide_that_there_is_none_here():
+    """A hub on a bucket: the age is the bucket's, the index it searches is its own copy."""
+    none = "no BM25 index published: search answers by substring (run relic5 index)"
+    s = status(warnings=[none])   # the index is three days old
+    assert [c["text"] for c in doctor.checks(s, "m5") if c["key"] == "warn"] == [none]
+
+
 def test_a_red_machine_says_the_day_and_what_differs():
     s = status()
     line = f"{stamp(4)} SYNC MISMATCH  mba: text|12  hub: text|11"
@@ -122,7 +155,7 @@ def test_a_red_machine_says_the_day_and_what_differs():
     mba = by_key(doctor.checks(s, "m5"))["m-mba"]
     assert mba["text"] == f"its last check ({line[5:16]}) found other counts on the hub than on the machine: mba: text|12  hub: text|11"
     # relic-chain would only make it stale: its own check reaches the hub with the push after
-    assert mba["fix"] == "ssh mba '~/.local/bin/relic5 import'"
+    assert mba["fix"] == "ssh mba 'RELIC5_MACHINE=mba ~/.local/bin/relic5 import'"
     s["freshness"]["machines"]["mba"] = {"push_age_s": 9 * DAY, "state": "late"}
     assert "relic-chain" in by_key(doctor.checks(s, "m5"))["m-mba"]["fix"]
 

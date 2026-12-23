@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from relic5 import cli, hubmem, machines, sealday
+from relic5 import cli, config, doctor, hubmem, jobs, local, machines, sealday
 from relic5.status import status
 
 DAY = 86400
@@ -40,6 +40,10 @@ def judge(sync, pushed, marked=False, zone="+0700"):
     # an import whose push failed: the check is fresh, the push is old
     (f"2026-12-23 11:24:08 {BAD}", "2026-12-01T11:20:00", ("mismatch", False), ("mismatch", False)),
     (f"2026-12-23 11:24:08 {OK}", "2026-12-23T15:38:27", ("ok", False), ("ok", False)),
+    # it checks and no push arrives whole: it is there, so it is not away
+    (f"2026-12-23 11:24:08 {OK}", "2026-12-01T11:20:00", ("late", False), ("late", False)),
+    (f"2026-12-23 11:24:08 {OK}", None, ("unknown", False), ("unknown", False)),
+    (f"2026-12-16 16:59:59 {OK}", None, ("unknown", False), ("away", False)),
     (f"2026-12-10 02:26:28 {OK}", "2026-12-10T02:39:25", ("late", False), ("away", False)),
     ("", "2026-12-22T21:17:52", ("ok", False), ("ok", False)),
     ("", None, ("unknown", False), ("away", False)),
@@ -104,6 +108,44 @@ def test_damage_on_the_hub_is_said_also_for_an_away_machine(root, cfg):
         f.write('{"machine": ')
     s = status(root, now=NOW)
     assert s["freshness"]["machines"]["mba"]["state"] == "away" and about(s, "mba") == ["machine mba: unreadable _versions.json"]
+
+
+def test_a_push_that_fails_is_said_until_that_machine_pushes(root, cfg):
+    """mba loses a stream each time: its push time stays, its check comes. m5's good push after it is no news of mba (#405)."""
+    hub(root, m5=("2026-12-23T15:38:27+0700", f"2026-12-23 15:40:00 {OK}", "1.0"), mba=("2026-12-10T02:39:25+0700", f"2026-12-23 14:05:00 {OK}", "1.0"))
+    def push(m, state, at):
+        jobs.emit(root, {"job": f"push-{m}-{at}", "verb": "push", "state": state, "at": f"2026-12-23T{at}:00+0700", "host": m, "message": f"machine {m}"})
+    push("mba", "error", "14:00")
+    push("m5", "error", "15:00")
+    push("m5", "done", "15:38")
+    machines.mark(["mba"])
+    s = status(root, now=NOW)
+    f = s["freshness"]["machines"]
+    assert (f["mba"]["state"], f["mba"]["partial"]) == ("late", True) and "partial" not in f["m5"]
+    assert [w for w in s["warnings"] if "failed at" in w] == ["last push failed at 2026-12-23T14:00:00+0700: machine mba"]
+    late = {c["key"]: c for c in doctor.checks(s, "m5")}["m-mba"]
+    assert late["level"] == "warning" and late["text"] == "it is there, and no push arrived whole for 13 d: its import says what fails"
+    # the index failed after it: both are said
+    jobs.emit(root, {"job": "i", "verb": "index", "state": "error", "at": "2026-12-23T16:00:00+0700", "message": "disk full"})
+    assert len([w for w in status(root, now=NOW)["warnings"] if "failed at" in w]) == 2
+    push("mba", "done", "16:30")
+    assert [w for w in status(root, now=NOW)["warnings"] if "failed at" in w] == ["last index failed at 2026-12-23T16:00:00+0700: disk full"]
+    # it left before it could push again: only an import there could help, so that is no warning
+    hub(root, mba=("2026-12-10T02:39:25+0700", f"2026-12-10 14:05:00 {OK}", "1.0"))
+    push("mba", "error", "16:40")
+    assert not [w for w in status(root, now=NOW)["warnings"] if "machine mba" in w]
+
+
+def test_a_refused_file_of_an_away_machine_waits(root, cfg):
+    p = os.path.join(root, "index", config.TABLE[0], "refused.json")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    json.dump([{"machine": m, "user": "u", "rel": "home/x.md", "why": "api-key line 12"} for m in ("m5", "mba")], open(p, "w"))
+    hub(root, mba=("2026-12-10T02:39:25+0700", "", "1.0"))
+    of = lambda: [w for w in status(root, now=NOW)["warnings"] if w.startswith("config:")]
+    assert of() == ["config: 2 file(s) refused as key-shaped, not indexed: u@m5:home/x.md (api-key line 12), u@mba:home/x.md (api-key line 12)"]
+    machines.mark(["mba"])
+    assert of() == ["config: 1 file(s) refused as key-shaped, not indexed: u@m5:home/x.md (api-key line 12)"]
+    assert len(status(root, now=NOW)["config_refused"]) == 2
 
 
 def test_a_one_time_import_is_not_judged(root, cfg):
@@ -217,3 +259,24 @@ def test_the_terminal_view_says_why(root, cfg):
     machines.mark(["mba"])
     out = "\n".join(status_lines(status(root, now=NOW)))
     assert "hub: text|1  (away: an occasional machine)" in out and "hub: text|1  (stale: the next import compares again)" in out
+
+
+def test_two_names_in_one_string(root, cfg, capsys, monkeypatch):
+    """Written by hand, {"occasional": "mba, white"}: two machines, and the command it advises works."""
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('{"occasional": "mba, white"}')
+    assert machines.occasional() == ["mba", "white"]
+    assert machines.mark(["white"], on=False) == ["mba"] and json.loads(cfg.read_text()) == {"occasional": ["mba"]}
+
+
+def test_the_hub_by_one_of_its_addresses():
+    """RELIC5_URL or hub-url can name this machine by an address."""
+    assert not local.elsewhere("http://0.0.0.0:8795") and not local.elsewhere("http://127.0.0.2:8795") and not local.elsewhere("http://[::1]:8795")
+    assert local.elsewhere("http://192.0.2.7:8795") and local.elsewhere("https://hub.example.com") and local.elsewhere("http://[2001:db8::7]:8795")
+
+
+def test_index_takes_months_only(root, capsys):
+    """A comment pasted behind the command (zsh hands it over as words) built none of these "months" and ended well."""
+    with pytest.raises(SystemExit) as ex:
+        cli.main(["index", "--wait", "#", "the", "months", "2026-10"])
+    assert ex.value.code == 2 and "not a month: # the months" in capsys.readouterr().err

@@ -79,10 +79,25 @@ def this_machine() -> str:
     return (m or os.uname().nodename.split(".")[0]).lower()
 
 
+def _own_address(host: str) -> bool:
+    """Is it an address (not a name) of this machine? Then a socket can be bound to it."""
+    import ipaddress, socket
+    try:
+        v6 = ipaddress.ip_address(host).version == 6
+    except ValueError:
+        return False
+    with socket.socket(socket.AF_INET6 if v6 else socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.bind((host, 0))
+        except OSError:
+            return False
+    return True
+
+
 def elsewhere(url: str) -> bool:
     """Does a hub url name a machine other than this one?"""
     host = (urllib.parse.urlsplit(url if "://" in url else "http://" + url).hostname or "").lower()
-    if not host or host in ("localhost", "::1") or host.startswith("127."):
+    if not host or host in ("localhost", "::1") or host.startswith("127.") or _own_address(host):
         return False
     return host.split(".")[0] not in {this_machine(), os.uname().nodename.split(".")[0].lower()}
 

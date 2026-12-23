@@ -3,6 +3,7 @@
 import { IncidentRow, type Incident } from "../components/Incidents";
 import { usePoll } from "../api";
 import { ago, bkk, num } from "../format";
+import type { Status } from "../types";
 import { Chip, Hint, PageHead, SectionHead } from "../components/ui";
 import { build } from "../report";
 
@@ -38,7 +39,7 @@ function PageErrors() {
   );
 }
 
-export function IncidentsView({ items }: { items: Incident[] }) {
+export function IncidentsView({ items, s }: { items: Incident[]; s: Status | null }) {
   const failed = items.filter(i => i.level === "failed"), warn = items.filter(i => i.level !== "failed");
   const group = (title: string, sub: string, xs: typeof items) => xs.length > 0 && (
     <section className="mb-8">
@@ -51,7 +52,8 @@ export function IncidentsView({ items }: { items: Incident[] }) {
   return (
     <>
       <PageHead title="Incidents" sub="What the hub says is wrong right now: failing and late checks first, then its own warnings. Each one goes away by itself when the hub no longer sees it." />
-      {!items.length && <p className="m-0 rounded-2xl border border-line bg-panel px-5 py-4 text-sm text-ok">Nothing open: every check passes and the hub has no warnings.</p>}
+      {!items.length && <p className={"m-0 rounded-2xl border border-line bg-panel px-5 py-4 text-sm " + (s ? "text-ok" : "text-muted")}>
+        {!s ? "Reading the hub…" : s.copy ? "Nothing open: this copy's index and disk are fine, and the hub has no warnings." : "Nothing open: every check passes and the hub has no warnings."}</p>}
       {group("Failing", "something stopped working", failed)}
       {group("Needs a look", "late, stale or out of step, still serving", warn)}
       <PageErrors />

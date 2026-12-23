@@ -12,6 +12,7 @@ import { Btn, cx, Loading, State } from "./components/ui";
 import { Context, SearchView, shortRepo, type SearchState } from "./views/SearchView";
 import { Incidents, shellWords, useIncidents } from "./components/Incidents";
 import { GlancePage } from "./views/GlancePage";
+import { machineNames } from "./components/sync";
 import { landed, readOpen, writeOpen, type OpenMsg } from "./openlink";
 // Every view but Home and Search loads on first use, so the first page carries only those two (relic4-scan's
 // review, 2026-10-25: "fast"; the main JS had grown to 51.9 KB gz with all ten views in it).
@@ -117,7 +118,7 @@ export function App() {
     .filter(r => r.query && r.query.length < 60).map(r => r.query.trim()))], [queries.data]);
   const items = useIncidents(s, status.error);
   const hub = shellWords(s, status.error, items);
-  const machines = s ? Object.keys({ ...s.machines, ...s.versions }).sort().filter(m => !m.endsWith("-import")) : [];
+  const machines = s ? machineNames(s).sort().filter(m => !m.endsWith("-import")) : [];
   const foot = status.error || !s ? <>{hub.long}</> : <span title={`relic5 ${s.code.version} · door ${s.you}`}>{hub.long} Read {clock(status.at)}.</span>;
   const palSessions: PaletteSession[] = (sess.data?.sessions ?? []).flatMap(x => x.uuid ? [{ sid: x.uuid, name: x.name || x.uuid.slice(0, 8), repo: shortRepo(x.repo), ts: x.endedAt ?? "" }] : []);
   useEffect(() => {   // a link to one message (#...&open=<sid>&at=<n>): open it over the page, at that message
@@ -149,7 +150,7 @@ export function App() {
               A copy of {s.copy.of}'s hub, as of {bkk(s.copy.at)} Bangkok ({ago(s.copy.at)}, snapshot {s.copy.snapshot}). Search works; nothing new arrives here, so push, backup and seal checks are off.
             </p>
           )}
-          {st.view === "home" && <GlancePage s={s} error={status.error} at={status.at} openHub={() => go("live")} search={search} />}
+          {st.view === "home" && <GlancePage s={s} items={items} error={status.error} at={status.at} openHub={() => go("live")} search={search} />}
           <div hidden={st.view !== "search"}>
             <SearchView st={st.search} setSt={search2 => setSt(v => ({ ...v, search: search2 }))} machine={st.machine}
               setMachine={m => setSt(v => ({ ...v, machine: m }))} machines={machines} recent={recent} top={queries.data?.top ?? []} sessions={palSessions} focusKey={focusKey} />
@@ -171,7 +172,7 @@ export function App() {
           {st.view === "queries" && <QueriesView on />}
           {st.view === "compare" && <CompareView on />}
           {st.view === "store" && (s ? <StoreView s={s} /> : <p className="text-muted">Reading the hub…</p>)}
-          {st.view === "incidents" && <IncidentsView items={items} />}
+          {st.view === "incidents" && <IncidentsView items={items} s={s} />}
           {st.view === "perf" && <PerfView on />}
           {st.view === "settings" && <SettingsView theme={theme} setTheme={setTheme} layout={layout} setLayout={setLayout} />}
           </Suspense>

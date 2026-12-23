@@ -112,29 +112,34 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
         out.append(store_check(s, me, store))
     copy = bool(s.get("copy"))
     fr = (s.get("freshness") or {}).get("machines") or {}
-    names = sorted(m for m in {**(s.get("machines") or {}), **(s.get("versions") or {})} if not m.endswith("-import"))
+    # `fr` has every folder of the hub; the others only those with indexed rows, or with a push that arrived whole
+    names = sorted(m for m in {**(s.get("machines") or {}), **(s.get("versions") or {}), **fr} if not m.endswith("-import"))
     for m in [] if copy else names:
         f, mine = fr.get(m) or {}, m == me
         sync, age = f.get("sync") or "", f.get("push_age_s")
         state = f.get("state") or MC.judge(f, time.time())[0]   # an older hub does not say: the same rule here
         if state == "away" and mine:   # this machine asks: it is here, and its newest history is not on the hub
             state = "unknown" if age is None else "late"
-        level = {"mismatch": "failed", "late": "warning", "unknown": "warning" if mine else "unknown"}.get(state, "ok")
+        level = {"mismatch": "failed", "late": "warning", "unknown": "warning" if mine else "unknown",
+                 "away": "ok", "stale": "ok", "ok": "ok"}.get(state, "unknown")   # a word of a later hub is no all-clear
         when, counts = MC.said(sync)
         # relic-chain sends its check with the next push, so a run of it could only make the red one stale
         run = IMPORT.get(m) if state != "mismatch" else None
         text = {"mismatch": f"its last check{f' ({when})' if when else ''} found other counts on the hub than on the machine: {counts}",
-                "late": f"no push for {_age(age)}: imports are manual, run one",
+                "late": f"no push for {_age(age)}: imports are manual, run one" if not f.get("partial") else
+                        f"it is there, and no push arrived whole for {_age(age)}: its import says what fails",
                 "away": f"away {_age(age)}" if age is not None else "away",
                 "stale": f"pushed {_age(age)} ago; its MISMATCH of {sync[:10]} is stale, the next import compares again",
-                "unknown": "no push seen"}.get(state, f"pushed {_age(age)} ago")
+                "unknown": "no push arrived whole yet: its import says what fails" if f.get("partial") else "no push seen",
+                "ok": f"pushed {_age(age)} ago"}.get(state, f"the hub calls it {state}, and this relic5 does not know that word")
         out.append(check("m-" + m, m, level, text, None if level == "ok" else "relic5 import" if mine else
-                         run or f"ssh {m} '~/.local/bin/relic5 import'", "here" if mine else m) | {"state": state})
+                         run or f"ssh {m} 'RELIC5_MACHINE={m} ~/.local/bin/relic5 import'", "here" if mine else m) | {"state": state})
     fts = ((s.get("freshness") or {}).get("fts") or {}).get("age_s")
     pusher = me in names   # this machine pushes: its import pushes its newest history first, then indexes
-    out.append(check("index", "Search index", "failed" if fts is None else "warning" if fts > HOUR else "ok",
+    late = fts is not None and fts > HOUR and not copy   # a copy's index is as old as the copy
+    out.append(check("index", "Search index", "failed" if fts is None else "warning" if late else "ok",
                      "no BM25 index is published" if fts is None else f"rebuilt {_age(fts)} ago; every push before that is searchable",
-                     None if fts is not None and fts <= HOUR else "relic5 import" if pusher else "relic5 index --wait",
+                     None if fts is not None and not late else "relic5 import" if pusher else "relic5 index --wait",
                      "here" if pusher else "hub"))
     pend = ((s.get("watermarks") or {}).get("vectors") or {}).get("pending")
     out.append(check("vectors", "Vectors", "unknown" if pend is None else "warning" if pend else "ok",
@@ -159,10 +164,13 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
                          f"{len(probs)} sealed month(s) changed on the hub: {'; '.join(probs[:3])}{' …' if len(probs) > 3 else ''}"
                          if probs else f"{sv.get('checked')} machine-months checked",
                          "relic5 seals --verify" if probs else None, "hub"))
-    # the hub's own warnings that no check above already says: a check that is bad says its own (GlancePage.tsx `untold`)
-    bad = {c["key"] for c in problems(out)}
+    # the hub's own warnings that no check above already says: a check that is bad says its own (GlancePage.tsx `untold`). An
+    # index that is only old says nothing of one that is missing here (a hub on a bucket has its own copy of it)
+    bad = {c["key"] for c in problems(out) if c["key"] != "index" or fts is None}
+    said = {c["key"] for c in out}
     for w in s.get("warnings") or []:
-        if re.match(r"machine \S+: .*SYNC MISMATCH", w) or any(k in bad and re.match(r, w) for k, r in SAID.items()):
+        of = re.match(r"machine (\S+): .*SYNC MISMATCH", w)
+        if of and f"m-{of[1]}" in said or any(k in bad and re.match(r, w) for k, r in SAID.items()):
             continue
         fix, where = None, None
         if w.startswith("month recap missing for "):

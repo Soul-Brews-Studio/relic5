@@ -15,11 +15,11 @@ const tone: Record<Level, { ring: string; text: string; word: string; Icon: Comp
 export const levelText = (l: Level) => tone[l].text;
 export const levelWord = (l: Level) => tone[l].word;
 
-/** A round status badge with a drawn icon (Relic Scanner's Health page). label: its word, where none stands beside it. */
-export function Badge({ level, size = "md", label }: { level: Level; size?: "md" | "lg"; label?: boolean }) {
-  const { ring, word, Icon } = tone[level];
+/** A round status badge with a drawn icon (Relic Scanner's Health page). label: its word, or another one, where none stands beside it. */
+export function Badge({ level, size = "md", label }: { level: Level; size?: "md" | "lg"; label?: boolean | string }) {
+  const { ring, word, Icon } = tone[level], said = label === true ? word : label;
   return (
-    <span {...(label ? { role: "img", title: word, "aria-label": word } : {})} className={cx("grid flex-none place-items-center rounded-full", ring, size === "lg" ? "size-16" : "size-11")}>
+    <span {...(said ? { role: "img", title: said, "aria-label": said } : {})} className={cx("grid flex-none place-items-center rounded-full", ring, size === "lg" ? "size-16" : "size-11")}>
       <Icon size={size === "lg" ? 30 : 20} />
     </span>
   );

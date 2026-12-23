@@ -9,9 +9,10 @@ g.document ??= { querySelector: () => null };
 g.localStorage ??= { getItem: () => null, setItem: () => {} };
 g.location ??= { hash: "", pathname: "/" };
 const { GlancePage, checks, untold } = await import("../src/views/GlancePage");
-const { shellWords } = await import("../src/components/Incidents");
+const { openItems, shellWords } = await import("../src/components/Incidents");
+const { IncidentsView } = await import("../src/views/IncidentsView");
 const { secs } = await import("../src/format");
-const { machineLevel } = await import("../src/components/sync");
+const { machineLevel, machineNames } = await import("../src/components/sync");
 const { prefetch } = await import("../src/api");
 const { App } = await import("../src/App");
 
@@ -33,7 +34,9 @@ const hub = (machines: Record<string, MachineFresh>, over: Partial<Status> = {})
   seals: { machines: {}, verify: { at: "x", checked: 3, problems: [] } }, ...over,
 }) as unknown as Status;
 const chip = (f: MachineFresh) => checks(hub({ mba: f }), []).find(c => c.key === "m-mba")!;
-const page = (s: Status) => renderToStaticMarkup(<GlancePage s={s} error={null} at={new Date()} openHub={() => {}} search={() => {}} />);
+const page = (s: Status, error: string | null = null) =>
+  renderToStaticMarkup(<GlancePage s={s} items={openItems(s, [], error)} error={error} at={new Date()} openHub={() => {}} search={() => {}} />);
+const shell = (s: Status) => shellWords(s, null, openItems(s, [], null));
 
 test("each state has its colour, its figure and its command", () => {
   const away = chip(AWAY);
@@ -41,7 +44,7 @@ test("each state has its colour, its figure and its command", () => {
   // red: the word, the day of the check, what it counted, and a command that can make it green again (relic-chain's own
   // check arrives with the push after, so it could only make it stale)
   const line = stamp(5), red = chip(m({ state: "mismatch", sync: `${line} SYNC MISMATCH  mba: text|2  hub: text|1` }, 5));
-  expect([red.level, red.big, red.command]).toEqual(["failed", "MISMATCH 5 d", "ssh mba '~/.local/bin/relic5 import'"]);
+  expect([red.level, red.big, red.command]).toEqual(["failed", "MISMATCH 5 d", "ssh mba 'RELIC5_MACHINE=mba ~/.local/bin/relic5 import'"]);
   expect(red.text).toBe(`Its last check (${line.slice(5, 16)}) found other counts on the hub than on the machine: mba: text|2  hub: text|1`);
   const late = chip(m({ state: "late", sync: OLD, sync_stale: true }, 13));
   expect([late.level, late.big]).toEqual(["warning", "late 13 d"]);
@@ -52,8 +55,22 @@ test("each state has its colour, its figure and its command", () => {
   expect(chip(m({ state: "ok", sync: `${stamp(0)} SYNC OK  x` }, 0)).text).toContain(`SYNC ${stamp(0).slice(11, 16)}.`);
   expect(chip(m({ state: "ok", sync: `${stamp(3)} SYNC OK  x` }, 3)).text).toContain(`SYNC ${stamp(3).slice(5, 16)}.`);   // not today's
   expect(chip({}).level).toBe("unknown");   // a hub that says nothing: never a guess
+  expect(chip({}).text).toContain("it runs an older version than this page");
   expect(chip({ state: "unknown" }).text).toStartWith("No push seen");
   expect(machineLevel({ state: "asleep" as never })).toBe("unknown");   // a word of a later hub
+  // its folder was moved away (retired), and the index has not run yet
+  expect(checks(hub({}, { machines: { old: {} } }), []).find(c => c.key === "m-old")!.text).toStartWith("Its folder is gone from the hub");
+});
+
+test("a machine that checks and whose pushes do not arrive whole", () => {
+  const late = chip(m({ state: "late", partial: true, sync: `${stamp(0)} SYNC OK  x` }, 13));
+  expect([late.level, late.text]).toEqual(["warning", `It is there (SYNC ${stamp(0).slice(11, 16)}), and no push arrived whole for 13 d: its import says what fails.`]);
+  // a new one, whose first push lost a stream: the hub has its folder and its check, no rows and no push time
+  const s = hub({ m5: m({ state: "ok" }, 0) }), line = `${stamp(0)} SYNC MISMATCH  mini: text|2  hub: text|1`;
+  s.freshness.machines.mini = { state: "mismatch", sync: line, partial: true };
+  s.warnings = [`machine mini: ${line}`];
+  expect(machineNames(s).sort()).toEqual(["m5", "mini"]);
+  expect(page(s)).toContain("1 thing needs you: mini.");
 });
 
 test("an age is never rounded up, as relic5 doctor says it", () => {   // tests/test_doctor.py has the same figures
@@ -81,9 +98,53 @@ test("one thing is counted once", () => {
   expect(untold(warnings, [])).toEqual(warnings);   // no check says it: the hub's warning stands
   // an old backup is one thing, one that failed or a month without its backup's recap is another
   const others = ["last backup failed at 2026-12-23T01:00:00Z: no space left", "config: 1 file(s) refused as key-shaped, not indexed: x@m5:backup.sh"];
-  expect(untold(others, [{ key: "backup" }])).toEqual(others);
-  expect(untold(["seal: mba 2026-09 text: gone", "seal day 2026-12: still sealing", "no BM25 index published: search answers by substring"], [{ key: "seals" }, { key: "index" }]))
+  expect(untold(others, [{ key: "backup", level: "warning" }])).toEqual(others);
+  const none = "no BM25 index published: search answers by substring";
+  expect(untold(["seal: mba 2026-09 text: gone", "seal day 2026-12: still sealing", none], [{ key: "seals", level: "failed" }, { key: "index", level: "failed" }]))
     .toEqual(["seal day 2026-12: still sealing"]);
+  expect(untold([none], [{ key: "index", level: "warning" }])).toEqual([none]);   // an old index in the bucket, and none here
+  // the jobs check knows the failures of one day
+  const failed = [`last push failed at ${ago(0.5)}: machine white`, `last push failed at ${ago(3)}: machine mba`];
+  expect(untold(failed, [{ key: "jobs", level: "failed" }])).toEqual([failed[1]]);
+});
+
+test("no all-clear for a machine that nobody can judge", () => {
+  const both = (white: MachineFresh) => { const s = hub({ m5: m({ state: "ok" }, 0), white }); return [page(s), shell(s)] as const; };
+  for (const white of [m({}, 11.9), m({ state: "asleep" as never }, 0), { state: "unknown" as const }]) {   // an older hub, a later one, no push seen
+    const [html, words] = both(white);
+    expect(html).toContain("Nothing needs you. 1 of 1 machines synced (1 unknown)");
+    expect(words).toEqual({ state: "unknown", short: "1 unknown", long: "Nothing needs you (1 unknown)." });
+  }
+  const none = hub({ "old-import": {} });
+  expect(page(none)).toContain("Nothing needs you. No machine pushes here, searchable to");
+  expect(shell(none)).toEqual({ state: "ok", short: "Nothing needs you", long: "Nothing needs you." });
+});
+
+test("a copy says what is wrong with it, and only that", () => {
+  const copy = { of: "m5", snapshot: "x", at: "2026-12-23T03:00:00Z" }, words = "A copy of m5&#x27;s hub";
+  const old = hub({ m5: m({ state: "late" }, 9) }, { copy, backup: null, freshness: { machines: { m5: m({ state: "late" }, 9) }, fts: { at: "x", age_s: 9 * DAY } } });
+  expect(page(old)).toContain("Search works; nothing new arrives here.");   // its index is as old as the copy
+  expect(shell(old)).toMatchObject({ state: "ok", short: "A copy" });
+  const torn = { ...old, warnings: ["index table text is missing (text-1): run relic5 index"] };
+  expect(page(torn)).toContain(words);
+  expect(page(torn)).toContain("1 thing needs you: see the hub&#x27;s warnings.");
+  expect(page(torn)).not.toContain("Search works");
+  expect(shell(torn)).toMatchObject({ state: "warning", short: "1 needs you" });
+});
+
+test("a hub that stops answering, and one that has not answered yet", () => {
+  const s = hub({ m5: m({ state: "ok" }, 0) });
+  expect(page(s, "500")).toContain("1 thing needs you: The hub did not answer.");
+  const view = (s: Status | null) => renderToStaticMarkup(<IncidentsView items={[]} s={s} />);
+  expect(view(null)).toContain("Reading the hub…");
+  expect(view(null)).not.toContain("Nothing open");
+  expect(view(s)).toContain("Nothing open: every check passes");
+});
+
+test("the table's badge has the word of its machine", () => {
+  const html = page(hub({ mini: m({ state: "stale", sync: OLD, sync_stale: true }, 2), pico: { state: "unknown" } }));
+  expect(html).toContain('aria-label="Check stale"');
+  expect(html).toContain('aria-label="Unknown"');
 });
 
 test("the shell says what Home says", async () => {

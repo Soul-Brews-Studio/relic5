@@ -432,11 +432,13 @@ def _main(argv: list[str] | None = None) -> None:
             sys.exit("relic5 passkey list | revoke <name>")
     elif cmd == "index":
         import duckdb
-        from .parts import Parts
+        from .parts import MONTH, Parts
         root = os.path.expanduser(_opt(rest, "--root", ROOT))
         from . import fts
         force, vectors, wait = "--force" in rest, "--vectors" in rest, "--wait" in rest
         rest = [a for a in rest if a not in ("--force", "--vectors", "--wait")]
+        if strange := [a for a in rest if not MONTH.match(a)]:   # each would be a month without parts, and nothing built
+            sys.exit(print(f"relic5 index: not a month: {' '.join(strange)} (2026-12 is one; none = all that changed)", file=sys.stderr) or EXIT_USAGE)
         from .jobs import job
         import fcntl
         # one index at a time, both lanes (relic3 hub/README.md:76: run one indexer at a time). A kernel flock: it goes
@@ -888,6 +890,7 @@ def _main(argv: list[str] | None = None) -> None:
                 print("  " + p_)
             sys.exit(1 if vf["problems"] else 0)
     elif cmd == "occasional":   # the hub's own setting (hub.json, #405): nothing changes on the machine it names
+        import shlex
         from . import hubmem, local, machines
         from .parts import Parts
         if (r_ := _opt(rest, "--root")) is not None:
@@ -897,7 +900,8 @@ def _main(argv: list[str] | None = None) -> None:
             sys.exit(print(f"usage: {USAGE[cmd]}", file=sys.stderr) or EXIT_USAGE)
         named = os.environ.get("RELIC5_URL")
         if (local.elsewhere(named) if named else local.hub_elsewhere()) or not local.has_store():
-            sys.exit(print("relic5 occasional: this is a setting of the hub, and the hub is not this machine: run it there", file=sys.stderr) or EXIT_USAGE)
+            but = f" (RELIC5_URL says {named}; if that is this machine, put RELIC5_URL= before the command)" if named else ""
+            sys.exit(print(f"relic5 occasional: this is a setting of the hub, and the hub is not this machine: run it there{but}", file=sys.stderr) or EXIT_USAGE)
         here = [m for m in Parts(local.root()).machines() if not m.endswith("-import")]
         if not off and (strange := [m for m in names if m not in here]):
             sys.exit(print(f"relic5 occasional: the hub has no machine {', '.join(strange)}; it has {', '.join(here)}", file=sys.stderr) or EXIT_USAGE)
@@ -911,7 +915,7 @@ def _main(argv: list[str] | None = None) -> None:
         if off and (never := [m for m in names if m not in before]):
             print(f"{', '.join(never)}: not marked before either", file=sys.stderr)
         if gone := [m for m in have if m not in here]:
-            print(f"the hub has no machine {', '.join(gone)} (any more): relic5 occasional --not {' '.join(gone)}", file=sys.stderr)
+            print(f"the hub has no machine {', '.join(gone)} (any more): relic5 occasional --not {shlex.join(gone)}", file=sys.stderr)
     elif cmd in ("archive", "unarchive"):   # this machine only, no hub (archive.py, #367)
         from . import archive
         sys.exit(archive.cli(cmd, rest))
