@@ -14,6 +14,9 @@
 # and each machine lands in its own folder, so nothing from two machines ever shares a path.
 set -u
 STAMP=                                          # set by bin/relic5-install on a copy outside this checkout
+# This very file. `sh relic5-push` gives a bare name, and the lock below would go on with whatever relic5-push is on PATH.
+case "$0" in */*) ME=$0 ;; *) if [ -f "./$0" ]; then ME=./$0; else ME=$(command -v "$0"); fi ;; esac
+HERE=$(dirname "$ME")
 # What this push sends, as a number: bumped only when the behaviour changes (streams, meta files, _sync.json, local
 # hub...). relic_status compares this, not the git hash, which differs after every commit (relic4-scan, 2026-10-23).
 PUSH_FORMAT=13
@@ -62,17 +65,26 @@ case "$MACHINE" in *[!a-z0-9-]*|"") echo "bad machine name: '$MACHINE'" >&2; exi
 # this file, none by default. A list that cannot be read or kept stops the push before anything is sent.
 SKIPLIST="${RELIC5_SKIP_FILE:-$HOME/.config/relic5/skip-sessions}"
 SKIP=""
+no() { echo "refuse: $1; nothing was sent" >&2; exit 2; }      # the reason is the last line: the import shows only that one
+said() { case $1 in 0) ;; 3) exit 2 ;; *) no "$2 (exit $1)" ;; esac; }      # 3: skiplist.py has said why
 # Only skiplist.py reads the list: a second reader here (grep) once took one with a stray byte in it for an empty one.
-[ -s "$SKIPLIST" ] || [ -L "$SKIPLIST" ] && SKIP=1
-[ -n "$SKIP" ] || [ -z "${RELIC5_SKIP_FILE:-}" ] || [ -e "$SKIPLIST" ] || { echo "refuse: RELIC5_SKIP_FILE names $SKIPLIST, and there is no such file. Nothing was sent" >&2; exit 2; }
-skiplist() { PYTHONPATH="$(dirname "$0")/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -m relic5.skiplist --list "$SKIPLIST" "$@"; }
-if [ -n "$SKIP" ]; then
-  [ -z "$S3HUB" ] || { echo "refuse: an s3:// hub cannot keep the rows it already has of a skipped session, so a push with a skip list ($SKIPLIST) does not go to one" >&2; exit 2; }
-  for SKIPPY in "${RELIC5_PYTHON:-}" "$(dirname "$0")/../.venv/bin/python" "$HOME/.local/share/uv/tools/relic5/bin/python" "$HOME/relic5/app/.venv/bin/python" python3 ""; do
-    [ -n "$SKIPPY" ] && PYTHONPATH="$(dirname "$0")/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -c 'import duckdb, relic5.skiplist' >/dev/null 2>&1 && break
+if [ -e "$SKIPLIST" ] && [ ! -f "$SKIPLIST" ] && [ "$SKIPLIST" != /dev/null ]; then no "the skip list $SKIPLIST is no file"   # a pipe is empty the second time
+elif [ -s "$SKIPLIST" ] || [ -L "$SKIPLIST" ]; then SKIP=1
+elif [ ! -e "$SKIPLIST" ]; then
+  [ -z "${RELIC5_SKIP_FILE:-}" ] || no "RELIC5_SKIP_FILE names $SKIPLIST, and there is no such file"
+  d=$SKIPLIST      # is there none, or can nobody see it? A folder without permission, a link to a disk that is not there
+  while d=$(dirname "$d"); do
+    if [ -e "$d" ] || [ -L "$d" ]; then [ -x "$d/." ] || no "cannot look into $d, where the skip list $SKIPLIST would be"; break; fi
   done
-  [ -n "$SKIPPY" ] || { echo "refuse: $SKIPLIST names sessions, and no python here can keep them back (it needs duckdb and this relic5: 'just cli' in a checkout, or RELIC5_PYTHON). Nothing was sent" >&2; exit 2; }
-  SKIP=$(skiplist) || { echo "refuse: nothing was sent" >&2; exit 2; }
+fi
+skiplist() { PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -m relic5.skiplist --list "$SKIPLIST" "$@"; }
+if [ -n "$SKIP" ]; then
+  [ -z "$S3HUB" ] || no "an s3:// hub cannot keep the rows it already has of a skipped session, so a push with a skip list ($SKIPLIST) does not go to one"
+  for SKIPPY in "${RELIC5_PYTHON:-}" "$HERE/../.venv/bin/python" "$HOME/.local/share/uv/tools/relic5/bin/python" "$HOME/relic5/app/.venv/bin/python" python3 ""; do
+    [ -n "$SKIPPY" ] && PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -c 'import duckdb, relic5.skiplist' >/dev/null 2>&1 && break
+  done
+  [ -n "$SKIPPY" ] || no "$SKIPLIST names sessions, and no python here can keep them back (it needs duckdb and this relic5: 'just cli' in a checkout, or RELIC5_PYTHON)"
+  SKIP=$(skiplist); said $? "the skip list $SKIPLIST could not be read"
   [ "$SKIP" != 0 ] || SKIP=""                  # blank lines and remarks only
 fi
 # relic-extract holds an flock on $SRC/.lock for its whole run (relic-extract src/run.rs). Hold a shared one for
@@ -82,7 +94,7 @@ if [ -z "${RELIC5_LOCKED:-}" ] && { [ -n "$SKIP" ] || [ -e "$SRC/.lock" ]; }; th
   [ -e "$SRC/.lock" ] || : > "$SRC/.lock" || exit 2
   RELIC5_LOCKED=1 exec perl -MFcntl=:flock -e '$^F = 255; my $only = shift; open(my $f, "<", shift) or die "lock: $!\n";
     flock($f, ($only ? LOCK_EX : LOCK_SH) | LOCK_NB) or do { print STDERR "relic-extract is running", ($only ? ", or another push" : ""), "; push later\n"; exit 75 };
-    exec @ARGV or die "exec: $!\n"' "$SKIP" "$SRC/.lock" "$0" "$@"
+    exec @ARGV or die "exec: $!\n"' "$SKIP" "$SRC/.lock" "$ME" "$@"
 fi
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
 # A target that names this machine (its machine name or short hostname) is this machine: push without ssh.
@@ -114,13 +126,16 @@ if [ -n "$SKIP" ]; then
   VIEW="$SRC/.push"
   set --
   for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do set -- "$@" --home "$H"; done
-  mkdir -p "$VIEW" && skiplist --src "$SRC" --scan "${RELIC5_SCAN:-$HOME/.relic-scan}/meta" --readings "${RELIC5_READINGS:-$SRC/report}" \
-    --out "$VIEW" --target "$target" --hub-python "${RELIC5_HUB_PYTHON:-}" ${DRY:+--dry} "$@" \
-    || { echo "refuse: the listed sessions could not be kept back; nothing was sent" >&2; exit 2; }
-  on_hub "$(cat "$VIEW/.keep.sh")" < "$VIEW/.keep.in" \
-    || { echo "refuse: the hub could not put aside what it has of the listed sessions; nothing was sent" >&2; exit 2; }
+  (umask 077; mkdir -p "$VIEW") || no "cannot make $VIEW"
+  skiplist --src "$SRC" --scan "${RELIC5_SCAN:-$HOME/.relic-scan}/meta" --readings "${RELIC5_READINGS:-$SRC/report}" \
+    --out "$VIEW" --target "$target" --hub-python "${RELIC5_HUB_PYTHON:-}" ${DRY:+--dry} "$@"; said $? "the listed sessions could not be kept back"
+  on_hub "$(cat "$VIEW/.keep.sh")" < "$VIEW/.keep.in"; said $? "the hub could not put aside what it has of the listed sessions"
   SRC="$VIEW"; RELIC5_SCAN="$VIEW"; RELIC5_READINGS="$VIEW/report"
-else echo "skip list      none ($SKIPLIST)"; fi
+else
+  echo "skip list      none ($SKIPLIST)"
+  # the view of an earlier list: its links would keep the space of every part that is cut again from now on
+  [ -n "$DRY" ] || [ ! -d "$SRC/.push" ] || rm -r "$SRC/.push"
+fi
 
 # One line per stream from rsync --stats: GNU rsync says "Number of regular files transferred" / "Total bytes sent",
 # macOS openrsync "Number of files transferred" / "Total sent: 159 B".
@@ -151,8 +166,8 @@ SECMODE="${RELIC5_PUSH_SECRETS:-warn}"
 case "$SECMODE" in warn|refuse|off) ;; *) echo "bad RELIC5_PUSH_SECRETS '$SECMODE' (warn, refuse, off)" >&2; exit 2;; esac
 if [ "$SECMODE" != off ]; then
   SECPY=python3   # the checkout's own venv has pyarrow; the system python3 on a fleet machine usually does not
-  [ -x "$(dirname "$0")/../.venv/bin/python" ] && SECPY="$(dirname "$0")/../.venv/bin/python"
-  sres=$(PYTHONPATH="$(dirname "$0")/../src${PYTHONPATH:+:$PYTHONPATH}" "${RELIC5_PYTHON:-$SECPY}" -m relic5.secretscan "$SRC" $STREAMS 2>/dev/null)
+  [ -x "$HERE/../.venv/bin/python" ] && SECPY="$HERE/../.venv/bin/python"
+  sres=$(PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "${RELIC5_PYTHON:-$SECPY}" -m relic5.secretscan "$SRC" $STREAMS 2>/dev/null)
   src_rc=$?
   [ -n "$sres" ] || src_rc=2   # no answer at all (no python, import error): the check did not run
   if [ $src_rc -eq 0 ]; then echo "secrets: no key-shaped text in the parts"
@@ -241,14 +256,14 @@ for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do
   [ -d "$H/projects" ] || continue
   name=$(basename "$H" | sed 's/^\.//')
   case " ${RELIC5_MEMORY_ROOTS:-} " in *" $H "*) name="$(basename "$(dirname "$H")")-$name" ;; esac
-  NOT=""   # the notes that a listed session wrote (skiplist.py)
-  if [ -n "$SKIP" ]; then
-    NOT="$VIEW/notes/$(printf %s "$H" | tr / %)"
-    [ -f "$NOT" ] || { echo "skip list: $H was not there when this push began; its notes wait for the next one" >&2; rc=1; continue; }
+  FROM="$H/projects"
+  if [ -n "$SKIP" ]; then   # copies, without the notes that a listed session wrote (skiplist.py)
+    FROM="$VIEW/notes/$(printf %s "$H" | tr / %)"
+    [ -d "$FROM" ] || { echo "skip list: $H was not there when this push began; its notes wait for the next one" >&2; rc=1; continue; }
   fi
   [ -z "$DRY" ] && { on_hub "mkdir -p '$target/memory/$name'" || { rc=1; continue; }; }
-  out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs ${NOT:+--exclude-from="$NOT"} --include='/*/' --include='/*/memory/' --include='/*/memory/*.md' --exclude='*' \
-    "$H/projects/" "$R$target/memory/$name/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
+  out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs --include='/*/' --include='/*/memory/' --include='/*/memory/*.md' --exclude='*' \
+    "$FROM/" "$R$target/memory/$name/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
   report "memory:$name" "$out"
 done
 # Config files, raw (relic5 config.py makes them the "config" search layer, issue #269): where a rule is enforced, not
@@ -433,7 +448,7 @@ fi
 # holds maw atlas backups; RELIC5_DISCORD=0 turns it off.
 DISC="${RELIC5_DISCORD_CACHE:-$HOME/.cache/relic5/discord}"
 if [ "${RELIC5_DISCORD:-1}" != 0 ] && [ -f "${ATLAS_BLOBS:-$HOME/.maw/atlas-blobs}/manifest.json" ]; then
-  [ -n "$DRY" ] || RELIC5_DISCORD_CACHE="$DISC" "$(dirname "$0")/relic5-discord-export" | tail -1 || rc=1
+  [ -n "$DRY" ] || RELIC5_DISCORD_CACHE="$DISC" "$HERE/relic5-discord-export" | tail -1 || rc=1
   if [ -d "$DISC" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$target/discord'"; }; then
     out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*.jsonl.gz' --exclude='*' "$DISC/" "$R$target/discord/" 2>&1) \
       || { echo "$out" >&2; rc=1; }
@@ -447,11 +462,12 @@ fi
 RDIR="${RELIC5_READINGS:-$SRC/report}"
 if [ -z "$S3HUB" ] && [ "${RELIC5_PUSH_READINGS:-1}" != 0 ]; then
   rroot="$home/$(dirname "$DEST")/readings"
-  if [ -s "$RDIR/readings.jsonl" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$rroot'"; }; then
+  is=-s; [ -n "$SKIP" ] && is=-e     # with a skip list also an empty one: all of them stay here now, and the hub has put them aside
+  if [ $is "$RDIR/readings.jsonl" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$rroot'"; }; then
     out=$(rsync -a $DRY --timeout=120 --stats "$RDIR/readings.jsonl" "$R$rroot/$MACHINE.jsonl" 2>&1) || { echo "$out" >&2; rc=1; }
     report readings "$out"
   fi
-  if [ -s "$RDIR/session-readings.jsonl" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$rroot/sessions'"; }; then
+  if [ $is "$RDIR/session-readings.jsonl" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$rroot/sessions'"; }; then
     out=$(rsync -a $DRY --timeout=120 --stats "$RDIR/session-readings.jsonl" "$R$rroot/sessions/$MACHINE.jsonl" 2>&1) || { echo "$out" >&2; rc=1; }
     report session-readings "$out"
   fi
@@ -464,7 +480,7 @@ ver() {
   for d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do [ -z "$b" ] && [ -x "$d/$1" ] && b="$d/$1"; done
   [ -n "$b" ] && "$b" --version 2>/dev/null | head -1 | sed 's/^[^ ]* //' || echo none
 }
-here=${STAMP:-$(cd "$(dirname "$0")" && git log -1 --format=%h -- relic5-push 2>/dev/null)}; here=${here:-unknown}   # the commit that last changed this file
+here=${STAMP:-$(cd "$HERE" && git log -1 --format=%h -- relic5-push 2>/dev/null)}; here=${here:-unknown}   # the commit that last changed this file
 printf '{"machine": "%s", "at": "%s", "relic-scan": "%s", "relic-extract": "%s", "relic5-push": "%s", "push-format": %s, "os": "%s"%s}\n' \
   "$MACHINE" "$(date '+%FT%T%z')" "$(ver relic-scan)" "$(ver relic-extract)" "$here" "$PUSH_FORMAT" "$(uname -sm)" \
   "${SKIP:+, \"skipped\": $(cat "$VIEW/.skipped.json" 2>/dev/null || echo null)}" > "${TMPDIR:-/tmp}/relic5-versions.$$"

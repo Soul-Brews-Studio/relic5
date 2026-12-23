@@ -168,9 +168,10 @@ class Relic5:
         # before "m5" and its copies, every counter 0, won for 43,326 July sessions (2026-10-26, ChatGPT saw July as empty).
         # relic-scan keeps the row of a deleted session (copies = 0, relic4-scan #146), and gives one to a session of which
         # it has only the subagents (n_rows = 0 too, #156): an earlier import may be the only place with its messages.
+        # <machine>-kept-import is that machine's own row, from before the session was to stay there (skiplist.py).
         # The empty branch of the union names the column for a hub where no machine sends it.
         return f"""(SELECT * EXCLUDE (rn) FROM (SELECT *, row_number() OVER (PARTITION BY sid ORDER BY
-                   coalesce(copies, 1) = 0 AND coalesce(n_rows, 0) = 0, tier <> 'main', machine LIKE '%-import',
+                   coalesce(copies, 1) = 0 AND coalesce(n_rows, 0) = 0, tier <> 'main', machine LIKE '%-import' AND machine NOT LIKE '%-kept-import',
                    coalesce(copies, 1) = 0, machine, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base) AS rn
                    FROM (SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, * EXCLUDE (filename)
                    FROM read_parquet([{lst}], union_by_name = true, filename = true)

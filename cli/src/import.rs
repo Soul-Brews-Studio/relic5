@@ -140,12 +140,13 @@ struct Skipped {
     sessions: i64,
     rows: Vec<i64>,   // of STREAMS
     unmatched: i64,   // ids of the list that name nothing here
+    forks: i64,       // other sessions that took messages of theirs along
 }
 
 fn skipped(push_out: &str) -> Option<Skipped> {
     let line = push_out.lines().find(|l| l.starts_with("skip list ") && l.contains(" ids="))?;
     let n = |key: &str| line.split_whitespace().find_map(|w| w.strip_prefix(key)?.strip_prefix('=')?.parse().ok()).unwrap_or(0);
-    Some(Skipped { sessions: n("sessions"), rows: STREAMS.iter().map(|s| n(s)).collect(), unmatched: n("unmatched") })
+    Some(Skipped { sessions: n("sessions"), rows: STREAMS.iter().map(|s| n(s)).collect(), unmatched: n("unmatched"), forks: n("forks") })
 }
 
 /// this machine's chunks without the ones that stay here: what the hub should hold
@@ -153,17 +154,33 @@ fn without(all: Vec<Option<i64>>, sk: Option<&Skipped>) -> Vec<Option<i64>> {
     all.iter().enumerate().map(|(i, n)| n.map(|n| n - sk.map_or(0, |s| s.rows[i]))).collect()
 }
 
-/// Does this machine have a skip list? A link counts, also one to nothing: relic5-push stops then and says why.
-fn has_skip_list(file: &str) -> bool {
-    std::fs::symlink_metadata(file).is_ok_and(|m| m.len() > 0 || m.file_type().is_symlink())
+/// The box's line about them.
+fn stays(s: &Skipped) -> String {
+    let mut line = format!("skip list: {} sessions, {} rows stay on this machine", commas(&s.sessions.into()), commas(&s.rows.iter().sum::<i64>().into()));
+    if s.forks > 0 {
+        line += &format!(" · {} fork{} of one: relic5-push -n names {}", s.forks, if s.forks == 1 { "" } else { "s" }, if s.forks == 1 { "it" } else { "them" });
+    }
+    if s.unmatched > 0 {
+        line += &format!(" · {} of its ids name{} nothing here", s.unmatched, if s.unmatched == 1 { "s" } else { "" });
+    }
+    line
 }
 
-/// A relic5-push from before the skip list would send the very sessions it names, so it is not run on a machine with one.
-fn knows_skip_list(push: &str, path: &str) -> bool {
-    let file = if push.contains('/') { Some(push.into()) } else {
-        path.split(':').map(|d| std::path::Path::new(d).join(push)).find(|p| p.is_file())
-    };
-    file.and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|s| s.contains("skip-sessions"))
+/// Does this machine have a skip list? So does one whose list cannot be looked at (a link to nothing, a folder nobody may
+/// enter): relic5-push stops then and says why.
+fn has_skip_list(file: &str) -> bool {
+    match std::fs::symlink_metadata(file) {
+        Ok(m) => m.len() > 0 || !m.is_file(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// A relic5-push from before the skip list, which would send the very sessions it names: the one that this import runs, or
+/// one on PATH. relic-extract may start that one itself, when it is done (its `after` hook).
+fn too_old(push: &str, path: &str) -> Option<String> {
+    std::iter::once(push.to_string())
+        .chain(path.split(':').map(|d| format!("{d}/relic5-push")))
+        .find(|p| std::fs::read(p).is_ok_and(|s| !String::from_utf8_lossy(&s).contains("skip-sessions")))
 }
 
 fn fmt(c: &[Option<i64>]) -> String {
@@ -226,6 +243,14 @@ pub fn main(args: &[String]) -> i32 {
     let hostname = run({ let mut x = Command::new("hostname"); x.arg("-s"); x }).1.trim().to_string();
     let hub_here = hub::ssh_is_here(&hub_ssh, &machine, &hostname);
     c.hub_ssh = if hub_here { "local".into() } else { hub_ssh.clone() };
+    let named = std::env::var("RELIC5_SKIP_FILE").ok().filter(|f| !f.is_empty());
+    let list = named.clone().unwrap_or_else(|| format!("{home}/.config/relic5/skip-sessions"));
+    if named.is_some() || has_skip_list(&list) {
+        if let Some(p) = too_old(&push, &c.path) {
+            eprintln!("relic5 import: {p} is too old to know the skip list {list}: it would send what is on it. Update it (docs/IMPORT.md) or take it away; nothing was sent");
+            return 2;
+        }
+    }
     let t0 = Instant::now();
     let start_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 
@@ -268,14 +293,7 @@ pub fn main(args: &[String]) -> i32 {
     }).unwrap_or_else(|| "0 parts cut".into());
     // what this push carries: the sync below waits for the hub to hold at least this much
     let cut_here = mine(&c);
-    let named = std::env::var("RELIC5_SKIP_FILE").ok().filter(|f| !f.is_empty());
-    let list = named.clone().unwrap_or_else(|| format!("{home}/.config/relic5/skip-sessions"));
-    let old_push = (named.is_some() || has_skip_list(&list)) && !knows_skip_list(&push, &c.path);
-    let (_, push_out) = c.stage("push", |c| if old_push {
-        (2, format!("nothing was sent: {push} is too old to know the skip list {list}. Update it (docs/IMPORT.md)"))
-    } else {
-        run(c.cmd(&push))
-    });
+    let (_, push_out) = c.stage("push", |c| run(c.cmd(&push)));
     let sk = skipped(&push_out);
     let pushed = without(cut_here, sk.as_ref());
     // the hub's index command. RELIC5_HUB_INDEX wins (run over ssh, as before). Without it: when this machine IS the
@@ -371,10 +389,7 @@ pub fn main(args: &[String]) -> i32 {
         format!("▸ relic5 search …   ▸ {hub_url}"),
     ];
     if let Some(s) = &sk {
-        lines.insert(3, format!(
-            "skip list: {} sessions, {} rows stay on this machine{}", commas(&s.sessions.into()), commas(&s.rows.iter().sum::<i64>().into()),
-            if s.unmatched > 0 { format!(" · {} of its ids name{} nothing here", s.unmatched, if s.unmatched == 1 { "s" } else { "" }) } else { String::new() }
-        ));
+        lines.insert(3, stays(s));
     }
     let title = " ▓▒░ RELIC5·IMPORT ░▒▓ ";
     let width = |s: &str| s.chars().count();
@@ -429,15 +444,18 @@ mod tests {
 
     #[test]
     fn what_stays_here_is_not_expected_on_the_hub() {
-        let out = "skip list      ids=2 unmatched=1 sessions=303 text=3153 thinking=328 tools=15947 notes=10 readings=0\nstream text     files=1 sent=5\n";
-        let sk = skipped(out).unwrap();
-        assert_eq!(sk, Skipped { sessions: 303, rows: vec![3153, 328, 15947], unmatched: 1 });
+        let out = "skip list      ids=2 unmatched=1 sessions=303 forks=0 text=3153 thinking=328 tools=15947 notes=10 readings=0\nstream text     files=1 sent=5\n";
+        let mut sk = skipped(out).unwrap();
+        assert_eq!(sk, Skipped { sessions: 303, rows: vec![3153, 328, 15947], unmatched: 1, forks: 0 });
+        assert_eq!(stays(&sk), "skip list: 303 sessions, 19,428 rows stay on this machine · 1 of its ids names nothing here");
         assert_eq!(without(vec![Some(4000), None, Some(15947)], Some(&sk)), vec![Some(847), None, Some(0)]);
         // no list, and an older push that says nothing of one: the counts as they are
         for none in ["skip list      none (/home/x/.config/relic5/skip-sessions)\nstream text     files=1 sent=5\n", "stream text     files=1 sent=5\n", ""] {
             assert_eq!(skipped(none), None, "{none}");
         }
         assert_eq!(without(vec![Some(1), None], None), vec![Some(1), None]);
+        (sk.unmatched, sk.forks) = (0, skipped(&out.replace("forks=0", "forks=2")).unwrap().forks);
+        assert_eq!(stays(&sk), "skip list: 303 sessions, 19,428 rows stay on this machine · 2 forks of one: relic5-push -n names them");
     }
 
     #[test]
@@ -451,12 +469,17 @@ mod tests {
         std::fs::write(f("list"), "4c1d0e5f\n").unwrap();
         assert!(has_skip_list(&f("list")));
         std::os::unix::fs::symlink(f("gone"), f("link")).unwrap();
-        assert!(has_skip_list(&f("link")));   // nobody knows what it should have said
-        std::fs::write(f("relic5-push"), "#!/bin/sh\nrsync ...\n").unwrap();
-        let path = format!("/nowhere:{}", d.display());
-        assert!(!knows_skip_list(&f("relic5-push"), "") && !knows_skip_list("relic5-push", &path) && !knows_skip_list("relic5-push", "/nowhere"));
+        assert!(has_skip_list(&f("link")) && has_skip_list(&f("list/in a file")) && has_skip_list("/dev/null"));   // nobody knows what it should have said
+        // the one that is run knows it, and one on PATH does not
+        let (path, old) = (format!("/nowhere:{}", d.display()), "#!/bin/sh\n# caf\u{e9}\nrsync ...\n");
+        std::fs::write(f("mine"), include_str!("../../bin/relic5-push")).unwrap();
+        assert_eq!((too_old(&f("mine"), "/nowhere"), too_old("relic5-push", &path)), (None, None));
+        std::fs::write(f("relic5-push"), old).unwrap();
+        assert_eq!((too_old(&f("mine"), &path), too_old("relic5-push", &path)), (Some(f("relic5-push")), Some(f("relic5-push"))));
         std::fs::write(f("relic5-push"), include_str!("../../bin/relic5-push")).unwrap();
-        assert!(knows_skip_list(&f("relic5-push"), "") && knows_skip_list("relic5-push", &path));
+        assert_eq!(too_old(&f("mine"), &path), None);
+        std::fs::write(f("mine"), old).unwrap();
+        assert_eq!(too_old(&f("mine"), &path), Some(f("mine")));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

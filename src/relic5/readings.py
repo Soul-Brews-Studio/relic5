@@ -100,10 +100,11 @@ def readings(root: str, since: str | None = None, until: str | None = None, grai
     if grain and grain not in GRAINS:
         raise ValueError(f"grain is one of {', '.join(GRAINS)}")
     src = files(root)
-    rows: list[Json] = []
+    once: dict[tuple[object, ...], Json] = {}     # what a skip list put aside (<machine>-kept-import) can be back in the machine's own file
     for p in src:
         machine = os.path.splitext(os.path.basename(p))[0]
-        rows += [r | {"machine": machine} for r in _load(p)]
+        once |= {(r["start"], r["grain"], r["model"], r["deep"], r["at"]): r | {"machine": machine} for r in _load(p)}
+    rows = list(once.values())
     words = [w.lower() for w in (q or "").split()]
 
     def keep(r: Json) -> bool:
@@ -137,10 +138,11 @@ def readings(root: str, since: str | None = None, until: str | None = None, grai
 STALE_DAYS = 2   # a day is read the next day at the earliest; two days behind means the lane stopped
 
 
-def freshness(root: str, now: datetime | None = None) -> Json:
+def freshness(root: str, now: datetime | None = None, held: int = 0) -> Json:
     """How far behind the readings are (#282): per machine, model and grain the newest window; the newest day reading
     and how many days ago it was (Bangkok); closed months after the last sealed recap that have none; the session
-    readings. warnings: what status() should say. The readings stopped on 2026-10-25 and nothing reported it."""
+    readings. warnings: what status() should say. The readings stopped on 2026-10-25 and nothing reported it. held: how many
+    of them stay on the machines because of a skip list (skiplist.py)."""
     from datetime import timedelta, timezone
     from . import session_readings as SR
     from .sealday import recap_path
@@ -164,8 +166,9 @@ def freshness(root: str, now: datetime | None = None) -> Json:
     if newest_day:
         lag_days = (today - datetime.strptime(newest_day[:10], "%Y-%m-%d").date()).days
         if lag_days > STALE_DAYS:
-            warnings.append(f"readings: the newest day reading is {newest_day[:10]}, {lag_days} days ago "
-                            "(relic-extract report/readings.py stopped; run it, then relic5-push)")
+            warnings.append(f"readings: the newest day reading is {newest_day[:10]}, {lag_days} days ago ("
+                            + (f"a skip list holds {held} back, perhaps the newer ones; if not, " if held else "")
+                            + "relic-extract report/readings.py stopped; run it, then relic5-push)")
     cur = f"{today:%Y-%m}"
     recaps = {m for m in day_months if os.path.exists(recap_path(root, m))}
     last_recap = max(recaps, default=None)

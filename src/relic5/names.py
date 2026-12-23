@@ -63,7 +63,7 @@ def build_homes(root: str, con: "duckdb.DuckDBPyConnection", parts: "Parts") -> 
     home = HOME_SQL if "src_path" in have else "NULL::VARCHAR"
     agent = "src_agent" if "src_agent" in have else "NULL::VARCHAR"
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _homes AS
-                    SELECT sid, min(machine) AS machine, mode({home}) AS home, mode({agent}) AS agent, count(*) AS messages,
+                    SELECT sid, min(machine) AS machine, mode({home}) AS home, mode({agent}) AS agent, count(DISTINCT (msgkey, chunk)) AS messages,
                            min(ts) AS first_ts, max(ts) AS last_ts
                     FROM (SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, *
                           FROM read_parquet({sql_list(fs)}, union_by_name = true, filename = true))
@@ -95,7 +95,8 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", parts: "Parts") -> int:
                            WHERE role = 'user' AND chunk = 0 AND sid IS NOT NULL GROUP BY sid""").fetchall()
     tt = titles(con, parts)
     con.execute("CREATE OR REPLACE TEMP TABLE _names(sid VARCHAR, name VARCHAR, first_ts VARCHAR)")
-    con.executemany("INSERT INTO _names VALUES (?, ?, ?)", [(s, tt.get(s) or name_of(t), f) for s, t, f in rows])
+    if rows:       # a skip list can leave a hub without a word of a user
+        con.executemany("INSERT INTO _names VALUES (?, ?, ?)", [(s, tt.get(s) or name_of(t), f) for s, t, f in rows])
     _write(con, "_names", path(root))
     build_homes(root, con, parts)
     return len(rows)

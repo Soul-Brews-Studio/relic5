@@ -25,8 +25,9 @@ def pq(path, cols, rows, mtime=None):
     con = duckdb.connect()
     con.execute("CREATE TABLE t(" + ", ".join(c if " " in c else c + " VARCHAR" for c in cols.split(", ")) + ")")
     names = [c.split()[0] for c in cols.split(", ")]
-    con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(names))})", [[r.get(c) for c in names] for r in rows])
-    con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
+    if rows:
+        con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(names))})", [[r.get(c) for c in names] for r in rows])
+    con.execute("COPY t TO '" + str(path).replace("'", "''") + "' (FORMAT parquet)")
     if mtime:
         os.utime(path, (mtime, mtime))
 
@@ -127,7 +128,7 @@ def everything(root):
     for d, _, fs in os.walk(root):
         for f in fs:
             p = os.path.join(d, f)
-            out[os.path.relpath(p, root)] = str(duckdb.sql(f"SELECT * FROM '{p}'").fetchall()) if f.endswith(".parquet") else open(p, errors="replace").read()
+            out[os.path.relpath(p, root)] = os.readlink(p) if os.path.islink(p) else str(duckdb.sql(f"SELECT * FROM '{p}'").fetchall()) if f.endswith(".parquet") else open(p, errors="replace").read()
     return out
 
 
@@ -162,10 +163,10 @@ def test_the_push_says_how_much_stays_and_tells_the_hub_only_how_much(world):
     assert r.returncode == 0, r.stderr
     line = next(x for x in r.stdout.splitlines() if x.startswith("skip list"))
     # 6 text rows: five of its own and those under it, one copy in the fork; sessions: it, 3 in the table, 1 only in a part
-    assert line == "skip list      ids=2 unmatched=1 sessions=5 text=6 thinking=1 tools=1 notes=2 readings=7"
-    assert "9e8d7c6b names no session on this machine" in r.stderr and "1 rows of session 0f0f0f0f are copies" in r.stderr
+    assert line == "skip list      ids=2 unmatched=1 sessions=5 forks=1 text=6 thinking=1 tools=1 notes=2 readings=7"
+    assert "9e8d7c6b names no session on this machine" in r.stderr and "session 0f0f0f0f has messages of a listed one (a fork?). They stay here too (1 rows)" in r.stderr
     v = json.load(open(hub / "relic5/parts/m5/_versions.json"))
-    assert v["skipped"] == {"ids": 2, "sessions": 5, "rows": 8} and v["push-format"] >= 13
+    assert v["skipped"] == {"ids": 2, "sessions": 5, "rows": 8, "readings": 7} and v["push-format"] >= 13
 
 
 def test_without_a_list_a_push_is_as_it_always_was(world):
@@ -195,13 +196,13 @@ def test_rows_the_hub_already_has_stay_there_and_are_not_sent_again(world):
     parts(src, more=[row(f"{WORD} since then", MAIN, "2026-10-16T10:00:00.000Z"), row("news", OTHER, "2026-10-16T10:00:00.000Z")])   # the month is cut again
     r = push(e)
     assert r.returncode == 0, r.stderr
-    assert "hub keeps      text=6 thinking=1 tools=1 sessions=4 readings=7 (from before they were listed, in m5-kept-import)" in r.stdout
+    assert "hub keeps      text=6 thinking=1 tools=1 sessions=5 readings=7 (from before they were listed, in m5-kept-import)" in r.stdout     # 4, and the fork with its title
     assert texts(base / "text/2026-10.parquet") == ["hello", "news", "nobody knows whose", "the fork went on alone"]
     assert texts(kept / "text/2026-10.parquet") == [t for t in before["text"] if WORD in t]
     assert texts(kept / "thinking/2026-10.parquet") == [f"{WORD} thought"] and texts(kept / "tools/2026-10.parquet") == [f"{WORD} result"]
     assert was <= folded() and [t for _, _, t in folded() - was] == ["news"]        # nothing went off the hub, and only the news came
     assert not [p for p, t in everything(hub).items() if "since then" in t]
-    assert {x[0] for x in duckdb.sql(f"SELECT sid FROM '{kept}/meta/sessions.parquet'").fetchall()} == {MAIN, "a9c4830000000001", CHILD, GRANDCHILD}
+    assert {x[0] for x in duckdb.sql(f"SELECT sid FROM '{kept}/meta/sessions.parquet'").fetchall()} == {MAIN, "a9c4830000000001", CHILD, GRANDCHILD, FORK}
     assert [json.loads(x)["answer"]["focus"] for x in open(hub / "relic5/readings/sessions/m5-kept-import.jsonl")] == [f"{WORD} reading"] * 2
     assert len(open(hub / "relic5/readings/m5-kept-import.jsonl").readlines()) == 5               # also the line that is no JSON
     assert (base / "memory/claude/-p/memory/home[1].md").exists()                                 # a push removes no note
@@ -244,7 +245,7 @@ def test_the_hub_reads_both_folders_as_one_and_reconciles_the_month(world, monke
         Parts(root).index(con, log=lambda *_: None)
         fts.build(root, con, log=lambda *_: None)
         r = Relic5(root, duckdb.connect())
-        titles = {x["sid"]: x["title"] for x in r._rows(f"SELECT sid, title FROM {r._meta()} WHERE sid IS NOT NULL")}
+        titles = {x["sid"]: x["title"] for x in r._rows(f"SELECT sid, title FROM {r._meta()} WHERE sid IS NOT NULL")} | {FORK: "whatever"}    # its row comes without one
         return sorted((h["uid"], h["text_snippet"], str(titles.get(h["session_uuid"]))) for h in r.search(WORD, horizon="archive", limit=50)["hits"]), \
             r.search("alone", horizon="archive")["hits"]
     push(e)
@@ -375,7 +376,7 @@ def test_a_word_that_names_half_of_the_history_is_refused(world):
     pq(f"{src}/tools/2026-10.parquet", COLS, [row(f"t{i}", f"s{i:07d}-x", "2026-10-15T10:00:00.000Z", f"/home/x/project42/{i}.jsonl") for i in range(30)])
     listed(e, "project42\n")
     r = push(e)
-    assert r.returncode == 2 and "the files of 30 other sessions" in r.stderr and not (hub / "relic5/parts/m5/text").exists()
+    assert r.returncode == 2 and "is in the path of 30 sessions, and it is the id of none" in r.stderr and not (hub / "relic5/parts/m5/text").exists()
 
 
 def test_a_dry_run_changes_nothing_on_the_hub_and_says_what_would_happen(world):
@@ -385,7 +386,7 @@ def test_a_dry_run_changes_nothing_on_the_hub_and_says_what_would_happen(world):
     listed(e)
     r = push(e, "-n")
     assert r.returncode == 0, r.stderr
-    assert "sessions=5 text=6" in r.stdout and "hub keeps      text=6" in r.stdout
+    assert "sessions=5 forks=1 text=6" in r.stdout and "hub keeps      text=6" in r.stdout
     assert before == {p: os.stat(hub / p).st_mtime_ns for p in everything(hub)}
 
 
@@ -437,10 +438,3 @@ def test_the_view_is_checked_again_before_it_is_used(world, monkeypatch):
     monkeypatch.setattr(skiplist, "rows_of", lambda con, path, ids: ("false", "false", real(con, path, ids)[2]))
     with pytest.raises(skiplist.Stop, match="rows of a listed session are still in it"):
         skiplist.view(["4c1d0e5f"], str(src), str(scan / "meta"), str(src / "report"), str(src / ".push"), [])
-
-
-def test_a_pattern_names_one_file_only():
-    assert skiplist.rsync_pattern("-p/memory/a.md") == "/-p/memory/a.md"
-    assert skiplist.rsync_pattern("-p/memory/a[1]*?\\.md") == "/-p/memory/a\\[1\\]\\*\\?\\\\.md"
-    with pytest.raises(skiplist.Stop):
-        skiplist.rsync_pattern("a\nb")

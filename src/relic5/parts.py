@@ -51,6 +51,16 @@ def sql_list(files: list[str]) -> str:
     return "[" + ", ".join("'" + f.replace("'", "''") + "'" for f in files) + "]"
 
 
+def note_rows(files: list[str]) -> str:
+    """The rows of these vault/notes.parquet files, as SQL. What a skip list put aside (<machine>-kept-import, skiplist.py) is read only
+    for a note that no machine has any more: two versions of a note would become one text."""
+    kept = [f for f in files if "-kept-import/" in f]
+    now = f"read_parquet({sql_list([f for f in files if f not in kept] or files)}, union_by_name = true)"
+    if not kept or len(kept) == len(files):
+        return now
+    return f"(SELECT * FROM {now} UNION ALL BY NAME SELECT k.* FROM read_parquet({sql_list(kept)}, union_by_name = true) k ANTI JOIN {now} n USING (msgkey))"
+
+
 class Parts:
     """The parts on a disk or in an S3 bucket (store.py). One listing of parts/ answers machines(), files() and every
     size and mtime, kept a few seconds (on S3 each listing is a round trip; a disk listing is cheap but the same)."""
