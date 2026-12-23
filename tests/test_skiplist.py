@@ -55,6 +55,23 @@ def parts(src, month="2026-10", more=()):
     pq(f"{src}/tools/{month}.parquet", COLS, [row(f"{WORD} result", MAIN, d + "10:00:20.000Z"), row("a result", OTHER, d + "10:00:50.000Z")])
 
 
+def scanned(scan, rows, month="2026-10"):
+    """relic-scan's month: a row for each session that has the message, and every file that it stands in."""
+    pq(f"{scan}/{month}.parquet", "s, h BIGINT, idx BIGINT, sid, ts, text, body, sources VARCHAR[]",
+       [{"s": "text", "h": i, "idx": 0, **{k: r.get(k) for k in ("sid", "ts", "text")}, "sources": r.get("sources") or [f"t@x:{r['src_path']}:{r['src_line']}"] if r.get("src_path") else []}
+        for i, r in enumerate(rows)])
+
+
+def scanned_as_cut(src, scan, *more):
+    """relic-scan's months with the very rows of the parts (and `more` in 2026-10)."""
+    months = {"2026-10": list(more)}
+    for d in ("text", "thinking", "tools"):
+        for f in sorted(os.listdir(f"{src}/{d}")) if os.path.isdir(f"{src}/{d}") else []:
+            months.setdefault(f[:-8], []).extend(dict(zip(("sid", "ts", "text", "src_path", "src_line"), r)) for r in duckdb.sql(f"SELECT sid, ts, text, src_path, src_line FROM '{src}/{d}/{f}'").fetchall())
+    for m, rows in months.items():
+        scanned(scan, rows, m)
+
+
 def table(scan):
     def s(sid, parent=None, title="t"):
         return {"sid": sid, "base": f"{sid}.jsonl", "parent_sid": parent, "tier": "subagent" if parent else "main", "engine": "claude", "proj": "-p",
@@ -76,6 +93,7 @@ def world(tmp_path):
     pq(f"{src}/text/2026-09.parquet", COLS, [row("september", OTHER, "2026-09-10T10:00:00.000Z")])
     pq(f"{src}/vault/notes.parquet", COLS.replace("src_path, src_line BIGINT", "path, section, title"), [row("a note", "vault:1", "2026-10-01T10:00:00.000Z")])
     table(scan)
+    scanned_as_cut(src, scan)
     (scan / "meta/months.json").write_text(json.dumps({"months": [{"month": "2026-10", "rows": 9, "sealed": True, "sealed_keys": "s1", "sealed_rows": 9}]}))
     (scan / "meta/vaults.json").write_text("{}")
     (src / "report").mkdir()
@@ -426,6 +444,7 @@ def test_ids_of_other_agents_are_found_too(world):
         row(f"{WORD} a", codex, "2026-10-15T10:00:00.000Z", f"/home/x/.codex/sessions/2026/10/15/rollout-2026-10-15T10-00-00-{codex}.jsonl"),
         row(f"{WORD} b", "grokbot-x-" + MAIN, "2026-10-15T10:00:00.000Z", "/home/x/.grokbot/s.jsonl"),
         row("kept", "x4c1d0e5f-1111", "2026-10-15T10:00:00.000Z", "/home/x/a4c1d0e5f.jsonl")])     # in the middle of a word: another id
+    scanned_as_cut(src, scan)
     listed(e, f"{codex}\n4c1d0e5f\n")
     assert push(e).returncode == 0
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["kept"]

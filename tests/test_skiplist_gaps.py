@@ -9,7 +9,7 @@ from relic5 import fts, names, readings, skiplist
 from relic5.parts import Parts
 from relic5.query import Relic5
 from relic5.status import status
-from test_skiplist import (CHILD, COLS, FORK, MAIN, OTHER, PUSH, TABLE, WORD, everything, listed, parts, pq, push, reading, row, table, texts, world)  # noqa: F401
+from test_skiplist import (CHILD, COLS, FORK, MAIN, OTHER, PUSH, TABLE, WORD, everything, listed, parts, pq, push, reading, row, scanned, scanned_as_cut, table, texts, world)  # noqa: F401
 
 D = "2026-10-15T"
 CODEX = "019ab111-2222-7333-8444-55556666777"     # and a digit
@@ -43,11 +43,6 @@ def nobody(e, src):
         p.unlink()
     for n in ("home[1].md", "MEMORY.md"):
         os.remove(f"{e['HOME']}/.claude/projects/-p/memory/{n}")
-
-
-def scanned(scan, rows, month="2026-10"):
-    """relic-scan's month: a row for each session that has the message."""
-    pq(f"{scan}/{month}.parquet", "s, h BIGINT, idx BIGINT, sid, ts, text, body", [{"s": "text", "h": i, "idx": 0, **{k: r[k] for k in ("sid", "ts", "text")}} for i, r in enumerate(rows)])
 
 
 def message(i, sid, word=WORD):
@@ -113,15 +108,16 @@ def test_a_listed_fork_takes_nothing_of_its_parent_off_the_hub(world):
 
 
 def test_the_hub_keeps_what_the_view_leaves_out_whoever_it_is_of(world):
-    """Nobody can tell the machine that these are a fork's: no month of relic-scan, and one row of each message. The hub has them as the parent's."""
+    """Nobody can tell the machine that its parent has these too: relic-scan has lost that one, and there is one row of each message. The hub has them as the parent's."""
     e, src, scan, hub = world
     pq(f"{src}/text/2026-10.parquet", COLS, [message(i, MAIN) for i in range(9)])
     assert push(e).returncode == 0
     had = of(hub, MAIN)
     pq(f"{src}/text/2026-10.parquet", COLS, [message(i, FORK if i % 2 else MAIN) for i in range(9)])
+    scanned(scan, [message(i, FORK) for i in range(9)])
     listed(e, FORK + "\n")
     r = push(e)
-    assert r.returncode == 0 and "relic-scan has no month in" in r.stderr and "hub keeps      text=4" in r.stdout, r.stderr
+    assert r.returncode == 0 and "has messages of a listed one" not in r.stderr and "hub keeps      text=4" in r.stdout, r.stderr
     assert of(hub, MAIN) == had and len(had) == 9 and len(texts(hub / "relic5/parts/m5/text/2026-10.parquet")) == 5
 
 
@@ -144,8 +140,8 @@ def test_two_empty_rows_at_the_same_time_make_no_fork(world):
     e, src, scan, hub = world
     at = D + "10:00:00.000Z"
     sessions(scan, session(MAIN), session(OTHER))
-    scanned(scan, [{"sid": MAIN, "ts": at, "text": ""}, {"sid": OTHER, "ts": at, "text": ""}, {"sid": OTHER, "ts": at, "text": "hello"}, {"sid": MAIN, "ts": at, "text": f"{WORD} one"}])
     parts(src, more=[row("at the same millisecond", OTHER, at)])
+    scanned_as_cut(src, scan, *({"sid": s, "ts": at, "text": ""} for s in (MAIN, OTHER)))
     listed(e)
     r = push(e)
     assert r.returncode == 0 and "session 77cc88dd has" not in r.stderr, r.stderr
@@ -210,12 +206,13 @@ def test_a_codex_session_says_in_its_first_line_where_it_comes_from(world):
              rollout(home, 5), (f"{CODEX}6", str(home / "gone.jsonl")), (f"{CODEX}7", str(home / "old.jsonl"))]
     (home / "old.jsonl").write_text(json.dumps({"id": f"{CODEX}7", "timestamp": D + "10:00:00.000Z", "instructions": None}) + "\n")
     pq(f"{src}/text/2026-10.parquet", COLS, [{**row(f"{WORD} {n}" if n < 5 else f"not of it {n}", sid, f"{D}1{n}:00:00.000Z", p), "engine": "codex"} for n, (sid, p) in enumerate(files)])
+    scanned_as_cut(src, scan)
     sessions(scan, *[session(sid, engine="codex", title=WORD if n < 5 else "fine") for n, (sid, _) in enumerate(files)])
     listed(e, f"{CODEX}0\n")
     r = push(e)
     assert r.returncode == 0, r.stderr
     assert nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["not of it 5", "not of it 6", "not of it 7"]
-    assert "sessions=5 forks=0 text=5" in r.stdout and "1 Codex transcripts are gone or cannot be read" in r.stderr
+    assert "sessions=5 forks=0 text=5" in r.stdout and " unclear=1\n" in r.stdout and "1 Codex transcripts are gone, " in r.stderr
 
 
 def in_a_project(src, scan, n):
@@ -269,6 +266,7 @@ def test_a_session_that_only_a_path_ties_to_the_list_stays_whole(world, entry, m
     nobody(e, src)
     path = f"/home/x/.codex/sessions/{more['base']}" if "base" in more else f"/home/x/.claude/projects/{more.get('proj', '-p')}/{sid}.jsonl"
     pq(f"{src}/text/2026-10.parquet", COLS, [row(f"{WORD} its words", sid, D + "10:00:00.000Z", path), row("hello", OTHER, D + "11:00:00.000Z")])
+    scanned_as_cut(src, scan)
     sessions(scan, session(sid, title=f"{WORD} its title", **more), session(OTHER))
     (src / "report/session-readings.jsonl").write_text(json.dumps({"sid": sid, "answer": {"focus": f"{WORD} its reading"}}) + "\n")
     (type(hub)(e["HOME"]) / ".claude/projects/-q/memory/its.md").write_text(f"---\n  originSessionId: {sid}\n---\n{WORD} its note\n")
@@ -281,6 +279,7 @@ def test_a_session_that_only_a_path_ties_to_the_list_stays_whole(world, entry, m
 def test_an_id_with_many_sessions_in_its_scratchpad_is_still_an_id(world):
     e, src, scan, hub = world
     pq(f"{src}/tools/2026-10.parquet", COLS, [row(f"{WORD} {i}", f"5{i:07d}-x", D + "10:00:00.000Z", f"/x/-tmp-{MAIN}-scratchpad/{i}.jsonl") for i in range(30)])
+    scanned_as_cut(src, scan)
     listed(e, MAIN + "\n")
     r = push(e)
     assert r.returncode == 0 and "tools=30" in r.stdout and nothing_of_it(hub) == [], r.stderr
@@ -371,9 +370,10 @@ def test_the_lists_of_relic_scan_tell_no_time_and_no_folder(world):
 
 
 def test_a_row_without_a_time_stops_nothing(world):
-    e, src, _, hub = world
+    e, src, scan, hub = world
     none = [{**row(f"{WORD} undated", MAIN, D + "10:00:00.000Z"), "ts": t, "ts_th": t} for t in ("", None, "when?")]
     pq(f"{src}/text/undated.parquet", COLS, [*none, {**row("undated", OTHER, D + "10:00:00.000Z"), "ts": "", "ts_th": ""}])
+    scanned_as_cut(src, scan)
     listed(e)
     r = push(e)
     assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/undated.parquet") == ["undated"], r.stderr
@@ -405,8 +405,9 @@ def test_rows_without_a_session(world):
 
 
 def test_ids_in_capital_letters_in_the_parts(world):
-    e, src, _, hub = world
+    e, src, scan, hub = world
     pq(f"{src}/text/2026-10.parquet", COLS, [row(f"{WORD} a", MAIN.upper(), D + "10:00:00.000Z"), row("hello", OTHER, D + "10:00:00.000Z")])
+    scanned_as_cut(src, scan)
     listed(e)
     assert push(e).returncode == 0 and nothing_of_it(hub) == []
 
@@ -662,6 +663,7 @@ def test_a_session_that_turns_out_to_be_under_it(world):
     e, src, scan, hub = world
     late = "0c0c0c0c-1111-4222-8333-444455556666"
     parts(src, more=[row("nobody knew whose", late, D + "10:20:00.000Z")])
+    scanned_as_cut(src, scan)
     listed(e)
     push(e)
     there = hub / "relic5/parts/m5/text/2026-10.parquet"
@@ -679,7 +681,7 @@ def test_many_ids_go_in_at_once():
     con = skiplist.connect("1GB")
     odd = ["\u0e44\u0e17\u0e22", "a\"b", "a\nb", "", "\\"]
     skiplist.fill(con, "kids", odd + [str(i) for i in range(45_000)])
-    skiplist.fill(con, "copies", [[a, a] for a in odd])
+    skiplist.fill(con, "copies(sid, ts)", [[a, a] for a in odd])
     skiplist.fill(con, "gone", [])
     assert con.execute("SELECT count(DISTINCT sid) FROM kids").fetchone() == (45_005,)
     assert sorted(con.execute("SELECT sid FROM copies WHERE sid = ts").fetchall()) == sorted((a,) for a in odd)

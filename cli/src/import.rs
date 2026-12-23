@@ -141,12 +141,15 @@ struct Skipped {
     rows: Vec<i64>,   // of STREAMS
     unmatched: i64,   // ids of the list that name nothing here
     forks: i64,       // other sessions that took messages of theirs along
+    plans: i64,       // other sessions that were begun with a plan of theirs, and are sent
+    unclear: i64,     // Codex sessions that are sent, and nobody can say whose they are
 }
 
 fn skipped(push_out: &str) -> Option<Skipped> {
     let line = push_out.lines().find(|l| l.starts_with("skip list ") && l.contains(" ids="))?;
     let n = |key: &str| line.split_whitespace().find_map(|w| w.strip_prefix(key)?.strip_prefix('=')?.parse().ok()).unwrap_or(0);
-    Some(Skipped { sessions: n("sessions"), rows: STREAMS.iter().map(|s| n(s)).collect(), unmatched: n("unmatched"), forks: n("forks") })
+    Some(Skipped { sessions: n("sessions"), rows: STREAMS.iter().map(|s| n(s)).collect(), unmatched: n("unmatched"), forks: n("forks"),
+                   plans: n("plans"), unclear: n("unclear") })
 }
 
 /// this machine's chunks without the ones that stay here: what the hub should hold
@@ -157,11 +160,15 @@ fn without(all: Vec<Option<i64>>, sk: Option<&Skipped>) -> Vec<Option<i64>> {
 /// The box's line about them.
 fn stays(s: &Skipped) -> String {
     let mut line = format!("skip list: {} sessions, {} rows stay on this machine", commas(&s.sessions.into()), commas(&s.rows.iter().sum::<i64>().into()));
-    if s.forks > 0 {
-        line += &format!(" · {} fork{} of one: relic5-push -n names {}", s.forks, if s.forks == 1 { "" } else { "s" }, if s.forks == 1 { "it" } else { "them" });
-    }
-    if s.unmatched > 0 {
-        line += &format!(" · {} of its ids name{} nothing here", s.unmatched, if s.unmatched == 1 { "s" } else { "" });
+    for (n, one, more) in [
+        (s.forks, "fork of one: relic5-push -n names it", "forks of one: relic5-push -n names them"),
+        (s.plans, "other session has a plan of one and is sent: relic5-push -n names it", "other sessions have a plan of one and are sent: relic5-push -n names them"),
+        (s.unclear, "Codex session is sent, and nobody can say whether it is of one", "Codex sessions are sent, and nobody can say whether they are of one"),
+        (s.unmatched, "of its ids names nothing here", "of its ids name nothing here"),
+    ] {
+        if n > 0 {
+            line += &format!(" · {n} {}", if n == 1 { one } else { more });
+        }
     }
     line
 }
@@ -446,7 +453,7 @@ mod tests {
     fn what_stays_here_is_not_expected_on_the_hub() {
         let out = "skip list      ids=2 unmatched=1 sessions=303 forks=0 text=3153 thinking=328 tools=15947 notes=10 readings=0\nstream text     files=1 sent=5\n";
         let mut sk = skipped(out).unwrap();
-        assert_eq!(sk, Skipped { sessions: 303, rows: vec![3153, 328, 15947], unmatched: 1, forks: 0 });
+        assert_eq!(sk, Skipped { sessions: 303, rows: vec![3153, 328, 15947], unmatched: 1, forks: 0, plans: 0, unclear: 0 });
         assert_eq!(stays(&sk), "skip list: 303 sessions, 19,428 rows stay on this machine · 1 of its ids names nothing here");
         assert_eq!(without(vec![Some(4000), None, Some(15947)], Some(&sk)), vec![Some(847), None, Some(0)]);
         // no list, and an older push that says nothing of one: the counts as they are
@@ -456,6 +463,10 @@ mod tests {
         assert_eq!(without(vec![Some(1), None], None), vec![Some(1), None]);
         (sk.unmatched, sk.forks) = (0, skipped(&out.replace("forks=0", "forks=2")).unwrap().forks);
         assert_eq!(stays(&sk), "skip list: 303 sessions, 19,428 rows stay on this machine · 2 forks of one: relic5-push -n names them");
+        // what goes out although it may be of one is said here too: nobody reads the push's own output after an import
+        sk = skipped(&out.replace("readings=0", "readings=0 plans=1 unclear=3").replace("unmatched=1", "unmatched=0")).unwrap();
+        assert_eq!(stays(&sk), "skip list: 303 sessions, 19,428 rows stay on this machine · 1 other session has a plan of one and is sent: relic5-push -n names it \
+                                · 3 Codex sessions are sent, and nobody can say whether they are of one");
     }
 
     #[test]

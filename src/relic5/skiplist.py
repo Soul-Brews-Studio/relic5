@@ -7,7 +7,9 @@ relic-scan and relic-extract the machine runs, and also for what they cut before
 `view` (on the machine, before anything is sent) builds a second folder of what may go, and bin/relic5-push reads only
 that one from then on: the secrets check, the receipts and every rsync. A part without a listed row is a hard link (the
 push holds relic-extract's lock), one with some is written again without them, and whatever another program may write to
-meanwhile is a copy. First it finds out who stays, all of them, and only then it writes. Left out:
+meanwhile is a copy. First it finds out who stays, all of them, and only then it writes. Who was held back stays so while the
+id is listed: that is kept beside the list, in skip-sessions.known, because what said so goes away. Claude Code deletes a
+transcript after 30 days, Codex archives one, and an older relic-scan forgets with them. Left out:
 
   text, thinking, tools   rows of a listed session and of every session under it: with its id, or out of a file under its
                           folder (<session>/subagents/...). And what another session has of its messages: a fork takes them
@@ -16,8 +18,8 @@ meanwhile is a copy. First it finds out who stays, all of them, and only then it
   meta/sessions.parquet   their rows, and the title of a fork, which is theirs
   readings                their session readings, those of a fork, and the readings of each stretch of time in which one of
                           them wrote something: a model read all sessions of that stretch together
-  memory notes            the ones with an id of theirs in them (originSessionId says who wrote one), and the MEMORY.md of a
-                          folder with such a note
+  memory notes            the ones with an id of theirs in them (originSessionId says who wrote one), in their name, or in the
+                          name of their project; and the MEMORY.md of a folder with such a note
   months.json             all but the seals: no time of a last message
 
 `keep` (on the hub, sent there over ssh as text, so it needs nothing newer on the hub) runs before a file is replaced:
@@ -34,12 +36,15 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from typing import Any
 
-VERSION = 2            # of the rule below: another number builds the filtered files again
+VERSION = 3            # of the rule below: another number builds the filtered files again
 MANY = 20              # an id names one session, or two that begin alike; one that names more is no session id
 ID = re.compile(r"[0-9a-z][0-9a-z_-]{7,}")
 DATE = re.compile(r"(19|20)\d\d-?[01]\d-?[0-3]\d[t_-]?[0-9-]*")   # it would name every file with that date in its name
-WORD = re.compile(r"(?=([0-9a-z][0-9a-z_-]{7,}))(?<![0-9a-z])")     # every place where an id could begin: agent-<id> has two
+MONTH = re.compile(r"(\d{4}-\d\d|undated)\.parquet")
+START = re.compile(r"(?<![0-9a-z])(?=[0-9a-z])")     # every place where an id could begin: agent-<id> has two
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+SHORT = re.compile(r"(?<![0-9a-z])[0-9a-f]{8}(?![0-9a-z]|-[0-9a-f]{4}-)")       # how people write a UUID, and this push too
+PLAN = "read the full transcript at"   # Claude Code, to the session that it begins with another one's plan ("Yes, clear context")
 KEPT = "-kept-import"  # "-import": to the hub, rows that came once, not a machine that should push again
 STREAMS = ("text", "thinking", "tools")
 COUNTED = (*STREAMS, "vault")
@@ -70,11 +75,41 @@ def read_list(path: str) -> list[str]:
         if len(words) > 1:
             raise Stop(f"{path} line {n}: one id a line (a remark goes behind a #)")
         w = words[0]
-        if not ID.fullmatch(w) or not any(c.isdigit() for c in w) or DATE.fullmatch(w):
-            raise Stop(f"{path} line {n}: '{w}' is no session id. Write the id, or at least its first 8 characters")
+        if not ID.fullmatch(w) or not (any(c.isdigit() for c in w) or re.fullmatch("agent-[0-9a-f]{7,}", w)) or DATE.fullmatch(w):
+            why = "it could be a plain word or a date: write more of the id, best all of it" if ID.fullmatch(w) else "write the id, or at least its first 8 characters"
+            raise Stop(f"{path} line {n}: '{w}' is no session id, or too little of one; {why}")
         if w not in ids:
             ids.append(w)
     return ids
+
+
+# ---- who was held back before ----
+
+Held = dict[str, list[Any]]
+# sids; [sid, time] of the messages that another session has too; quarter hours in which one of them wrote; [sid, month] that relic-scan was asked about
+HELD = ("sessions", "copies", "times", "seen")
+
+
+def recall(path: str) -> dict[str, Held]:
+    """Per listed id, as `View.remember` wrote it after an earlier push."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return {str(i): {k: list(h[k]) for k in HELD} for i, h in json.load(f)["held"].items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise Stop(f"cannot read {path} ({type(e).__name__}), which says what was held back before. Bring it back, or move it away to begin anew") from e
+
+
+def held_for(i: str, was: dict[str, Held]) -> Held:
+    """What was held back for this id, also when more or less of it was written then. (Two sessions can begin alike: whoever writes
+    more of an id means one of them.)"""
+    out: Held = {k: [] for k in HELD}
+    for j, h in was.items():
+        if j.startswith(i) or (i.startswith(j) and not any(str(x).lower().startswith(j) and not str(x).lower().startswith(i) for x in h["sessions"])):
+            for k in HELD:
+                out[k] += h[k]
+    return out
 
 
 # ---- which rows: one rule, in Python and in SQL ----
@@ -102,6 +137,11 @@ def _says(cols: Iterable[str], ids: Iterable[str]) -> str:
     return "(" + (" OR ".join(f"regexp_matches(lower(coalesce({c}, '')), '{rx}')" for c in WHO if c in cols) or "false") + ")"
 
 
+def quarter(ts: str) -> str:
+    """SQL: the quarter hour in Bangkok, "YYYY-MM-DD HH:MM", of a time in UTC."""
+    return f"strftime(time_bucket(INTERVAL 15 MINUTE, try_cast(replace({ts}, 'Z', '') AS TIMESTAMP) + INTERVAL 7 HOUR), '%Y-%m-%d %H:%M')"
+
+
 def columns(con: Any, path: str) -> list[str]:
     return [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {_pq(path)}").fetchall()]
 
@@ -114,21 +154,21 @@ def connect(memory: str) -> Any:
     con.execute("SET temp_directory = ''")   # these rows are written nowhere else, not even for a moment
     con.execute("CREATE TEMP TABLE kids(sid VARCHAR)")                    # the listed sessions, and every one under them
     con.execute("CREATE TEMP TABLE links(sid VARCHAR, parent VARCHAR)")   # which session is under which
-    con.execute("CREATE TEMP TABLE copies(sid VARCHAR, ts VARCHAR)")      # where another session has a listed one's messages
+    # where another session has a listed one's messages, and because of which id; the time - when only its title is theirs
+    con.execute("CREATE TEMP TABLE copies(sid VARCHAR, ts VARCHAR, id VARCHAR)")
     con.execute("CREATE TEMP TABLE gone(msgkey VARCHAR)")                 # the messages that the view leaves out
     return con
 
 
 def fill(con: Any, table: str, rows: list[Any]) -> None:
-    """Many values into a table of one column, or pairs into one of two. As JSON: 150,000 in a list parameter took 12 s and 950 MB."""
+    """Many values into a table of one column, or lists into one of several. As JSON: 150,000 in a list parameter took 12 s and 950 MB."""
     for i in range(0, len(rows), 20_000):
-        x, shape = ("x[1], x[2]", '[["VARCHAR"]]') if isinstance(rows[0], list) else ("x", '["VARCHAR"]')
+        x, shape = (", ".join(f"x[{n}]" for n in range(1, len(rows[0]) + 1)), '[["VARCHAR"]]') if isinstance(rows[0], list) else ("x", '["VARCHAR"]')
         con.execute(f"INSERT INTO {table} SELECT {x} FROM (SELECT unnest(from_json(?, '{shape}')) AS x)", [json.dumps(rows[i:i + 20_000])])
 
 
-def find_kids(con: Any, src: str, cols: Iterable[str], ids: list[str]) -> None:
-    """Into `kids`: every session that a row of `src` ties to a listed id. Into `links`: what it says of parents."""
-    con.execute(f"INSERT INTO kids SELECT DISTINCT sid FROM {src} WHERE sid <> '' AND {_says(cols, ids)}")
+def find_links(con: Any, src: str, cols: Iterable[str]) -> None:
+    """Into `links`: which session is under which, as the rows of `src` say it."""
     if "parent_sid" in cols:
         con.execute(f"INSERT INTO links SELECT DISTINCT sid, parent_sid FROM {src} WHERE sid IS NOT NULL AND parent_sid IS NOT NULL")
 
@@ -216,27 +256,27 @@ def without_lines(src: str, dst: str, stays: Callable[[Any], bool]) -> int:
 
 
 def folder_of_notes(src: str, dst: str, mine: Callable[[str], bool]) -> int:
-    """Copy one project's memory notes, without those that have a listed session's id in them; how many stay here. What is judged
-    is what is sent: a session that is at work may write one at any moment. MEMORY.md, the list of them, stays with the first of
+    """Copy one project's memory notes, without those that have a listed session's id in them, or in their name; how many stay here.
+    What is judged is what is sent: a session that is at work may write one at any moment. MEMORY.md, the list of them, stays with the first of
     them (the hub does not read it). A note that cannot be read counts as one of theirs."""
     stay = 0
-    go: list[tuple[str, bytes, Any]] = []
+    go: list[tuple[str, bytes, os.stat_result | None]] = []
     for name in sorted(os.listdir(src)):
         p = os.path.join(src, name)
         if not name.endswith(".md") or os.path.isdir(p):
             continue
         try:
             if os.path.islink(p):
-                go.append((name, os.fsencode(os.readlink(p)), None))     # rsync -a sends the link, not what it leads to
-                continue
-            with open(p, "rb") as f:
-                text, st = f.read(), os.fstat(f.fileno())
+                text, st = os.fsencode(os.readlink(p)), None     # rsync -a sends the link, not what it leads to
+            else:
+                with open(p, "rb") as f:
+                    text, st = f.read(), os.fstat(f.fileno())
         except FileNotFoundError:
             continue
         except OSError:
             stay += 1
             continue
-        if mine(text.decode("utf-8", "replace")):
+        if mine(name + "\n" + text.decode("utf-8", "replace")):
             stay += 1
         else:
             go.append((name, text, st))
@@ -260,9 +300,10 @@ def folder_of_notes(src: str, dst: str, mine: Callable[[str], bool]) -> int:
 
 
 def first_line(con: Any, path: str) -> Any:
-    """The first record of a transcript, also of one that was packed since."""
-    if not path.endswith(".zst") and not os.path.exists(path):
-        path += ".zst"
+    """The first record of a Codex transcript, also of one that was packed since, or moved: Codex has a folder for archived ones."""
+    m = re.fullmatch(r"(.*)/(?:archived_sessions|sessions/\d{4}/\d\d/\d\d)/(rollout-(\d{4})-(\d\d)-(\d\d)[^/]*)", path)
+    where = [path] + ([f"{m[1]}/archived_sessions/{m[2]}", f"{m[1]}/sessions/{m[3]}/{m[4]}/{m[5]}/{m[2]}"] if m else [])
+    path = next(p for w in where for p in (w, w + ".zst", w.removesuffix(".zst")) if os.path.isfile(p))
     if path.endswith(".zst"):
         return json.loads(con.execute(f"SELECT json::VARCHAR FROM read_ndjson_objects({_lit(path)}, compression='zstd', ignore_errors=true) LIMIT 1").fetchone()[0])
     with open(path, "rb") as f:
@@ -272,20 +313,30 @@ def first_line(con: Any, path: str) -> Any:
 class View:
     """What a push may send, as a folder of its own."""
 
-    def __init__(self, ids: list[str], out: str) -> None:
+    def __init__(self, ids: list[str], out: str, was: dict[str, Held]) -> None:
         self.ids, self.out, self.con = ids, out, connect("2GB")
+        self.was = {i: held_for(i, was) for i in ids}     # what was held back before, for each of them
+        self.con.execute("CREATE TEMP TABLE held(id VARCHAR, sid VARCHAR)")      # every session that stays, and because of which id
+        self.con.execute("CREATE TEMP TABLE times(id VARCHAR, quart VARCHAR)")   # the quarter hours in which one of them wrote
+        self.con.execute("CREATE TEMP TABLE seen(sid VARCHAR, month VARCHAR)")   # of whom relic-scan's months have rows, or had at an earlier push
+        for i, h in self.was.items():
+            fill(self.con, "copies", [[*x, i] for x in h["copies"]])
+            fill(self.con, "times", [[i, x] for x in h["times"]])
+            fill(self.con, "seen", h["seen"])
         self.files: dict[str, str] = {}        # path in the view -> the original
         self.should: dict[str, int] = {}       # of each parquet file there: how many rows it must have
         self.rows: Counter[str] = Counter()    # rows left out, per stream
         self.copies: Counter[str] = Counter()  # of them, another session's copies of a listed one's messages
         self.hits: set[str] = set()            # the ids that name something here
-        self.quarters: set[str] = set()        # "YYYY-MM-DD HH:MM" (Bangkok): the quarter hours in which one of them wrote
-        self.spans: list[tuple[str, str]] = [] # and from when to when each was at work, for months of which no part is here
-        self.months: set[str] = set()          # the months with a part here
+        self.quarters: set[str] = set()        # "YYYY-MM-DD HH:MM" (Bangkok): `times`, and what only a part knows of
         self.units: list[str] = []             # the window readings left out
         self.lost: set[str] = set()            # sessions with a reading that nothing else here knows: nobody can say whose they are
         self.kids: set[str] = set()            # every session that stays
         self.small: set[str] = set()           # the same, in lower case
+        self.sizes: set[int] = set()           # how long their ids are, of those that are no common word
+        self.short: set[str] = set()           # the first 8 characters of theirs that are a UUID, and of the listed ones
+        self.unclear = 0                       # Codex sessions of which nobody can say whether they are of a listed one
+        self.plans: list[str] = []             # sessions that carry out what a listed one planned: they go, and are named
         self.warn: list[str] = []
         self.cache: dict[str, Any] = {}
 
@@ -293,10 +344,12 @@ class View:
         """Is this the id of a session that stays, or a text with one in it?"""
         mine = named(text, self.ids)
         self.hits |= {i for i in self.ids if named(text, [i])} if mine else set()
-        return mine or not self.small.isdisjoint(WORD.findall(str(text).lower()))
+        low = str(text).lower()
+        return mine or any(low[m.start():m.start() + n] in self.small for m in START.finditer(low) for n in self.sizes) or not self.short.isdisjoint(SHORT.findall(low))
 
-    def who(self, table: str, src: str) -> None:
-        """Every session that stays, before anything is written: `kids`."""
+    def who(self, table: str, src: str, scan: str) -> None:
+        """Every session that stays, before anything is written: `held`, and all of them in `kids`. A listed one can be in relic-scan's
+        months alone: its transcript is gone, so it is not in the table, and all that is in the parts of it has the id of a fork."""
         con, blind = self.con, []
         con.execute("CREATE TEMP TABLE files(sid VARCHAR, src_path VARCHAR, parent_sid VARCHAR, engine VARCHAR, part VARCHAR, path VARCHAR)")
         for s in STREAMS:
@@ -305,82 +358,165 @@ class View:
                 cols = columns(con, p)
                 if "sid" not in cols:
                     raise Stop(f"{p} has no column sid")
-                self.months.add(name[:-len(".parquet")])
                 blind += [f"{s}/{name}"] if "src_path" not in cols else []
                 con.execute("INSERT INTO files BY NAME SELECT DISTINCT " + ", ".join(c for c in ("sid", "src_path", "parent_sid", "engine") if c in cols) + f", {_lit(p)} AS part FROM {_pq(p)}")
         if blind:
             self.warn.append(f"{len(blind)} parts do not say which file a row is from ({blind[0]}, ...): of a session under a listed one that is not in the session table either, nobody knows it")
         # a subagent's rows have its parent's id. Is only the subagent listed, then its file stays, and not all of its parent
         con.execute("UPDATE files SET path = split_part(src_path, '/subagents/', 1)")
-        have, those = columns(con, table), ["sid", "path", "parent_sid"]
-        find_kids(con, "files", those, self.ids)
-        find_kids(con, _pq(table), have, self.ids)
-        all_kids(con)
-        self.codex(table, have)
-        self.kids = all_kids(con)
-        self.small = {k.lower() for k in self.kids}
-        # a word that is no session id but looks like one would keep half of the history here, without a sound
+        have = columns(con, table)
+        con.execute("CREATE TEMP TABLE tied(sid VARCHAR, says VARCHAR)")     # what names a listed id, and by which words
+        for f, cols in (("files", ["sid", "path", "parent_sid"]), (_pq(table), have)):
+            says = f"lower(concat_ws(chr(10), {', '.join(c for c in WHO if c in cols)}))"
+            con.execute(f"INSERT INTO tied SELECT DISTINCT sid, {says} FROM {f} WHERE {_says(cols, self.ids)}")
+            find_links(con, f, cols)
+        for p in months_in(scan).values():
+            con.execute(f"INSERT INTO tied SELECT sid, lower(sid) FROM (SELECT DISTINCT sid FROM {_pq(p)}) WHERE {_says(['sid'], self.ids)}")
         for i in self.ids:
-            n, k = 0, 0
-            for f, cols in ((_pq(table), have), ("files", those)):
-                a, b = con.execute(f"SELECT count(DISTINCT sid) FILTER (WHERE {_says(['sid'], [i])}), count(DISTINCT sid) FILTER (WHERE {_says(cols, [i])}) FROM {f}").fetchone()
-                n, k = max(n, a), max(k, b)
+            rx = _rx([i])
+            # a word that is no session id but looks like one would keep half of the history here, without a sound
+            n, k = con.execute(f"SELECT count(DISTINCT sid) FILTER (WHERE regexp_matches(lower(coalesce(sid, '')), '{rx}')), count(DISTINCT sid) FROM tied WHERE regexp_matches(says, '{rx}')").fetchone()
             if n > MANY:
                 raise Stop(f"'{i}' names {n:,} sessions: that is no session id")
-            if not n and k > MANY:
+            if not n and k > MANY and not any(u.startswith(i) for x, in con.execute(f"SELECT says FROM tied WHERE regexp_matches(says, '{rx}')").fetchall() for u in UUID.findall(x)):
                 raise Stop(f"'{i}' is in the path of {k:,} sessions, and it is the id of none")
-            if k or con.execute(f"SELECT count(*) FROM files WHERE {_says(['src_path'], [i])}").fetchone()[0]:
+            if k or self.was[i]["sessions"] or con.execute(f"SELECT count(*) FROM files WHERE {_says(['src_path'], [i])}").fetchone()[0]:
                 self.hits.add(i)
-        zone = "strftime(try_cast(replace({}, 'Z', '') AS TIMESTAMP) + INTERVAL 7 HOUR, '%Y-%m-%d %H:%M')"
-        if {"first_ts", "last_ts"} <= set(have):
-            self.spans = [(a, b) for a, b in con.execute(f"SELECT {zone.format('first_ts')}, {zone.format('last_ts')} FROM {_pq(table)} WHERE sid IN (SELECT sid FROM kids)").fetchall() if a and b]
+        self.under()
+        if self.codex(table, os.path.join(scan, "meta", "files.parquet")):
+            self.under()
+        self.small = {k.lower() for k in self.kids}
+        self.sizes = {len(k) for k in self.small if len(k) > 6 and any(c.isdigit() for c in k)}
+        self.short = {k[:8] for k in (*self.small, *self.ids) if re.match(r"[0-9a-f]{8}-", k)}
 
-    def codex(self, table: str, have: list[str]) -> None:
+    def under(self) -> None:
+        """Of each listed id: the sessions that name it, those that were held back for it before, and every one under one of them."""
+        con = self.con
+        con.execute("DELETE FROM held")
+        for i in self.ids:
+            con.execute("DELETE FROM kids")
+            con.execute(f"INSERT INTO kids SELECT DISTINCT sid FROM tied WHERE sid <> '' AND regexp_matches(says, '{_rx([i])}')")
+            fill(con, "kids", self.was[i]["sessions"])
+            all_kids(con)
+            con.execute("INSERT INTO held SELECT DISTINCT ?, sid FROM kids", [i])
+        con.execute("DELETE FROM kids")
+        con.execute("INSERT INTO kids SELECT DISTINCT sid FROM held")
+        self.kids = {r[0] for r in con.execute("SELECT sid FROM kids").fetchall()}
+
+    def codex(self, table: str, files: str) -> bool:
         """A Codex transcript says in its first line which session it was forked from, or which one began it as a sub-agent. Nothing
-        else does: it lies among all others, and a fork's copies have a time of their own. Asked only for a listed one of Codex."""
-        con, unknown = self.con, 0
-        mine = "engine = 'codex' AND sid IN (SELECT sid FROM kids)"
-        if not con.execute(f"SELECT count(*) FROM files WHERE {mine}").fetchone()[0] and \
-                not ("engine" in have and con.execute(f"SELECT count(*) FROM {_pq(table)} WHERE {mine}").fetchone()[0]):
-            return
-        for sid, path in con.execute("SELECT DISTINCT sid, src_path FROM files WHERE engine = 'codex' AND sid IS NOT NULL AND src_path IS NOT NULL").fetchall():
-            try:
-                p = first_line(con, path).get("payload") or {}      # an old one has none, and says nothing
-                from_ = {x for x in UUID.findall(json.dumps([p.get("forked_from_id"), p.get("source")])) if x != sid}
-            except Exception:
-                unknown += 1
+        else does: it lies among all others, and a fork's copies have a time of their own. Asked only for a listed one of Codex.
+        True: it has said something."""
+        con, new = self.con, False
+        where: dict[str, set[str]] = {}
+        rolls = con.execute("SELECT DISTINCT sid, src_path FROM files WHERE engine = 'codex' AND sid <> '' AND src_path <> ''").fetchall()
+        if os.path.isfile(files) and {"file_sid", "path", "engine"} <= set(columns(con, files)):      # relic-scan's: also those that are in no part yet
+            rolls += con.execute(f"SELECT DISTINCT file_sid, path FROM {_pq(files)} WHERE engine = 'codex' AND file_sid <> ''").fetchall()
+        for sid, path in rolls:
+            where.setdefault(sid, set()).add(path)
+        if {"sid", "engine"} <= set(columns(con, table)):      # one that is only there, and nobody knows its file
+            for sid, in con.execute(f"SELECT DISTINCT sid FROM {_pq(table)} WHERE engine = 'codex' AND sid <> ''").fetchall():
+                where.setdefault(sid, set())
+        if self.kids.isdisjoint(where):
+            return False
+        for sid, paths in where.items():
+            if sid in self.kids:
                 continue
+            said: Any = None
+            for path in sorted(paths):
+                try:
+                    said = dict(first_line(con, path).get("payload") or {})      # an old one has none, and says nothing
+                    break
+                except Exception:
+                    continue
+            if said is None:
+                self.unclear += 1
+                continue
+            # not every field with an id in it: the account is one, the same in all of them
+            from_ = {x for x in UUID.findall(json.dumps([said.get(k) for k in ("forked_from_id", "parent_thread_id", "session_id", "source")]).lower())} - {sid.lower(), str(said.get("id")).lower()}
             if from_:
-                con.executemany("INSERT INTO links VALUES (?, ?)", [[sid, x] for x in from_])
-        if unknown:
-            self.warn.append(f"{unknown:,} Codex transcripts are gone or cannot be read: whether one of them was forked from a listed session, or begun by it, nobody knows")
+                con.executemany("INSERT INTO links VALUES (?, ?)", [[sid, x] for x in sorted(from_)])
+                new = True
+            elif isinstance(said.get("source"), dict):     # {"subagent": "review"}: begun by one, and it does not say by which
+                self.unclear += 1
+        if self.unclear:
+            self.warn.append(f"{self.unclear:,} Codex transcripts are gone, or cannot be read, or do not say which session began them: whether one of them is of a listed session, nobody knows")
+        return new
 
     def forks(self, scan: str, table: str) -> None:
-        """Into `copies`: which session has one of these messages too, and at what time: the same words at the same time. relic-extract
-        keeps one row of a message, of whichever session, so relic-scan's months are asked; and the parts, for what those lack."""
-        con = self.con
+        """What else is theirs, and because of which id. `copies`: which session has one of their messages too, and at what time: the same
+        words at the same time. relic-extract keeps one row of a message, of whichever session, so relic-scan's months are asked, all of
+        them; and the parts, for what those lack. `times`: when one of them wrote something."""
+        con, there = self.con, months_in(scan)
+        need = {os.path.basename(p)[:-len(".parquet")] for p, in con.execute("SELECT DISTINCT part FROM files WHERE sid IN (SELECT sid FROM kids)").fetchall()}
         if "months" in columns(con, table):
-            months = {r[0] for r in con.execute(f"SELECT DISTINCT unnest(months) FROM {_pq(table)} WHERE sid IN (SELECT sid FROM kids)").fetchall() if r[0]}
-        else:
-            months = {f[:-len(".parquet")] for f in parts_in(scan)}
-            self.warn += [] if months else [f"relic-scan has no month in {scan}: a fork of a listed session is known only by exact copies in the parts"]
-        for m in sorted(months):
-            p = os.path.join(scan, f"{m}.parquet")
-            if not os.path.isfile(p):
-                raise Stop(f"relic-scan has no {m} in {scan}, and only there it says whether a fork took messages of a listed session along")
-            words = "concat_ws('|', " + ", ".join(f"nullif({c}, '')" for c in ("text", "body") if c in columns(con, p)) + ")"
-            mine = "coalesce(sid IN (SELECT sid FROM kids), false)"
-            con.execute(f"CREATE OR REPLACE TEMP TABLE at_once AS SELECT DISTINCT ts FROM {_pq(p)} WHERE NOT {mine} AND ts IN (SELECT ts FROM {_pq(p)} WHERE {mine} AND ts <> '')")
-            con.execute(f"CREATE OR REPLACE TEMP TABLE said AS SELECT sid, ts, md5({words}) AS words, {mine} AS mine FROM {_pq(p)} WHERE ts IN (SELECT ts FROM at_once) AND sid IS NOT NULL AND {words} <> ''")
-            con.execute("INSERT INTO copies SELECT DISTINCT o.sid, o.ts FROM said o JOIN said m USING (ts, words) WHERE m.mine AND NOT o.mine")
+            need |= {r[0] for r in con.execute(f"SELECT DISTINCT unnest(months) FROM {_pq(table)} WHERE sid IN (SELECT sid FROM kids)").fetchall() if r[0]}
+        lost = set(os.environ.get("RELIC5_SKIP_LOST", "").replace(",", " ").split())      # a person's word for it: these are gone for good
+        only = "and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md)"
+        if need - set(there) - lost or not there:
+            raise Stop(f"relic-scan has no {', '.join(sorted(need - set(there) - lost)) or 'month'} in {scan}, {only}")
+        con.execute("CREATE TEMP TABLE beside(sid VARCHAR, ts VARCHAR, id VARCHAR)")      # who wrote something at the very moment that one of them did
+        mine = "coalesce(sid IN (SELECT sid FROM kids), false)"
+        for m, p in there.items():
+            cols, src = columns(con, p), _pq(p)
+            if not con.execute(f"SELECT count(*) FROM {src} WHERE {mine} OR sid IN (SELECT sid FROM copies)").fetchone()[0]:
+                continue
+            con.execute(f"INSERT INTO seen SELECT DISTINCT sid, '{m}' FROM {src} WHERE {mine}")
+            con.execute(f"INSERT INTO times SELECT DISTINCT h.id, {quarter('t.ts')} AS q FROM {src} t JOIN held h USING (sid) WHERE q IS NOT NULL")
+            if "sources" in cols:     # an older Claude Code began a resumed session's file, called like that one, with the lines of the old one
+                name = f"regexp_extract(lower(unnest(t.sources)), '({UUID.pattern})[^/]*$', 1)"
+                con.execute(f"INSERT INTO copies SELECT DISTINCT name, '-', id FROM (SELECT DISTINCT h.id, {name} AS name FROM {src} t JOIN held h USING (sid)) "
+                            f"WHERE name <> '' AND name NOT IN (SELECT lower(sid) FROM kids)")
+            words = "concat_ws('|', " + ", ".join(f"nullif({c}, '')" for c in ("text", "body") if c in cols) + ")"
+            # a copy that is known counts as one of their messages: a fork of the fork has it too
+            theirs = f"({mine} OR coalesce((sid, coalesce(ts, '')) IN (SELECT (sid, ts) FROM copies), false))"
+            con.execute(f"CREATE OR REPLACE TEMP TABLE at_once AS SELECT DISTINCT ts FROM {src} WHERE NOT {theirs} AND ts IN (SELECT ts FROM {src} WHERE {theirs} AND ts <> '')")
+            con.execute(f"CREATE OR REPLACE TEMP TABLE said AS SELECT DISTINCT sid, ts, md5(nullif({words}, '')) AS words, {theirs} AS mine FROM {src} WHERE ts IN (SELECT ts FROM at_once) AND sid IS NOT NULL")
+            con.execute("CREATE OR REPLACE TEMP TABLE theirs AS SELECT DISTINCT s.ts, s.words, coalesce(h.id, c.id) AS id FROM said s LEFT JOIN held h USING (sid) LEFT JOIN copies c ON c.sid = s.sid AND c.ts = s.ts WHERE s.mine")
+            con.execute("INSERT INTO copies SELECT DISTINCT o.sid, o.ts, t.id FROM said o JOIN theirs t USING (ts, words) WHERE NOT o.mine")
+            con.execute("INSERT INTO beside SELECT DISTINCT o.sid, o.ts, t.id FROM (SELECT DISTINCT sid, ts FROM said WHERE NOT mine) o JOIN (SELECT DISTINCT ts, id FROM theirs) t USING (ts)")
+        # a fork has their messages at their old times: also one that relic-scan has in other words by now, or without any
+        con.execute("INSERT INTO copies SELECT * FROM beside WHERE sid IN (SELECT sid FROM copies)")
+        for m, n in con.execute("SELECT parse_filename(part, true) AS m, count(DISTINCT sid) FROM files WHERE sid IN (SELECT sid FROM kids) "
+                                "AND (sid, m) NOT IN (SELECT (sid, month) FROM seen) GROUP BY 1 ORDER BY 1").fetchall():
+            if m not in lost:
+                raise Stop(f"relic-scan's {m} in {scan} has no row of {n:,} sessions that stay here, though the parts have some (is its index a new one?), {only}")
         for p, in con.execute(f"SELECT DISTINCT part FROM files WHERE sid IN (SELECT sid FROM kids) OR {_says(['src_path'], self.ids)}").fetchall():
             own, _, cols = rows_of(con, p, self.ids)
             if {"ts", "text"} <= set(cols):
                 key = "key" in cols and not con.execute(f"SELECT count(*) FROM {_pq(p)} WHERE key IS NULL").fetchone()[0]   # who never embeds needs none
-                what = "(key, coalesce(ts, ''))" if key else "(md5(coalesce(text, '')), coalesce(ts, ''))"
-                con.execute(f"INSERT INTO copies SELECT DISTINCT sid, coalesce(ts, '') FROM {_pq(p)} WHERE NOT {own} AND sid IS NOT NULL AND {what} IN (SELECT {what} FROM {_pq(p)} WHERE {own})")
-        for sid, in con.execute("SELECT DISTINCT sid FROM copies").fetchall():
+                what = f"concat_ws(chr(10), {'key' if key else 'md5(text)'}, ts)"
+                con.execute(f"CREATE OR REPLACE TEMP TABLE theirs AS SELECT DISTINCT sid, {what} AS what FROM {_pq(p)} WHERE {own}")
+                con.execute(f"INSERT INTO copies SELECT DISTINCT o.sid, o.ts, h.id FROM (SELECT sid, coalesce(ts, '') AS ts, {what} AS what FROM {_pq(p)} WHERE NOT {own} AND sid IS NOT NULL) o "
+                            "JOIN theirs t USING (what) LEFT JOIN held h ON h.sid = t.sid")
+        con.execute("DELETE FROM copies WHERE sid IN (SELECT sid FROM kids)")
+        for sid, in con.execute("SELECT DISTINCT sid FROM copies WHERE sid <> '' ORDER BY 1").fetchall():
             self.copies[str(sid)] += 0
+        self.quarters = {r[0] for r in con.execute("SELECT DISTINCT quart FROM times").fetchall()}
+
+    def planned(self) -> None:
+        """Which session carries out what a listed one planned: its first message has the whole plan and the path of the old transcript."""
+        con = self.con
+        months = {m for m, in con.execute("SELECT DISTINCT month FROM seen WHERE month LIKE '____-__'").fetchall()}
+        months |= {f"{int(m[:4]) + int(m[5:]) // 12}-{int(m[5:]) % 12 + 1:02d}" for m in months}      # it can be the 1st by now
+        found: set[str] = set()
+        for p, in con.execute("SELECT DISTINCT part FROM files WHERE part LIKE '%/text/%'").fetchall():
+            if os.path.basename(p)[:-len(".parquet")] in months and "text" in columns(con, p):
+                found |= {str(r[0]) for r in con.execute(f"SELECT DISTINCT sid FROM {_pq(p)} WHERE contains(text, '{PLAN}') AND regexp_matches(lower(text), '{_rx(self.ids)}') "
+                                                         "AND sid <> '' AND sid NOT IN (SELECT sid FROM kids)").fetchall()}
+        self.plans = sorted(found)
+
+    def remember(self) -> dict[str, Held]:
+        """What is held back now, per listed id, for the next push. What a part alone knows is of any of them."""
+        out, told = {}, self.con.execute
+        alone = self.quarters - {r[0] for r in told("SELECT DISTINCT quart FROM times").fetchall()}
+        for i in self.ids:
+            copies = {tuple(x) for x in self.was[i]["copies"]} | set(told(f"SELECT DISTINCT sid, ts FROM copies WHERE id = '{i}' OR id IS NULL").fetchall())
+            out[i] = {"sessions": [r[0] for r in told(f"SELECT DISTINCT sid FROM held WHERE id = '{i}' ORDER BY 1").fetchall()],
+                      "copies": sorted(copies, key=str),
+                      "times": sorted({r[0] for r in told(f"SELECT DISTINCT quart FROM times WHERE id = '{i}'").fetchall()} | alone),
+                      "seen": [list(r) for r in told(f"SELECT DISTINCT sid, month FROM seen JOIN held USING (sid) WHERE id = '{i}' ORDER BY ALL").fetchall()]}
+        return out
 
     def parquet(self, rel: str, p: str) -> None:
         """One parquet file into the view: the file itself when no row stays here, else a copy without them."""
@@ -388,9 +524,10 @@ class View:
         own, copied, cols = rows_of(con, p, self.ids)
         title = "title" in cols and rel.startswith("meta/") and bool(self.copies)
         total, n = con.execute(f"SELECT count(*), count(*) FILTER (WHERE {own}) FROM {src}").fetchone()
-        for sid, k in con.execute(f"SELECT sid, count(*) FROM {src} WHERE {copied} GROUP BY 1").fetchall() if copied != "false" and (n or self.copies) else []:
-            self.copies[str(sid)] += k
+        for sid, k in con.execute(f"SELECT sid, count(*) FROM {src} WHERE {copied} GROUP BY 1").fetchall() if self.copies and copied != "false" else []:
             n += k
+            if sid:
+                self.copies[str(sid)] += k
         self.should[rel] = total - n
         if not n and not title:
             self.cache["files"].pop(rel, None)
@@ -410,7 +547,6 @@ class View:
         st = os.stat(p)
         sig = [st.st_size, st.st_mtime_ns]
         if self.cache["files"].get(rel) != sig or not os.path.isfile(dst) or os.path.samefile(dst, p):
-            # a fork is called "<what its parent is called> (Branch)"
             what = "* REPLACE (CASE WHEN sid IN (SELECT sid FROM copies) THEN NULL ELSE title END AS title)" if title else "*"
             write_parquet(con, f"SELECT {what} FROM {src} WHERE NOT {own} AND NOT {copied}", dst)
             alike(p, dst)
@@ -424,8 +560,7 @@ class View:
 
         def in_time(d: Any) -> bool:
             w = window(str(d["unit"]))
-            if w and not any(w[1] <= t < w[2] for t in by_day.get(w[1][:10], ())) and \
-                    not (w[1][:7] not in self.months and any(a < w[2] and b >= w[1] for a, b in self.spans)):
+            if w and not any(w[1] <= t < w[2] for t in by_day.get(w[1][:10], ())):
                 return False
             self.units.append(str(d["unit"]))   # a unit nobody can place in time stays here as well
             return True
@@ -433,7 +568,7 @@ class View:
 
         def of_them(d: Any) -> bool:
             self.lost |= {str(d["sid"])} - known
-            return self.is_mine(d["sid"]) or str(d["sid"]) in self.copies or str(d["sid"]) not in known
+            return named(d["sid"], self.ids) or str(d["sid"]) in self.kids or str(d["sid"]) in self.copies or str(d["sid"]) not in known
         n = 0
         for name, stays in (("readings", in_time), ("session-readings", of_them)):
             p, rel = os.path.join(folder, name + ".jsonl"), f"report/{name}.jsonl"
@@ -456,6 +591,9 @@ class View:
             for e in os.scandir(top):          # rsync goes into no link either
                 src = os.path.join(e.path, "memory")
                 if e.is_dir(follow_symlinks=False) and os.path.isdir(src) and not os.path.islink(src):
+                    if self.is_mine(e.name):       # the project of a session that worked in its scratchpad
+                        n += sum(f.endswith(".md") for f in os.listdir(src))
+                        continue
                     n += folder_of_notes(src, os.path.join(to, e.name, "memory"), self.is_mine)
         return n
 
@@ -493,7 +631,7 @@ class View:
             q = [f"starts_with(lower({c}), '{i}')" if b == "" else f"contains(lower({c}), '{b}{i}')" for c in WHO if c in have for b in begins[c] for i in self.ids]
             q += ["(sid, ts) IN (SELECT (sid, ts) FROM copies)"] if "ts" in have and self.copies else []
             total, n = self.con.execute(f"SELECT count(*), count(*) FILTER (WHERE {' OR '.join(q)} OR sid IN (SELECT sid FROM kids)) FROM {src}").fetchone()
-            if n or (rel.startswith("meta/") and "title" in have and self.copies and self.con.execute(f"SELECT count(title) FROM {src} WHERE sid IN (SELECT sid FROM copies)").fetchone()[0]):
+            if n or (rel.startswith("meta/") and "title" in have and self.con.execute(f"SELECT count(title) FROM {src} WHERE sid IN (SELECT sid FROM copies)").fetchone()[0]):
                 raise Stop(f"{rel}: {n or 'titles of'} rows of a listed session are still in it")
             if total != should:
                 raise Stop(f"{rel}: {total:,} rows are to go, and there should be {should:,}")
@@ -514,13 +652,20 @@ def parts_in(folder: str) -> list[str]:
     return [n for n in sorted(os.listdir(folder)) if n.endswith(".parquet") and not n.startswith(".") and os.path.isfile(os.path.join(folder, n))] if os.path.isdir(folder) else []
 
 
-def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Build the view at <out>. (What it leaves out, counted; the question for `keep`.)"""
+def months_in(scan: str) -> dict[str, str]:
+    """relic-scan's months, and where each lies."""
+    return {m[1]: os.path.join(scan, n) for n in parts_in(scan) if (m := MONTH.fullmatch(n))}
+
+
+def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: list[str], known: str = "") -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build the view at <out>. (What it leaves out, counted; the question for `keep`.) `known`: the file in which it is kept who was
+    held back before; there it is written down for the next time, before anything is sent."""
     if not ids:
         raise Stop("no session is listed")   # the push saw a list, or it had not asked
     if os.path.realpath(out) in (os.path.realpath(src), os.path.realpath(scan)):
         raise Stop("the view needs a folder of its own")
-    v, cache_p = View(ids, out), os.path.join(out, ".cache.json")
+    was = recall(known) if known else {}
+    v, cache_p = View(ids, out, was), os.path.join(out, ".cache.json")
     try:
         with open(cache_p) as f:
             v.cache = json.load(f)
@@ -535,10 +680,20 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
         raise Stop(f"no {scan}/sessions.parquet: without it nobody knows which sessions run under a listed one")
     table = os.path.join(out, ".sessions.parquet")
     bring(os.path.join(scan, "sessions.parquet"), table, copy=True)     # relic-scan may write a new one at any moment
-    v.who(table, src)
-    v.forks(os.path.dirname(os.path.abspath(scan)), table)
-    kids, copies = sorted(v.kids), [list(r) for r in v.con.execute("SELECT DISTINCT sid, ts FROM copies ORDER BY ALL").fetchall()]
-    now = {"version": VERSION, "ids": ids, "kids": kids, "copies": copies}     # which rows stay
+    months = os.path.dirname(os.path.abspath(scan))
+
+    def note() -> None:      # an id that is off the list now may come back
+        if known:
+            try:
+                put(known, json.dumps({"held": {**was, **v.remember()}}))
+            except OSError as e:
+                raise Stop(f"cannot write {known} ({type(e).__name__}): it says what is held back, for when the transcripts are gone") from e
+    v.who(table, src, months)
+    note()
+    v.forks(months, table)
+    v.planned()
+    now = {"version": VERSION, "ids": ids, "kids": sorted(v.kids),     # which rows stay
+           "copies": [list(r) for r in v.con.execute("SELECT DISTINCT sid, ts FROM copies ORDER BY ALL").fetchall()]}
     v.cache = {**now, "files": v.cache.get("files", {}) if {k: v.cache.get(k) for k in now} == now else {}}
     v.parquet("meta/sessions.parquet", table)
     for s in COUNTED:              # all of them, whatever RELIC5_STREAMS sends: the readings need every time one of them wrote
@@ -550,9 +705,11 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
     n_readings, n_notes = v.readings(readings), v.memory(homes)
     v.tidy()
     v.check()
+    note()
     put(cache_p, json.dumps(v.cache))
     return {"ids": len(ids), "sessions": len(v.kids), "rows": {s: v.rows[s] for s in COUNTED if s != "vault" or v.rows[s]}, "notes": n_notes,
-            "readings": n_readings, "copies": dict(v.copies), "unmatched": [i for i in ids if i not in v.hits], "warn": v.warn}, v.question()
+            "readings": n_readings, "copies": dict(v.copies), "unmatched": [i for i in ids if i not in v.hits], "warn": v.warn,
+            "plans": v.plans, "unclear": v.unclear}, v.question()
 
 
 # ---- on the hub ----
@@ -560,14 +717,17 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
 def keep(ask: dict[str, Any], target: str, readings: str, dry: bool) -> dict[str, int]:
     """Before a push replaces files here: the rows of listed sessions in them go to <target>-kept-import. Counts them."""
     con, ids, machine = connect("1GB"), ask["ids"], os.path.basename(target)
-    for name, rows in (("kids", ask["kids"]), ("copies", ask["copies"]), ("gone", ask["keys"])):
+    for name, rows in (("kids", ask["kids"]), ("copies(sid, ts)", ask["copies"]), ("gone", ask["keys"])):
         fill(con, name, rows)
-    table = os.path.join(target, "meta", "sessions.parquet")
-    if os.path.isfile(table):   # as the hub knows them: the machine may have forgotten one, and its rows would go
-        find_kids(con, _pq(table), columns(con, table), ids)
-        more = sorted(all_kids(con) - set(ask["kids"]))
-        if more:
-            raise Stop(f"the hub knows {len(more)} more sessions under a listed one, which this machine has lost sight of. List them too: {' '.join(more[:MANY])}")
+    table, before = (os.path.join(t, "meta", "sessions.parquet") for t in (target, target + KEPT))
+    for t in (table, before):   # as the hub knows them: the machine may have forgotten one, and its rows would go
+        if os.path.isfile(t):
+            cols = columns(con, t)
+            con.execute(f"INSERT INTO kids SELECT DISTINCT sid FROM {_pq(t)} WHERE sid <> '' AND {_says(cols, ids)}")
+            find_links(con, _pq(t), cols)
+    more = sorted(k if len(k) > 7 else f"agent-{k}" for k in all_kids(con) - set(ask["kids"]) if not named(f"agent-{k}", ids))     # as its file is called, or not
+    if more:
+        raise Stop(f"the hub knows {len(more)} more sessions under a listed one, which this machine has lost sight of. List them too: {' '.join(more)}")
     got: Counter[str] = Counter()
 
     def replaced(rel: str, p: str) -> bool:   # rsync leaves a file of the same size and time as it is
@@ -600,6 +760,9 @@ def keep(ask: dict[str, Any], target: str, readings: str, dry: bool) -> dict[str
         if os.path.isfile(dst):   # from an earlier listing: what the hub has now, and of the older ones those it has not
             must.append(_pq(dst))
             row = f"({', '.join(which)}, 0)"
+            if "title" in cols and "title" in there and rel.startswith("meta/"):     # a fork's row can have lost its title when its parent was listed
+                same = " AND ".join(f"o.{c} IS NOT DISTINCT FROM n.{c}" for c in which)
+                new = f"SELECT n.* REPLACE (coalesce(n.title, (SELECT max(o.title) FROM {_pq(dst)} o WHERE {same})) AS title) FROM ({new}) n"
             sql = f"{new} UNION ALL BY NAME SELECT * FROM {_pq(dst)} WHERE NOT coalesce({row} IN (SELECT {row} FROM {src} WHERE {own} OR {copied}), false)"
 
         def sure(tmp: str) -> None:
@@ -611,9 +774,15 @@ def keep(ask: dict[str, Any], target: str, readings: str, dry: bool) -> dict[str
     if got and not dry and os.path.isfile(table) and not os.path.isfile(dst := os.path.join(target + KEPT, "meta", "sessions.parquet")):
         write_parquet(con, f"SELECT * FROM {_pq(table)} WHERE false", dst)   # a folder without a session table is a warning
     names = os.path.join(target, "meta", "vaults.json")
-    if got["vault"] and not dry and os.path.isfile(names):
-        os.makedirs(os.path.join(target + KEPT, "meta"), exist_ok=True)
-        shutil.copyfile(names, os.path.join(target + KEPT, "meta", "vaults.json"))   # which vault a note is of
+    if got["vault"] and not dry and os.path.isfile(names):     # which vault a note is of; the machine's list has less of them each time
+        was = os.path.join(target + KEPT, "meta", "vaults.json")
+        vaults: list[dict[str, Any]] = []
+        for p in (was, names):
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8") as f:
+                    vaults += [v for v in json.load(f).get("vaults") or [] if v.get("id") not in {x.get("id") for x in vaults}]
+        os.makedirs(os.path.dirname(was), exist_ok=True)
+        put(was, json.dumps({"vaults": vaults}))
     kids, units = set(ask["kids"]) | set(ask["forks"]), set(ask["units"])
     for rel, folder in (("report/readings.jsonl", readings), ("report/session-readings.jsonl", os.path.join(readings, "sessions"))):
         p, dst = os.path.join(folder, machine + ".jsonl"), os.path.join(folder, machine + KEPT + ".jsonl")
@@ -691,7 +860,7 @@ def main(argv: list[str]) -> int:
         if not o.out:
             print(len(ids))
             return 0
-        r, ask = view(ids, o.src, o.scan, o.readings, o.out, o.home)
+        r, ask = view(ids, o.src, o.scan, o.readings, o.out, o.home, o.list + ".known")
         put(os.path.join(o.out, ".skipped.json"), json.dumps({"ids": r["ids"], "sessions": r["sessions"], "rows": sum(r["rows"].values()), "readings": r["readings"]}))   # for the hub: no ids
         with open(__file__, encoding="utf-8") as f:
             put(os.path.join(o.out, ".keep.in"), json.dumps(ask) + "\n" + f.read())
@@ -703,11 +872,14 @@ def main(argv: list[str]) -> int:
     for i in r["unmatched"]:
         print(f"skip list: {i} names no session on this machine (a typing error?)", file=sys.stderr)
     for sid, n in r["copies"].items():
-        print(f"skip list: session {sid[:8]} has messages of a listed one (a fork?). They stay here too ({n} rows). List it as well if nothing of it may leave", file=sys.stderr)
+        print(f"skip list: session {sid[:8]} has messages of a listed one (a fork?). They stay here too ({n} rows), and its title. List it as well if nothing of it may leave", file=sys.stderr)
+    for sid in r["plans"]:
+        print(f"skip list: session {sid[:8]} carries out what a listed one planned (its first message has the plan). It is sent. List it as well if it should stay", file=sys.stderr)
     for w in r["warn"]:
         print(f"skip list: {w}", file=sys.stderr)
     print(f"skip list      ids={r['ids']} unmatched={len(r['unmatched'])} sessions={r['sessions']} forks={len(r['copies'])} "
-          + " ".join(f"{s}={n}" for s, n in r["rows"].items()) + f" notes={r['notes']} readings={r['readings']}")
+          + " ".join(f"{s}={n}" for s, n in r["rows"].items()) + f" notes={r['notes']} readings={r['readings']}"
+          + (f" plans={len(r['plans'])}" if r["plans"] else "") + (f" unclear={r['unclear']}" if r["unclear"] else ""))
     return 0
 
 

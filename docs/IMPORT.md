@@ -50,16 +50,17 @@ Exit code: 0 when every stage ran and the sync agreed; 1 when a stage failed; ot
 ## Keep a session at home: the skip list
 
 Some sessions should not leave the machine they were written on. Name them on that machine, one a line, in
-`~/.config/relic5/skip-sessions` (`RELIC5_SKIP_FILE`): the session's id, or its first 8 or more characters (of a Codex
-session the whole id: it begins with the time, and all sessions of the same minute begin alike). A `#` begins a remark. There
-is no such file by default.
+`~/.config/relic5/skip-sessions` (`RELIC5_SKIP_FILE`): the session's id, or its first 8 or more characters with a digit among
+them (of a Codex session the whole id: it begins with the time, and all sessions of the same minute begin alike). A `#`
+begins a remark. There is no such file by default.
 
 **First bring every `relic5-push` of that machine up to date**: one that does not know the list sends everything. This prints
 the old ones, and `relic5 import` does not start while there is one. (relic-extract's `after` hook, where it is in use, may name
-one in another place: renew that too.)
+one in another place: renew that too.) The hub needs no new version to keep a session at home, but an older hub counts what it
+has put aside twice once the session is off the list again.
 
 ```sh
-grep -L skip-sessions bin/relic5-push $(type -ap relic5-push 2>/dev/null || which -a relic5-push)
+grep -sL skip-sessions bin/relic5-push $(type -ap relic5-push 2>/dev/null || which -a relic5-push)
 cp bin/relic5-push ~/.local/bin/ && just cli      # renews the installed copy, from an updated checkout
 ```
 
@@ -83,7 +84,13 @@ nothing of that session and of every session under it (subagents, and theirs; al
   that should stay. A Codex fork and a Codex sub-agent stay whole, because their copies have a time of their own;
 - its rows in the session table: title, folder, times;
 - its session readings, those of a fork, and the readings of each stretch of time in which it wrote something;
-- the memory notes that have its id in them (`originSessionId` says who wrote one), and the `MEMORY.md` of a folder with one.
+- the memory notes that have its id, or the first 8 characters of it, in them (`originSessionId` says who wrote one), in
+  their name, or in the name of their project; and the `MEMORY.md` of a folder with one.
+
+**Who was held back is written down** beside the list, in `skip-sessions.known`: ids and times, no words. Claude Code deletes a
+transcript after 30 days and Codex archives one, and then nothing else says that a fork or a sub-agent was of it. So the
+push must be able to write in that folder, and does not start when it cannot read the file. If the file is wrong, move it away:
+the next push writes it anew, from what is still there.
 
 `relic5-push` sees to it (`src/relic5/skiplist.py`), so it does not matter which `relic-scan` and `relic-extract` made the
 parts, or that they were cut before you listed the session. On this machine everything stays as it is. The import box says
@@ -92,13 +99,14 @@ what it has of them. That question has the ids, those of the sessions under them
 messages, and the stretches of time of the readings. The hub keeps no list.
 The first push with a list takes some minutes longer: it looks for secrets in every month it had to write again.
 
-**What the hub has already stays there.** A month is one file, and the push replaces it by one without these rows. Before
-that the hub puts the rows it has of them into a folder of its own, `parts/<machine>-kept-import/`. It makes that folder
-from its own copy; nothing is sent for it. So a search finds what it found before, and nothing newer of the session arrives.
+**What the hub has already stays there.** A month is one file, and the push replaces it by one without these rows (the index
+run after it says `parts re-cut under an unchanged seal`). Before that the hub puts the rows it has of them into a folder of
+its own, `parts/<machine>-kept-import/`. It makes that folder from its own copy; nothing is sent for it. So a search finds
+what it found before, and nothing newer of the session arrives.
 Whether those rows go too is a decision for you. If they should, on the hub:
 
 ```sh
-cd ~/relic5 && a=attic/kept-$(date +%Y%m%d) && mkdir -p "$a"
+cd ~/relic5 && a=attic/kept-$(date +%Y%m%d-%H%M%S) && mkdir -p "$a"
 mv parts/m5-kept-import "$a/parts"
 [ -e readings/m5-kept-import.jsonl ] && mv readings/m5-kept-import.jsonl "$a/readings.jsonl"
 [ -e readings/sessions/m5-kept-import.jsonl ] && mv readings/sessions/m5-kept-import.jsonl "$a/session-readings.jsonl"
@@ -113,8 +121,13 @@ and every backup, mirror and offsite copy from before still hold what they held.
 
 - the list cannot be read, or its folder cannot be entered; it is a pipe; `RELIC5_SKIP_FILE` names a file that is not there;
 - a line is no session id, or the word is in the names of more than 20 sessions;
-- there is no session table, or a month is missing in `~/.relic-scan` in which a listed session wrote: run `relic-scan run`;
-- the hub knows a session under a listed one that this machine has lost sight of. It names the session: list it too;
+- there is no session table: run `relic-scan run`;
+- a month in which a listed session wrote is missing in `~/.relic-scan`, or has no row of it any more (a new index, and the
+  transcript is gone). Only there it says which fork took its messages along. `relic-scan run` does not make such a month again:
+  put the file back, or bring the rows of the older index in (`relic-scan carry`). If they are gone for good, say so with
+  `RELIC5_SKIP_LOST="2026-10"` before the command, and list the forks of the session as well: nobody can find them any more;
+- the hub knows sessions under a listed one that this machine has lost sight of. It names them: list them too;
+- it cannot write down who is held back;
 - no python with DuckDB here or on the hub, or the hub is an `s3://` address.
 
 An id that names nothing here is no such case: its transcript may be gone, or the same list serves several machines. The push
@@ -125,6 +138,10 @@ and the import box say it every time (`unmatched=`), since it may also be a typi
 - Another machine or login with a copy of the transcript: each one that pushes needs the list too.
 - A session that a listed one started or prompted by a command (`claude -p`, `codex exec`, an agent in another pane). It has an
   id of its own, and nothing in it says who began it. List it as well.
+- The session that carries out its plan ("Yes, clear context and ..."): it begins with the whole plan. The push names it
+  (`plans=`) and sends it. List it as well.
+- A Codex fork or sub-agent whose transcript was deleted before the first push with the list: only its first line said whose
+  it is. The push counts such transcripts (`unclear=`).
 - What others wrote about it: a session that read it, or searched for it, has that text in its own rows. So do commit
   messages, vault notes and memory notes of other sessions, also a note of theirs to which it added a line, and the backup of
   the Discord channel in which a bot's session talked.
@@ -133,7 +150,8 @@ and the import box say it every time (`unmatched=`), since it may also be a typi
 - `relic-chain`. Its SYNC check does not know the list and will say MISMATCH: use `relic5 import` on a machine that has one.
 
 To send a session after all, take its line out. The next push sends its months whole again; what the hub had put aside is then
-there twice and counts once, and that folder can go the way above.
+there twice and counts once, so that folder can stay. Move it away only when no session is on the list any more and this
+machine still has those months: it holds the rows of every session that was ever listed.
 
 ## Is the hub current?
 
