@@ -1,0 +1,16 @@
+#!/bin/sh
+# relic5 where-rows: which stores on this machine have rows of a session? Reads only, prints counts only.
+#
+#   bin/relic5-where-rows ~/relic5 ~/relic5-backup                 # the sessions on this machine's skip list
+#   bin/relic5-where-rows --ids 1234abcd,5678ef01 ~/relic5         # these, on a machine without that list
+#
+# Each folder is a store, or has stores below it (the snapshots of a backup). Exit 0: nothing of them. 3: something of them.
+# 2: something could not be read, so nobody knows. src/relic5/whererows.py; docs/IMPORT.md, "Keep a session at home".
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd) || exit 2
+export PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}"
+for p in "${RELIC5_PYTHON:-}" "$HERE/../.venv/bin/python" "$HOME/.local/share/uv/tools/relic5/bin/python" "$HOME/relic5/app/.venv/bin/python" python3 ""; do
+  [ -n "$p" ] && "$p" -c 'import duckdb' >/dev/null 2>&1 && break
+done
+[ -n "$p" ] || { echo "relic5-where-rows: no python with duckdb here ('just cli' in a checkout, or name one: RELIC5_PYTHON)" >&2; exit 2; }
+exec "$p" -m relic5.whererows "$@"

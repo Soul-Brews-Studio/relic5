@@ -138,6 +138,30 @@ def named(value: object, ids: list[str]) -> bool:
     return bool(re.search(_rx(ids), str(value or "").lower()))
 
 
+class Names:
+    """The sessions that stay, to find one of them named in a text: a memory note, a vault note, the name of a project."""
+
+    def __init__(self, ids: list[str], kids: Iterable[str]) -> None:
+        self.ids = ids
+        self.small = {k.lower() for k in kids}
+        self.sizes = {len(k) for k in self.small if len(k) > 6 and any(c.isdigit() for c in k)}      # how long their ids are, of those that are no common word
+        self.short = {k[:8] for k in (*self.small, *ids) if re.match(r"[0-9a-f]{8}-", k)}            # the first 8 characters of those that are a UUID
+
+    def within(self, text: object) -> bool:
+        low = str(text).lower()
+        return (named(low, self.ids) or any(low[m.start():m.start() + n] in self.small for m in START.finditer(low) for n in self.sizes)
+                or not self.short.isdisjoint(SHORT.findall(low)))
+
+    def notes(self, con: Any, p: str) -> list[tuple[str, str]]:
+        """(path, text) of the vault notes that may speak of one: `within` says whether a text does."""
+        cols = columns(con, p)
+        if "path" not in cols:
+            return []
+        text = f"concat_ws(chr(10), {', '.join(c for c in ('path', 'title', 'section', 'text') if c in cols)})"
+        begin = sorted({k.removeprefix("agent-")[:8] for k in (*self.ids, *self.small, *self.short) if k in self.ids or k in self.short or len(k) in self.sizes})
+        return [r for r in con.execute(f"SELECT path, {text} FROM {_pq(p)} WHERE regexp_matches(lower({text}), '{_rx(begin)}')").fetchall() if r[0]]
+
+
 def _lit(p: str) -> str:
     return "'" + p.replace("'", "''") + "'"
 
@@ -195,6 +219,13 @@ def find_links(con: Any, src: str, cols: Iterable[str]) -> None:
     """Into `links`: which session is under which, as the rows of `src` say it."""
     if "parent_sid" in cols:
         con.execute(f"INSERT INTO links SELECT DISTINCT sid, parent_sid FROM {src} WHERE sid IS NOT NULL AND parent_sid IS NOT NULL")
+
+
+def know(con: Any, table: str, ids: list[str]) -> None:
+    """Whom this session table ties to a listed id (into `kids`), and who is under whom."""
+    cols = columns(con, table)
+    con.execute(f"INSERT INTO kids SELECT DISTINCT sid FROM {_pq(table)} WHERE sid <> '' AND {_says(cols, ids)}")
+    find_links(con, _pq(table), cols)
 
 
 def all_kids(con: Any) -> set[str]:
@@ -419,9 +450,7 @@ class View:
         self.units: list[str] = []             # the window readings left out
         self.lost: set[str] = set()            # sessions with a reading that nothing else here knows: nobody can say whose they are
         self.kids: set[str] = set()            # every session that stays
-        self.small: set[str] = set()           # the same, in lower case
-        self.sizes: set[int] = set()           # how long their ids are, of those that are no common word
-        self.short: set[str] = set()           # the first 8 characters of theirs that are a UUID, and of the listed ones
+        self.names = Names(ids, ())
         self.unclear = 0                       # Codex sessions of which nobody can say whether they are of a listed one
         self.plans: list[str] = []             # sessions that carry out what a listed one planned: they go, and are named
         self.warn: list[str] = []
@@ -429,10 +458,9 @@ class View:
 
     def is_mine(self, text: object) -> bool:
         """Is this the id of a session that stays, or a text with one in it?"""
-        mine = named(text, self.ids)
+        mine = self.names.within(text)
         self.hits |= {i for i in self.ids if named(text, [i])} if mine else set()
-        low = str(text).lower()
-        return mine or any(low[m.start():m.start() + n] in self.small for m in START.finditer(low) for n in self.sizes) or not self.short.isdisjoint(SHORT.findall(low))
+        return mine
 
     def who(self, table: str, src: str, scan: str) -> None:
         """Every session that stays, before anything is written: `held`, and all of them in `kids`. A listed one can be in relic-scan's
@@ -474,9 +502,7 @@ class View:
         self.under()
         if self.codex(table, os.path.join(scan, "meta", "files.parquet")):
             self.under()
-        self.small = {k.lower() for k in self.kids}
-        self.sizes = {len(k) for k in self.small if len(k) > 6 and any(c.isdigit() for c in k)}
-        self.short = {k[:8] for k in (*self.small, *self.ids) if re.match(r"[0-9a-f]{8}-", k)}
+        self.names = Names(self.ids, self.kids)
 
     def under(self) -> None:
         """Of each listed id: the sessions that name it, those that were held back for it before, and every one under one of them."""
@@ -736,12 +762,8 @@ class View:
     def vault(self, p: str) -> None:
         """The vault notes with an id of theirs in them, judged like the memory notes: a retrospective names its session. All of such a note
         stays."""
-        cols = columns(self.con, p) if os.path.isfile(p) else []
-        if "path" in cols:
-            text = f"concat_ws(chr(10), {', '.join(c for c in ('path', 'title', 'section', 'text') if c in cols)})"
-            begin = sorted({k.removeprefix("agent-")[:8] for k in (*self.ids, *self.small, *self.short) if k in self.ids or k in self.short or len(k) in self.sizes})
-            some = self.con.execute(f"SELECT path, {text} FROM {_pq(p)} WHERE regexp_matches(lower({text}), '{_rx(begin)}')").fetchall()
-            fill(self.con, "notes", sorted({path for path, t in some if path and self.is_mine(t)}))
+        if os.path.isfile(p):
+            fill(self.con, "notes", sorted({path for path, t in self.names.notes(self.con, p) if self.is_mine(t)}))
 
     def planned(self) -> None:
         """Which session carries out what a listed one planned: its first message has the whole plan and the path of the old transcript."""
@@ -992,9 +1014,7 @@ def keep(ask: dict[str, Any], target: str, readings: str, dry: bool) -> tuple[di
     table, before = (os.path.join(t, "meta", "sessions.parquet") for t in (target, target + KEPT))
     for t in (table, before):   # as the hub knows them: the machine may have forgotten one, and its rows would go
         if os.path.isfile(t):
-            cols = columns(con, t)
-            con.execute(f"INSERT INTO kids SELECT DISTINCT sid FROM {_pq(t)} WHERE sid <> '' AND {_says(cols, ids)}")
-            find_links(con, _pq(t), cols)
+            know(con, t, ids)
     more = sorted(k if is_id(k.lower()) else f"agent-{k}" for k in all_kids(con) - set(ask["kids"]) if not named(f"agent-{k}", ids))     # as its file is called, or not
     if more:
         raise Stop(f"the hub knows {len(more)} more sessions under a listed one, which this machine has lost sight of. List them too: {' '.join(more)}")
