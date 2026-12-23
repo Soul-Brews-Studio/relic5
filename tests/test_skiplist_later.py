@@ -361,14 +361,24 @@ def test_a_fork_without_a_line_of_its_own(world, known_by):
     assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello", *(["someone went on in it"] if forks else [])], r.stderr
 
 
+def test_the_memory_knows_apart_who_is_held_back_and_who_has_copies(world):
+    """A session under a listed one has the same words at the same time as itself. That is no copy: written down it would only make the file long."""
+    e, _, _, hub = world
+    listed(e)
+    assert push(e).returncode == 0 and nothing_of_it(hub) == []
+    held, = json.load(open(known(e)))["held"].values()
+    assert {MAIN, CHILD, GRANDCHILD} <= set(held["sessions"]) and not {sid for sid, _ in held["copies"]} & set(held["sessions"])
+
+
 def test_a_known_fork_in_a_month_that_came_later(world):
     """relic-scan reads more of the past than before, or got a month back. The listed transcript is gone by now, but the fork was asked about, or
     seen beside it: its messages of that month stay here too, and nobody is asked again."""
     e, src, scan, hub = world
     nobody(e, src)
-    hello = row("hello", OTHER, D + "10:00:30.000Z")     # (nobody went on in the fork, so no line of its own says that it is the known one)
+    hello = row("hello", OTHER, D + "10:00:30.000Z")
+    short = {**row("in short", FORK, D + "11:00:00.000Z"), "ts": None}     # nobody went on in the fork: only this line is its own, and that has no time, so it proves nothing
     pq(f"{src}/text/2026-10.parquet", COLS, [*(message(i, FORK) for i in range(9)), hello])
-    scanned(scan, [*(message(i, s) for i in range(9) for s in (MAIN, FORK)), hello])
+    scanned(scan, [*(message(i, s) for i in range(9) for s in (MAIN, FORK)), hello, short])
     sessions(scan, session(MAIN), session(FORK, title=f"{WORD} title (Branch)"), session(OTHER))
     listed(e)
     assert push(e).returncode == 0

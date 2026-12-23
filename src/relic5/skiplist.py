@@ -512,7 +512,6 @@ class View:
         # (an older relic-scan has no line of a session whose transcript is gone, a newer one says that it has 0 of them)
         con.execute(f"CREATE TEMP TABLE living AS SELECT sid FROM {_pq(table)} WHERE sid IS NOT NULL" + (" AND coalesce(copies, 1) > 0" if "copies" in columns(con, table) else ""))
         mine, another = "coalesce(sid IN (SELECT sid FROM kids), false)", "(o.sid, t.id) NOT IN (SELECT (sid, id) FROM held)"     # one that does not stay because of the same id
-        nobody = [i for i, in con.execute("SELECT id FROM listed EXCEPT SELECT id FROM held").fetchall()]     # maybe a file is called so, and all in it is of another session
         # an older copy of a transcript can be there, in another home: it is a beginning of it, up to its last time. (The path alone does not
         # say it: relic-scan goes on naming the old one of a transcript that was moved)
         files_p = os.path.join(scan, "meta", "files.parquet")
@@ -532,7 +531,6 @@ class View:
         for m, p in there.items():
             cols, src = columns(con, p), _pq(p)
             files = "lower(array_to_string(sources, chr(10)))" if "sources" in cols else "''"
-            file = f"regexp_matches({files}, '{_rx(nobody)}')" if nobody else "false"
             # an older Claude Code began a resumed session's file, called like that one, with the lines of the old one: also with those of months
             # in which the resumed one has written nothing itself
             con.execute("CREATE OR REPLACE TEMP TABLE stood(sid VARCHAR, ts VARCHAR, id VARCHAR)")
@@ -543,7 +541,7 @@ class View:
                 con.execute("INSERT INTO copies SELECT DISTINCT o.file, '-', t.id FROM stands o JOIN held t USING (sid) WHERE (o.file, t.id) NOT IN (SELECT (lower(sid), id) FROM held)")
                 con.execute(f"INSERT INTO stood SELECT DISTINCT o.sid, o.ts, t.id FROM stands o JOIN (SELECT id, lower(sid) AS file FROM held UNION SELECT id, id FROM listed) t ON starts_with(o.file, t.file) WHERE {another}")
                 con.execute("INSERT INTO copies SELECT * FROM stood EXCEPT SELECT * FROM copies")
-            if not con.execute(f"SELECT count(*) FROM {src} WHERE {mine} OR sid IN (SELECT sid FROM copies) OR ts IN (SELECT ts FROM own) OR {file}").fetchone()[0]:
+            if not con.execute(f"SELECT count(*) FROM {src} WHERE {mine} OR sid IN (SELECT sid FROM copies) OR ts IN (SELECT ts FROM own)").fetchone()[0]:
                 continue
             con.execute(f"INSERT INTO seen SELECT DISTINCT sid, '{m}' FROM {src} WHERE {mine} AND sid NOT IN (SELECT sid FROM partly) EXCEPT SELECT * FROM seen")
             # when one of them wrote whose transcript is still there, and has it
@@ -667,7 +665,7 @@ class View:
         self.rows[rel.split("/")[0]] += n
         if "msgkey" in cols:
             con.execute(f"INSERT INTO gone SELECT DISTINCT msgkey FROM {src} WHERE msgkey IS NOT NULL AND ({own} OR {copied})")
-        if "ts" in cols and not rel.startswith("vault/"):      # (no reading is made of a vault note)
+        if "ts" in cols:
             q = quarter("nullif(ts, '')")
             if "ts_th" in cols:
                 q = f"coalesce(strftime(time_bucket(INTERVAL 15 MINUTE, try_cast(ts_th[:16] AS TIMESTAMP)), '%Y-%m-%d %H:%M'), {q})"
