@@ -54,7 +54,9 @@ curl -s http://white.follow-rankine.ts.net:8795/api/status \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['freshness']['machines']['m5'])"
 ```
 
-`pushed_at` is the last import; `newest_ts` is the newest row the hub holds; `lag_s` is the gap between them.
+`pushed_at` is the last import; `newest_ts` is the newest row the hub holds; `lag_s` is the gap between them. `state` is
+what the hub makes of it: a fresh MISMATCH is red, an old one is `stale`, and a machine marked as occasional is `away`, not
+late (docs/MACHINES.md, also: how to add, mark and retire a machine).
 The MCP tool `relic_status` shows the same per machine.
 
 ## After an m5 reboot

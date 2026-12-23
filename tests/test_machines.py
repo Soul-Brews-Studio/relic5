@@ -1,0 +1,171 @@
+"""machines.py (#405): what a machine's last push and last sync check say today, and the machines that come and go."""
+import json, os, sys, time
+from datetime import datetime, timezone
+
+import pytest
+
+from relic5 import cli, hubmem, machines, sealday
+from relic5.status import status
+
+DAY = 86400
+NOW = datetime(2026, 12, 23, 10, 0, tzinfo=timezone.utc)   # 17:00 in Bangkok
+OK, BAD = "SYNC OK  text|1", "SYNC MISMATCH  m: text|2  hub: text|1"
+
+
+@pytest.fixture
+def cfg(monkeypatch, tmp_path):
+    monkeypatch.setattr(hubmem, "CONFIG", str(tmp_path / "conf" / "hub.json"))
+    return tmp_path / "conf" / "hub.json"
+
+
+def judge(sync, pushed, marked=False, zone="+0700"):
+    """A sync line's stamp and a push, both in the machine's own clock."""
+    f = {"sync": sync}
+    if pushed:
+        at = datetime.fromisoformat(f"{pushed}{zone}")
+        f |= {"pushed_at": f"{pushed}{zone}", "push_age_s": round((NOW - at).total_seconds())}
+    return machines.judge(f, NOW.timestamp(), marked)
+
+
+@pytest.mark.parametrize("sync,pushed,plain,marked", [
+    # the check came after the push, within a week: red, also for a machine that comes and goes
+    (f"2026-12-23 11:24:08 {BAD}", "2026-12-23T11:20:00", ("mismatch", False), ("mismatch", False)),
+    (f"2026-12-17 17:00:01 {BAD}", "2026-12-17T16:00:00", ("mismatch", False), ("mismatch", False)),
+    # a week later it says nothing about today: late for a machine that should be here, away for one that need not be
+    (f"2026-12-16 16:59:59 {BAD}", "2026-12-16T16:00:00", ("late", True), ("away", True)),
+    (f"2026-12-10 02:26:28 {BAD}", "2026-12-10T02:39:25", ("late", True), ("away", True)),
+    # a push after the check: what it compared is no longer what the hub holds
+    (f"2026-12-23 11:24:08 {BAD}", "2026-12-23T15:38:27", ("stale", True), ("stale", True)),
+    (f"2026-11-28 16:48:31 {BAD}", "2026-12-22T21:17:52", ("stale", True), ("stale", True)),
+    # an import whose push failed: the check is fresh, the push is old
+    (f"2026-12-23 11:24:08 {BAD}", "2026-12-01T11:20:00", ("mismatch", False), ("mismatch", False)),
+    (f"2026-12-23 11:24:08 {OK}", "2026-12-23T15:38:27", ("ok", False), ("ok", False)),
+    (f"2026-12-10 02:26:28 {OK}", "2026-12-10T02:39:25", ("late", False), ("away", False)),
+    ("", "2026-12-22T21:17:52", ("ok", False), ("ok", False)),
+    ("", None, ("unknown", False), ("away", False)),
+    # a line that names no time cannot be called old
+    (f"no clock {BAD}", "2026-12-01T00:00:00", ("mismatch", False), ("mismatch", False)),
+])
+def test_the_verdict(sync, pushed, plain, marked):
+    assert (judge(sync, pushed), judge(sync, pushed, marked=True)) == (plain, marked)
+
+
+def test_the_line_is_read_in_the_machines_own_clock():
+    """The line names no zone, the machine's push does: 09:30 in UTC is after a push at 09:00 UTC, not seven hours before."""
+    assert judge(f"2026-12-23 09:30:00 {BAD}", "2026-12-23T09:00:00", zone="+0000") == ("mismatch", False)
+    assert judge(f"2026-12-23 08:30:00 {BAD}", "2026-12-23T09:00:00", zone="+0000") == ("stale", True)
+
+
+def hub(root, **machine):
+    """Give the test hub's machines a push and a check: {name: (pushed_at, sync line, relic-scan)}."""
+    for m, (at, line, scan) in machine.items():
+        json.dump({"machine": m, "at": at, "relic-scan": scan, "relic-extract": "1", "relic5-push": "a", "push-format": 1},
+                  open(os.path.join(root, f"parts/{m}/_versions.json"), "w"))
+        json.dump({"line": line, "log": "x"}, open(os.path.join(root, f"parts/{m}/_sync.json"), "w"))
+
+
+def about(s, m):
+    """The warnings that name a machine, but for the one about this test hub's own data (no meta/ from mba)."""
+    return [w for w in s["warnings"] if m in w and "no meta/" not in w]
+
+
+def test_an_away_machine_is_in_no_warning(root, cfg):
+    hub(root, m5=("2026-12-23T15:38:27+0700", f"2026-12-23 11:24:08 {OK}", "2.0"), mba=("2026-12-10T02:39:25+0700", f"2026-12-10 02:26:28 {BAD}", "1.0"))
+    s = status(root, now=NOW)
+    f = s["freshness"]["machines"]["mba"]
+    assert (f["state"], f["sync_stale"], "occasional" in f) == ("late", True, False)   # not marked: late, and its old MISMATCH is no failure
+    assert not [w for w in s["warnings"] if "MISMATCH" in w]
+    assert [w for w in s["warnings"] if w.startswith("relic-scan differs between machines: m5 2.0, mba 1.0")]
+
+    machines.mark(["mba"])
+    s = status(root, now=NOW)
+    f = s["freshness"]["machines"]
+    assert (f["mba"]["state"], f["mba"]["occasional"], f["mba"]["push_age_s"] // DAY) == ("away", True, 13)
+    assert f["m5"]["state"] == "ok" and "sync_stale" not in f["m5"]
+    assert about(s, "mba") == []
+
+    # it is back and pushed: its older tools can be updated now, and a fresh MISMATCH is red like any other machine's
+    hub(root, mba=("2026-12-23T16:00:00+0700", f"2026-12-23 16:05:00 {BAD}", "1.0"))
+    s = status(root, now=NOW)
+    assert s["freshness"]["machines"]["mba"]["state"] == "mismatch"
+    assert [w[:12] for w in about(s, "mba")] == ["relic-scan d", "machine mba:"]
+
+
+def test_a_one_time_import_is_not_judged(root, cfg):
+    os.rename(os.path.join(root, "parts/mba"), os.path.join(root, "parts/old-import"))
+    assert "state" not in status(root, now=NOW)["freshness"]["machines"]["old-import"]
+
+
+def test_seal_day_does_not_nag_about_a_machine_that_is_away():
+    now = datetime(2027, 1, 20, tzinfo=timezone.utc)
+    def month(state, waiting=(), problems=()):
+        return {"month": "2026-12", "state": state, "waiting": list(waiting), "problems": list(problems), "fingerprint": None,
+                "reconciled_at": None, "amendments": 0, "recap": False}
+    both = ["m5: has not sealed 2026-12", "mba: has not sealed 2026-12"]
+    assert sealday.overdue([month("sealing", both[1:])], now, {"mba"}) == []
+    assert sealday.overdue([month("sealing", both)], now, {"mba"}) == ["seal day 2026-12: still sealing 3+ days after it ended: m5: has not sealed the month"]
+    assert "mba: has not sealed" in sealday.overdue([month("sealing", both)], now)[0]
+    # a copy that differs is the hub's own trouble, whoever sent it
+    assert "still blocked" in sealday.overdue([month("blocked", problems=["mba 2026-12 text: the hub's copy differs"])], now, {"mba"})[0]
+
+
+def run(capsys, *args):
+    try:
+        cli.main(list(args))
+        code = 0
+    except SystemExit as ex:
+        code = ex.code or 0
+    out = capsys.readouterr()
+    return code, out.out.strip(), out.err.strip()
+
+
+def test_the_command_marks_and_unmarks(root, cfg, capsys, monkeypatch):
+    monkeypatch.setenv("RELIC5_ROOT", root)
+    cfg.parent.mkdir()
+    cfg.write_text(json.dumps({"duck_mem": "8GB"}))
+    assert run(capsys, "occasional") == (0, f"occasional: none  ({cfg})", "")
+    assert run(capsys, "occasional", "mba")[:2] == (0, f"occasional: mba  ({cfg})")
+    assert json.loads(run(capsys, "occasional", "m5", "--json")[1])["occasional"] == ["m5", "mba"]
+    assert json.loads(cfg.read_text()) == {"duck_mem": "8GB", "occasional": ["m5", "mba"]}   # the other setting stays
+    assert run(capsys, "occasional", "--not", "m5")[1].startswith("occasional: mba ")
+    code, out, err = run(capsys, "occasional", "mbaa")
+    assert code == 2 and "no machine mbaa; it has m5, mba" in err and machines.occasional() == ["mba"]
+    assert run(capsys, "occasional", "--not")[0] == run(capsys, "occasional", "--nope", "m5")[0] == 2
+
+
+def test_the_command_is_the_hubs(root, cfg, capsys, monkeypatch, tmp_path):
+    """On a machine that asks another one's hub the setting would go into a file no hub reads."""
+    url = tmp_path / "hub-url"
+    url.write_text("http://m6.example.ts.net:8795\n")
+    monkeypatch.setenv("RELIC5_HUB_URL_FILE", str(url))
+    monkeypatch.setenv("RELIC5_ROOT", root)
+    code, _, err = run(capsys, "occasional", "mba")
+    assert code == 2 and "run it there" in err and not cfg.exists()
+
+
+def test_a_broken_settings_file_is_not_written_over(cfg):
+    cfg.parent.mkdir()
+    cfg.write_text('{"duck_mem": "8GB",}')
+    assert machines.occasional() == []
+    with pytest.raises(ValueError, match="put it right first"):
+        machines.mark(["mba"])
+    assert cfg.read_text() == '{"duck_mem": "8GB",}'
+    cfg.write_text('{"occasional": "mba"}')   # one name written by hand without the list
+    assert machines.occasional() == ["mba"]
+
+
+def test_a_retired_machine_is_no_longer_occasional(root, cfg, capsys):
+    os.makedirs(os.path.join(root, "index/_seals"), exist_ok=True)
+    json.dump({"mba": {"2026-09": {"sealed_keys": "k", "sealed_rows": 1, "sealed_at": None, "resealed": 0, "held": {}, "recorded_at": "x"}}},
+              open(os.path.join(root, "index/_seals/seals.json"), "w"))
+    machines.mark(["mba", "m5"])
+    code, out, _ = run(capsys, "seals", "--root", root, "--retire", "mba", "--succeeded-by", "m5")
+    assert code == 0 and "1 sealed months moved" in out and machines.occasional() == ["m5"]
+
+
+def test_the_terminal_view_says_why(root, cfg):
+    from relic5.tui import status_lines
+    hub(root, m5=("2026-12-23T15:38:27+0700", f"2026-12-23 11:24:08 {BAD}", "1.0"), mba=("2026-12-10T02:39:25+0700", f"2026-12-10 02:26:28 {BAD}", "1.0"))
+    machines.mark(["mba"])
+    out = "\n".join(status_lines(status(root, now=NOW)))
+    assert "hub: text|1  (away: an occasional machine)" in out and "hub: text|1  (stale: the next import compares again)" in out

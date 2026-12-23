@@ -1,8 +1,10 @@
 """doctor.py: `relic5 doctor [--fix] [--json]`, the hub's "N things need you" list in a terminal (Nat, 2026-12-22:
 "can we fix use relic5 cli?").
 
-The checks are the Home page's (web/src/views/GlancePage.tsx `checks`) plus the hub's own warnings, read from one
-GET /api/status. Each problem names the command that fixes it and WHERE that command runs:
+The checks are the Home page's (web/src/views/GlancePage.tsx `checks`) plus the hub's own warnings that no check already
+says, read from one GET /api/status. What a machine's last push and sync check mean today is the hub's verdict
+(machines.py, #405): an occasional machine that is away, or an old MISMATCH, is named under "fine", never a problem.
+Each problem names the command that fixes it and WHERE that command runs:
 
   here   this machine can run it itself: its own import, an index or embed, a backup of the hub
   hub    on the hub over ssh (~/.config/relic5/hub-ssh): an index
@@ -12,12 +14,12 @@ GET /api/status. Each problem names the command that fixes it and WHERE that com
 `--fix` runs the `here` and `hub` fixes in order (import first: it pushes, indexes and embeds), then asks the hub
 again and prints what is left. Nothing on another machine is touched.
 """
-import json, os, shlex, subprocess, sys, time
+import json, os, re, shlex, subprocess, sys, time
 from typing import Callable
 
+from . import machines as MC
 from .types_ import Json
 
-WEEK = 7 * 24 * 3600
 HOUR = 3600
 LEVELS = {"failed": 0, "warning": 1, "unknown": 2, "ok": 3}
 # one manual pass per machine (the Home page's IMPORT; relic4-scan docs/MANUAL.md)
@@ -107,16 +109,19 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
     fr = (s.get("freshness") or {}).get("machines") or {}
     names = sorted(m for m in {**(s.get("machines") or {}), **(s.get("versions") or {})} if not m.endswith("-import"))
     for m in [] if copy else names:
-        f = fr.get(m) or {}
+        f, mine = fr.get(m) or {}, m == me
         sync, age = f.get("sync") or "", f.get("push_age_s")
-        bad = "MISMATCH" in sync
-        level = "failed" if bad else "unknown" if age is None else "warning" if age > WEEK else "ok"
-        text = (f"its last import reports MISMATCH {sync[11:16]}: what it holds and what the hub holds differ" if bad else
-                f"no push for {_age(age)}: imports are manual, run one" if level == "warning" else
-                f"pushed {_age(age)} ago" if age is not None else "no push seen")
-        mine = m == me
+        state = f.get("state") or MC.judge(f, time.time())[0]   # an older hub does not say: the same rule here
+        if state == "away" and mine:   # this machine asks: it is here, and its newest history is not on the hub
+            state = "unknown" if age is None else "late"
+        level = {"mismatch": "failed", "late": "warning", "unknown": "unknown"}.get(state, "ok")
+        text = {"mismatch": f"its last import reports MISMATCH {sync[11:16]}: what it holds and what the hub holds differ",
+                "late": f"no push for {_age(age)}: imports are manual, run one",
+                "away": f"away {_age(age)}" if age is not None else "away",
+                "stale": f"pushed {_age(age)} ago; its MISMATCH of {sync[:10]} is stale, the next import compares again",
+                "unknown": "no push seen"}.get(state, f"pushed {_age(age)} ago")
         out.append(check("m-" + m, m, level, text, None if level == "ok" else "relic5 import" if mine else
-                         IMPORT.get(m, f"ssh {m} relic-chain"), "here" if mine else m))
+                         IMPORT.get(m, f"ssh {m} relic-chain"), "here" if mine else m) | {"state": state})
     fts = ((s.get("freshness") or {}).get("fts") or {}).get("age_s")
     pusher = me in names   # this machine pushes: its import pushes its newest history first, then indexes
     out.append(check("index", "Search index", "failed" if fts is None else "warning" if fts > HOUR else "ok",
@@ -138,16 +143,18 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
     if pct is not None:
         out.append(check("disk", f"Disk on {s.get('hub_machine') or 'the hub'}",
                          "failed" if few and pct < 10 else "warning" if few and pct < 20 else "ok",
-                         f"{pct}% free", "relic5 gc" if few and pct < 20 else None, "hub"))
+                         f"{pct}% ({(d.get('free') or 0) / 1e9:.0f} GB) free", "relic5 gc" if few and pct < 20 else None, "hub"))
     sv = (s.get("seals") or {}).get("verify")
     if sv:
         probs = sv.get("problems") or []
         out.append(check("seals", "Sealed months", "failed" if probs else "ok",
                          f"{len(probs)} sealed month(s) changed on the hub: {probs[0]}" if probs else f"{sv.get('checked')} machine-months checked",
                          "relic5 seals --verify" if probs else None, "hub"))
-    # the hub's own warnings that no check above already says (machines' MISMATCH lines, the backup line)
+    # the hub's own warnings that no check above already says (a machine's MISMATCH, the backup's age, the disk)
+    bad = {c["key"] for c in problems(out)}
     for w in s.get("warnings") or []:
-        if w.startswith(("machine ", "no backup yet")):
+        if re.match(r"machine \S+: .*SYNC MISMATCH", w) or w.startswith("no backup yet") or \
+                ("backup" in bad and w.startswith("last backup ")) or ("disk" in bad and w.startswith("disk: ")):
             continue
         fix, where = None, None
         if w.startswith("month recap missing for "):
@@ -174,7 +181,7 @@ def render(cs: list[Json], me: str) -> str:
         if c["fix"]:
             who = {"here": "run here", "hub": "on the hub", "agent": "by hand / an agent"}.get(c["where"], f"on {c['where']}")
             lines.append(f"           fix ({who}): {c['fix']}")
-    ok = [c["title"] for c in cs if c["level"] == "ok"]
+    ok = [c["title"] + (f" ({c['text']})" if c.get("state") in ("away", "stale") else "") for c in cs if c["level"] == "ok"]
     if ok:
         lines += ["", "  fine: " + ", ".join(ok)]
     if any(c["where"] in ("here", "hub") for c in bad):

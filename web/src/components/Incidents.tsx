@@ -5,19 +5,13 @@
 import { copyText } from "../format";
 import { useEffect, useMemo, useState } from "react";
 import { usePoll } from "../api";
-import { checks, rank } from "../views/GlancePage";
+import { checks, rank, untold } from "../views/GlancePage";
 import type { JobEvent, Status } from "../types";
 import { Badge, type Level } from "./HealthCard";
 import { Close } from "./Icons";
 import { cx } from "./ui";
 
 export interface Incident { key: string; title: string; level: Level; text: string; command?: string }
-
-/** A hub warning that a failing check already tells (the backup, a failed job) is not said twice. */
-function said(w: string, bad: { key: string }[]) {
-  const has = (k: string) => bad.some(c => c.key === k);
-  return (/backup/i.test(w) && has("backup")) || (/^last \S+ failed/.test(w) && has("jobs"));
-}
 
 /** The open incidents: the floating card and the Incidents page read the same list. */
 export function useIncidents(s: Status | null, error: string | null): Incident[] {
@@ -28,7 +22,7 @@ export function useIncidents(s: Status | null, error: string | null): Incident[]
     if (!s || s.copy) return out;
     const bad = checks(s, log.data ?? []).filter(c => c.level === "failed" || c.level === "warning").sort((a, b) => rank[a.level] - rank[b.level]);
     for (const c of bad) out.push({ key: c.key, title: c.title, level: c.level, text: c.text, command: c.command });
-    for (const w of s.warnings) if (!said(w, bad)) out.push({ key: "w:" + w, title: "The hub warns", level: "warning", text: w });
+    for (const w of untold(s.warnings, bad)) out.push({ key: "w:" + w, title: "The hub warns", level: "warning", text: w });
     return out;
   }, [s, error, log.data]);
 }

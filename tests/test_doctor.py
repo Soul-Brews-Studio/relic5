@@ -1,7 +1,14 @@
 """relic5 doctor: the Home page's checks in a terminal, and which fixes --fix may run from this machine."""
+import time
+
 from relic5 import doctor
 
 DAY = 86400
+
+
+def stamp(days_ago):
+    """A moment as a machine's own clock writes it (Bangkok), the way its sync line and its last push carry it."""
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - days_ago * DAY + 7 * 3600))
 
 
 def status(**over):
@@ -10,7 +17,7 @@ def status(**over):
         "versions": {},
         "freshness": {"machines": {
             "m5": {"push_age_s": 3 * DAY, "sync": "2026-12-18 10:20:38 SYNC OK  text|1"},
-            "mba": {"push_age_s": 12 * DAY, "sync": "2026-12-10 02:26:28 SYNC MISMATCH  mba: text|1"},
+            "mba": {"push_age_s": 2 * DAY, "sync": f"{stamp(1)} SYNC MISMATCH  mba: text|1"},
             "white": {"push_age_s": 2 * 3600, "sync": "2026-12-21 10:00:00 SYNC OK  text|1"},
         }, "fts": {"age_s": 3 * DAY}},
         "watermarks": {"vectors": {"pending": 0}},
@@ -41,6 +48,48 @@ def test_checks_name_the_fix_and_where_it_runs():
     warns = [c for c in cs if c["key"] == "warn"]
     assert len(warns) == 1 and warns[0]["where"] == "agent"   # the machine and backup lines are already checks
     assert [c["level"] for c in cs] == sorted((c["level"] for c in cs), key=doctor.LEVELS.__getitem__)
+
+
+def test_an_away_machine_and_an_old_mismatch_are_no_problem():
+    """#405: mba and white, back in weeks, with the MISMATCH of their last import."""
+    s = status(backup={"at": "x", "age_s": 60})
+    f = s["freshness"]["machines"]
+    f["mba"] = {"push_age_s": 13 * DAY, "sync": "2026-12-10 02:26:28 SYNC MISMATCH  mba: text|1", "state": "away",
+                "sync_stale": True, "occasional": True}
+    f["white"] = {"push_age_s": 2 * DAY, "sync": "2026-11-28 16:48:31 SYNC MISMATCH  white: text|1", "state": "stale", "sync_stale": True}
+    cs = doctor.checks(s, "m5")
+    k = by_key(cs)
+    assert [(k[m]["level"], k[m]["state"], k[m]["fix"]) for m in ("m-mba", "m-white")] == [("ok", "away", None), ("ok", "stale", None)]
+    assert not {"mba", "white"} & {c["title"] for c in doctor.problems(cs)}
+    out = doctor.render(cs, "m5")
+    assert "mba (away 13 d)" in out and "white (pushed 2 d ago; its MISMATCH of 2026-11-28 is stale, the next import compares again)" in out
+    # the machine that asks is here: its newest history is not on the hub, and --fix may import it
+    me = by_key(doctor.checks(s, "mba"))["m-mba"]
+    assert (me["level"], me["fix"], me["where"]) == ("warning", "relic5 import", "here")
+
+
+def test_an_older_hub_gets_the_same_rule():
+    """A hub that does not send a machine's state (before #405): the doctor judges the line itself."""
+    s = status()
+    f = s["freshness"]["machines"]
+    f["mba"] = {"push_age_s": 13 * DAY, "sync": f"{stamp(13)} SYNC MISMATCH  mba: text|1"}
+    f["white"] = {"push_age_s": DAY, "pushed_at": stamp(1).replace(" ", "T") + "+0700", "sync": f"{stamp(2)} SYNC MISMATCH  white: text|1"}
+    k = by_key(doctor.checks(s, "m5"))
+    assert (k["m-mba"]["level"], k["m-mba"]["state"]) == ("warning", "late") and "no push for 13 d" in k["m-mba"]["text"]
+    assert (k["m-white"]["level"], k["m-white"]["state"]) == ("ok", "stale")
+
+
+def test_one_thing_is_said_once():
+    """The hub's warning about the backup or the disk is not a second problem beside the check that already says it."""
+    late, full = "last backup 37 h ago, at 2026-12-21T20:52:50Z (should run nightly)", "disk: only 11.9% (29 GB) free on m6 (...)"
+    lost = "machine mba: no meta/sessions.parquet (sessions and repo filters miss it)"
+    s = status(backup={"at": "x", "age_s": 37 * 3600, "host": "m5"}, store={"disk": {"free": 29e9, "free_pct": 11.9}}, warnings=[late, full, lost])
+    cs = doctor.checks(s, "m5")
+    assert [c["text"] for c in cs if c["key"] == "warn"] == [lost]   # no check says that one
+    k = by_key(cs)
+    assert k["backup"]["level"] == k["disk"]["level"] == "warning" and "(29 GB)" in k["disk"]["text"]
+    s = status(backup={"at": "x", "age_s": 60}, store={"disk": {"free": 900e9, "free_pct": 50}}, warnings=[late, full])
+    assert len([c for c in doctor.checks(s, "m5") if c["key"] == "warn"]) == 2   # no check is bad: the warning stands
 
 
 def test_a_machine_that_does_not_push_indexes_on_the_hub():

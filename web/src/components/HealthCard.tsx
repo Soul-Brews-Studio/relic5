@@ -1,14 +1,16 @@
 import type { ComponentType, ReactNode } from "react";
-import { Alert, Check, Cross, Question } from "./Icons";
+import { Alert, Check, Cross, Moon, Question } from "./Icons";
 import { cx } from "./ui";
 
-export type Level = "ok" | "warning" | "failed" | "unknown";
+/** away = an occasional machine that is not there now: grey, and never a problem (components/sync.ts). */
+export type Level = "ok" | "warning" | "failed" | "unknown" | "away";
 
 const tone: Record<Level, { ring: string; text: string; word: string; Icon: ComponentType<{ size?: number }> }> = {
   ok: { ring: "bg-ok-wash text-ok", text: "text-ok", word: "OK", Icon: Check },
   warning: { ring: "bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-warning", text: "text-warning", word: "Needs a look", Icon: Alert },
   failed: { ring: "bg-danger-wash text-danger", text: "text-danger", word: "Failing", Icon: Cross },
   unknown: { ring: "bg-raised text-muted", text: "text-muted", word: "Unknown", Icon: Question },
+  away: { ring: "bg-raised text-muted", text: "text-muted", word: "Away", Icon: Moon },
 };
 export const levelText = (l: Level) => tone[l].text;
 export const levelWord = (l: Level) => tone[l].word;

@@ -5,7 +5,8 @@ OOM-killed at 24 GB beside an index, 2026-10-25), and `relic5 skills --ai` hit t
 knob was RELIC5_DUCK_MEM in the environment of `relic5 serve`.
 
 At start, the first of:  `relic5 serve --duck-mem 8GB`  ·  RELIC5_DUCK_MEM  ·  ~/.config/relic5/hub.json
-{"duck_mem": "8GB"} (RELIC5_HUB_CONFIG)  ·  6GB.
+{"duck_mem": "8GB"} (RELIC5_HUB_CONFIG)  ·  6GB. The same file holds the hub's other setting, the occasional machines
+(machines.py, #405).
 
 While it runs: `relic5 duck-mem` reads it, `relic5 duck-mem 8GB` sets it on the live connection (DuckDB's SET
 memory_limit, no restart) and saves it in hub.json so the next start keeps it; MCP relic_hub_memory does the same.
@@ -40,26 +41,33 @@ def parse(v: str) -> str:
     return f"{num}{unit.upper().replace('IB', 'iB')}"
 
 
-def _read() -> Json:
+def read(strict: bool = False) -> Json:
+    """hub.json, the hub's own settings; {} without one. A file that is no JSON object is {} too, or, before a write
+    (strict), a ValueError: writing over it would lose every setting in it."""
     try:
         with open(CONFIG) as f:
             c = json.load(f)
-    except (OSError, ValueError):
+        if isinstance(c, dict):
+            return c
+        why = "not a JSON object"
+    except FileNotFoundError:
         return {}
-    return c if isinstance(c, dict) else {}
+    except (OSError, ValueError) as ex:
+        why = str(ex)
+    if strict:
+        raise ValueError(f"{CONFIG} cannot be read ({why}): put it right first, it holds the hub's settings")
+    return {}
 
 
 def saved() -> str | None:
-    try:
-        v = _read().get("duck_mem")
-    except (OSError, ValueError, AttributeError):
-        return None
+    v = read().get("duck_mem")
     return v if isinstance(v, str) else None
 
 
-def save(v: str) -> None:
-    c = _read()
-    c["duck_mem"] = v
+def put(key: str, value: str | list[str]) -> None:
+    """Save one setting in hub.json; the others stay as they are."""
+    c = read(strict=True)
+    c[key] = value
     os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
     tmp = CONFIG + ".tmp"
     with open(tmp, "w") as f:
@@ -97,8 +105,10 @@ def change(con: Any, value: str, door: str | None, persist: bool = True) -> Json
     if not tokenless(door):
         raise PermissionError("the hub's memory is changed from the hub itself or Nat's tailnet, not with a token")
     v = parse(value)
+    if persist:
+        read(strict=True)   # refuse before the change, not after half of it
     before = current(con)
     con.cursor().execute(f"SET memory_limit = '{v}'")   # v matched SIZE: digits, a dot, a unit, nothing else
     if persist:
-        save(v)
+        put("duck_mem", v)
     return status(con) | {"before": before, "set": v, "persisted": persist}

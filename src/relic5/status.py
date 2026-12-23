@@ -110,7 +110,13 @@ def status(root: str, now: _datetime | None = None) -> Json:
                 versions[m] = rfs.read_json(vp)
             except ValueError:
                 warnings.append(f"machine {m}: unreadable _versions.json")
-    chained = {m: v for m, v in versions.items() if not m.endswith("-import")}   # an import is a one-off push, not a machine with a chain
+    # what each machine's last push and last check say today (machines.py, #405); the other ages are under "freshness"
+    from . import machines as MC
+    fresh_machines = MC.freshness(p, {m: x.get("text", {}).get("newest_ts") for m, x in machines.items()}, versions,
+                                  now.timestamp() if now else time.time())
+    away = {m for m, f in fresh_machines.items() if f.get("state") == "away"}
+    # an import is a one-off push, not a machine with a chain; a machine that is away cannot be updated now
+    chained = {m: v for m, v in versions.items() if not m.endswith("-import") and m not in away}
     # relic5-push is compared by its behaviour version (push-format), not its git hash; an old push without the field
     # counts as format 0, so a machine that never got the new script still shows
     for tool, key in (("relic-scan", "relic-scan"), ("relic-extract", "relic-extract"), ("relic5-push", "push-format")):
@@ -147,7 +153,7 @@ def status(root: str, now: _datetime | None = None) -> Json:
     seal_days = SD.summary(p.root)
     copy = copy_of(p.root)
     if not copy:   # a copy gets no pushes, backups or seals of its own: those checks belong to the live hub
-        warnings += SD.overdue(seal_days, now)
+        warnings += SD.overdue(seal_days, now, away)
     from . import config as C
     cref = C.refused(p.root)
     if cref:   # a refused file loses every rule in it from the config layer: say which, so a climbing count is seen
@@ -172,35 +178,10 @@ def status(root: str, now: _datetime | None = None) -> Json:
     vectors = {"at": vs["at"], "pending": sum(v["pending"] for w in vs["models"].values() for v in w.values()) if vs["models"] else rows["text"],
                "models": vs["models"], "tables": {k: v["rows"] for k, v in fst.items() if k in live and k.startswith("vec_")}}
     # freshness: how far behind each machine and each index is (imports are manual since 2026-10-26)
-    t_now = time.time()
-    def lag(iso: str | None) -> int | None:
-        if not iso:
-            return None
-        try:
-            from datetime import datetime
-            return round(t_now - datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp())
-        except ValueError:
-            return None
-    fresh: Json = {"machines": {}, "fts": {"at": fts["at"]}, "vectors": {"at": vectors["at"]}}
-    for m in p.machines():
-        x, v = machines.get(m, {}).get("text", {}), versions.get(m, {})
-        pushed = v.get("at")
-        fresh["machines"][m] = {"newest_ts": x.get("newest_ts"), "pushed_at": pushed, "lag_s": lag(x.get("newest_ts")),
-                                "push_age_s": lag(pushed.replace("+0700", "+07:00").replace("+0000", "+00:00")) if pushed else None}
-        # No push-age warning: since 2026-10-26 every machine imports by hand (Nat: "go fully manual, no auto import";
-        # docs/IMPORT.md), so a push hours or days old is expected. push_age_s still says how old it is.
-    for m in p.machines():   # the chain's own verdict (relic-chain SYNC OK / MISMATCH), as last pushed
-        sp_ = os.path.join(p.dir, m, "_sync.json")
-        if rfs.isfile(sp_):
-            try:
-                line = rfs.read_json(sp_).get("line", "")
-            except ValueError:
-                continue
-            fresh["machines"].setdefault(m, {})["sync"] = line
-            if "MISMATCH" in line:
-                warnings.append(f"machine {m}: {line}")
+    fresh: Json = {"machines": fresh_machines, "fts": {"at": fts["at"]}, "vectors": {"at": vectors["at"]}}
+    warnings += [f"machine {m}: {f['sync']}" for m, f in fresh_machines.items() if f.get("state") == "mismatch"]
     ip = os.path.join(p.root, "index", "_search", "current.json")
-    fresh["fts"]["age_s"] = round(t_now - rfs.getmtime(ip)) if rfs.exists(ip) else None
+    fresh["fts"]["age_s"] = round(time.time() - rfs.getmtime(ip)) if rfs.exists(ip) else None
     from . import selfknow
     store, res = selfknow.store(p.root), selfknow.resources()
     warnings += [w.replace("on the hub", "on this machine (a copy of the hub)") if copy else w for w in selfknow.warnings(store, res)]
