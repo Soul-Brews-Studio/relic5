@@ -103,6 +103,29 @@ def test_a_real_machine_beats_a_one_time_import(root):
     assert u["totals"]["empty_sessions"] == 1
 
 
+def test_a_machine_with_the_file_beats_one_that_deleted_it(root):
+    """relic4-scan #146 and #156: relic-scan keeps the row of a deleted session (copies = 0) and gives one to a session it
+    knows only from its subagents (n_rows = 0 too). Such a row must not hide the machine that still has the file."""
+    import duckdb
+    from conftest import META_COLS, meta, write_parquet
+    from relic5.query import Relic5
+    cols = META_COLS + ["copies"]
+    types = {k: "BIGINT" for k in ("n_rows", "copies", *META_COLS[11:])} | {"months": "VARCHAR[]"}
+    left = lambda sid, n_rows: {**meta(sid), "copies": 0, "n_rows": n_rows}
+    for machine, rows in {
+        "aaa": [left("s1-aaaa", 10), left("both-gone", 0), left("only-left", 0)],     # the first by name
+        "bbb": [left("both-gone", 7), {**meta("s2-bbbb"), "copies": 2}],
+    }.items():
+        write_parquet(f"{root}/parts/{machine}/meta/sessions.parquet", cols, rows, types=types)
+    r = Relic5(root, duckdb.connect())
+    rows = {x["sid"]: x for x in r._rows(f"SELECT sid, machine, n_rows FROM {r._meta()}")}
+    assert rows["s1-aaaa"]["machine"] == "m5"                              # m5's meta has no such column: it has the file
+    assert (rows["both-gone"]["machine"], rows["both-gone"]["n_rows"]) == ("bbb", 7)      # rows over none
+    assert rows["only-left"]["machine"] == "aaa"
+    assert rows["s2-bbbb"]["machine"] == "bbb"                             # two with a file: the first by name, as before
+    assert len(rows) == 5
+
+
 def test_repair_meta_fills_an_imports_counters(root):
     """relic4-scan, 2026-10-26: the import's meta carried n_rows and times only, so every counter read 0. repair_meta
     counts them from the import's own parts, keeps the old file, and the sessions stop being empty."""

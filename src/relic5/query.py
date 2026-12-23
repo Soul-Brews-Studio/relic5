@@ -160,15 +160,20 @@ class Relic5:
         if not fs:
             return None
         lst = ", ".join("'" + f.replace("'", "''") + "'" for f in fs)
-        # one row per sid: a main session over a subagent copy, a real machine over a one-time import (*-import), then
-        # the first machine by name, then the most complete copy (latest last_ts, most rows, then by file name). Without
-        # the last three a sid held twice on one machine (~/.claude and a mirror) picked a copy at random, and
-        # relic_sessions' total moved between calls (2026-10-24). Without the import rule "jsonl-truth-import" sorted
-        # before "m5" and its copies, every counter 0, won for 43,326 July sessions (2026-10-26, ChatGPT saw July as empty).
-        return f"""(SELECT * EXCLUDE (rn) FROM (SELECT *, row_number() OVER (PARTITION BY sid ORDER BY tier <> 'main', machine LIKE '%-import', machine,
+        # one row per sid: a main session over a subagent copy, a real machine over a one-time import (*-import), one that
+        # has the session's file over one that deleted it, then the first machine by name, then the most complete copy
+        # (latest last_ts, most rows, then by file name). Without the last three a sid held twice on one machine (~/.claude
+        # and a mirror) picked a copy at random, and relic_sessions' total moved between calls (2026-10-24). Without the
+        # import rule "jsonl-truth-import" sorted before "m5" and its copies, every counter 0, won for 43,326 July sessions
+        # (2026-10-26, ChatGPT saw July as empty). The file rule: relic-scan keeps the row of a deleted session (copies = 0,
+        # relic4-scan #146), and gives one to a session it knows only from its subagents (n_rows = 0 too, #156).
+        # The empty branch of the union names the column for a hub where no machine sends it.
+        return f"""(SELECT * EXCLUDE (rn) FROM (SELECT *, row_number() OVER (PARTITION BY sid ORDER BY tier <> 'main', machine LIKE '%-import',
+                   CASE WHEN coalesce(copies, 1) > 0 THEN 0 WHEN n_rows > 0 THEN 1 ELSE 2 END, machine,
                    last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base) AS rn
                    FROM (SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, * EXCLUDE (filename)
-                   FROM read_parquet([{lst}], union_by_name = true, filename = true))) WHERE rn = 1)"""
+                   FROM read_parquet([{lst}], union_by_name = true, filename = true)
+                   UNION ALL BY NAME SELECT NULL::BIGINT AS copies WHERE false)) WHERE rn = 1)"""
 
     def meta_has(self, col: str) -> bool:
         """Does any machine's sessions.parquet carry this column (relic-scan PR #37 added cwd, title, branch, version)?
