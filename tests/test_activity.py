@@ -163,7 +163,9 @@ def test_usage_models_and_tokens_when_relic_scan_has_them(root):
              **{k: "BIGINT" for k in cols[-4:]}}
     rows = [{**meta("s1-aaaa"), "models": ["<synthetic>", "claude-opus-5-5"], "in_tokens": 10, "out_tokens": 100, "cache_read_tokens": 1000, "cache_write_tokens": 5},
             {**meta("s2-bbbb"), "models": ["claude-sonnet-5-5"], "in_tokens": 1, "out_tokens": 20, "cache_read_tokens": 0, "cache_write_tokens": 0},
-            {**meta("s3-old"), "models": None, "in_tokens": None, "out_tokens": None, "cache_read_tokens": None, "cache_write_tokens": None}]
+            {**meta("s3-old"), "models": None, "in_tokens": None, "out_tokens": None, "cache_read_tokens": None, "cache_write_tokens": None},
+            # relic-scan writes 0, not NULL, for a session whose transcript has answers and no token counts: not known either
+            {**meta("s4-none"), "models": None, "in_tokens": 0, "out_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}]
     write_parquet(f"{root}/parts/m5/meta/sessions.parquet", cols, rows, types=types)
     r = Relic5(root, duckdb.connect())
     u = usage(r, by="year", group="model")
