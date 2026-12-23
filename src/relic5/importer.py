@@ -169,6 +169,14 @@ def convert(con: "duckdb.DuckDBPyConnection", index_dir: str, out_dir: str, know
     return rows
 
 
+def known_sql(parts: str) -> str:
+    """The sessions whose messages some LIVE machine has: an import leaves those out. Not the import's own machine, or a
+    re-run skips everything. Not a session with n_rows = 0: relic-scan names it because its subagents do (relic4-scan #156),
+    and its messages may be nowhere but in the import."""
+    return (f"SELECT DISTINCT sid FROM read_parquet('{parts}/*/meta/sessions.parquet', union_by_name = true, filename = true) "
+            "WHERE sid IS NOT NULL AND coalesce(n_rows, 1) > 0 AND filename NOT LIKE '%-import/%'")
+
+
 def msgkey_sql() -> str:
     """relic-extract's MSGKEY (agent-relic-v4 src/relic4/sql.py, byte-identical in relic-extract): no sid in it."""
     return ("CASE WHEN s = 'tools' THEN md5(to_json([s, ts, CAST(idx AS VARCHAR), kind, call_id, name, body, CAST(err AS VARCHAR)])) "

@@ -160,17 +160,18 @@ class Relic5:
         if not fs:
             return None
         lst = ", ".join("'" + f.replace("'", "''") + "'" for f in fs)
-        # one row per sid: a main session over a subagent copy, a real machine over a one-time import (*-import), one that
-        # has the session's file over one that deleted it, then the first machine by name, then the most complete copy
-        # (latest last_ts, most rows, then by file name). Without the last three a sid held twice on one machine (~/.claude
-        # and a mirror) picked a copy at random, and relic_sessions' total moved between calls (2026-10-24). Without the
-        # import rule "jsonl-truth-import" sorted before "m5" and its copies, every counter 0, won for 43,326 July sessions
-        # (2026-10-26, ChatGPT saw July as empty). The file rule: relic-scan keeps the row of a deleted session (copies = 0,
-        # relic4-scan #146), and gives one to a session it knows only from its subagents (n_rows = 0 too, #156).
+        # one row per sid: any row over one that only knows the session from its subagents, a main session over a subagent
+        # copy, a real machine over a one-time import (*-import), one that has the session's file over one that deleted it,
+        # then the first machine by name, then the most complete copy (latest last_ts, most rows, then by file name).
+        # Without the last three a sid held twice on one machine (~/.claude and a mirror) picked a copy at random, and
+        # relic_sessions' total moved between calls (2026-10-24). Without the import rule "jsonl-truth-import" sorted
+        # before "m5" and its copies, every counter 0, won for 43,326 July sessions (2026-10-26, ChatGPT saw July as empty).
+        # relic-scan keeps the row of a deleted session (copies = 0, relic4-scan #146), and gives one to a session of which
+        # it has only the subagents (n_rows = 0 too, #156): an earlier import may be the only place with its messages.
         # The empty branch of the union names the column for a hub where no machine sends it.
-        return f"""(SELECT * EXCLUDE (rn) FROM (SELECT *, row_number() OVER (PARTITION BY sid ORDER BY tier <> 'main', machine LIKE '%-import',
-                   CASE WHEN coalesce(copies, 1) > 0 THEN 0 WHEN n_rows > 0 THEN 1 ELSE 2 END, machine,
-                   last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base) AS rn
+        return f"""(SELECT * EXCLUDE (rn) FROM (SELECT *, row_number() OVER (PARTITION BY sid ORDER BY
+                   coalesce(copies, 1) = 0 AND coalesce(n_rows, 0) = 0, tier <> 'main', machine LIKE '%-import',
+                   coalesce(copies, 1) = 0, machine, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base) AS rn
                    FROM (SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, * EXCLUDE (filename)
                    FROM read_parquet([{lst}], union_by_name = true, filename = true)
                    UNION ALL BY NAME SELECT NULL::BIGINT AS copies WHERE false)) WHERE rn = 1)"""
@@ -673,13 +674,17 @@ class Relic5:
         kids = [k | {"name": names.get(k["sid"])} for k in kids]
         out = self._session_row(s | {"children": len(kids)})
         cwd = s.get("cwd")
+        gone = s.get("copies") == 0   # relic-scan keeps the row of a session whose transcript was deleted or moved away
         resume = None
-        if cwd:
+        if cwd and not gone:
             resume = f"cd {cwd} && " + (f"codex resume {s['sid']}" if s.get("engine") == "codex" else f"claude --resume {s['sid']}")
         out |= {"cwd": cwd, "branch": s.get("branch"), "version": s.get("version"), "title": s.get("title"), "resume": resume,
                 "parent": s["parent_sid"], "base": s["base"], "counts": {k: s.get(k) for k in (   # #327: a meta without the counters
             "text_rows", "text_msgs", "user_text", "assistant_text", "thinking", "tool_calls", "tool_results", "tool_errors")},
                 "subagents": [self._session_row(k) for k in kids]}
+        if gone:
+            out["note"] = (f"no resume command: the transcript is not on {s['machine']} any more (deleted, or archived there: "
+                           f"relic5 unarchive {s['sid']})")
         from . import session_readings as SR
         reads = SR.of(self.parts.root, s["sid"])
         out["reading"] = reads[0] if reads else None

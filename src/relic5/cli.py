@@ -517,12 +517,10 @@ def _main(argv: list[str] | None = None) -> None:
         weeks = [w for w in (_opt(rest, "--weeks", "") or "").split(",") if w]
         known = None
         if "--all" not in rest:   # sessions some machine already holds are skipped (relic4-scan: import by session)
-            # every LIVE machine's sessions; the import's own parts/relic3-import must not count, or a re-run skips everything
             from .worker import HUB_ROOT   # RELIC5_HUB_ROOT (#286)
             from . import hubssh
             HUB = hubssh.need()
-            q = (f"COPY (SELECT DISTINCT sid FROM read_parquet('{HUB_ROOT}/parts/*/meta/sessions.parquet', filename = true) "
-                 "WHERE sid IS NOT NULL AND filename NOT LIKE '%-import/%') TO '/dev/stdout' (FORMAT csv, HEADER false)")
+            q = f"COPY ({importer.known_sql(f'{HUB_ROOT}/parts')}) TO '/dev/stdout' (FORMAT csv, HEADER false)"
             known = set(sp.run(["ssh", "-o", "BatchMode=yes", HUB, f'duckdb -c "{q}"'],
                                capture_output=True, text=True, check=True).stdout.split())
             print(f"known sessions on the hub: {len(known):,}")

@@ -64,6 +64,18 @@ def test_convert_truth_keeps_unknown_sessions(tmp_path):
     assert r == [("gone-1", ["jsonl-truth-import"], ["a@black:/x.jsonl:3"], None)]
 
 
+def test_an_import_takes_the_sessions_no_live_machine_has_messages_of(root):
+    """A session that a machine names only because of its subagents (n_rows = 0, relic4-scan #156) is not held there."""
+    from conftest import META_COLS, meta, write_parquet
+    types = {k: "BIGINT" for k in META_COLS[11:]} | {"n_rows": "BIGINT", "months": "VARCHAR[]"}
+    rows = {"aaa": [meta("held-1"), {**meta("named-1"), "n_rows": 0}, {**meta("held-2"), "n_rows": 0}], "bbb": [meta("held-2")],
+            "old-import": [meta("imported-1")]}
+    for machine, r in rows.items():
+        write_parquet(f"{root}/parts/{machine}/meta/sessions.parquet", META_COLS, r, types=types)
+    known = {s for s, in duckdb.connect().execute(importer.known_sql(f"{root}/parts")).fetchall()}
+    assert {"held-1", "held-2"} <= known and not known & {"named-1", "imported-1"}
+
+
 def test_relic3_link_resolver(tmp_path, root):
     from relic5.query import Relic5
     from conftest import COLS, row, write_parquet
