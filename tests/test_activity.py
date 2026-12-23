@@ -105,7 +105,8 @@ def test_a_real_machine_beats_a_one_time_import(root):
 
 def test_a_machine_with_the_file_beats_one_that_deleted_it(root):
     """relic4-scan #146 and #156: relic-scan keeps the row of a deleted session (copies = 0) and gives one to a session it
-    knows only from its subagents (n_rows = 0 too). Such a row must not hide the machine that still has the file."""
+    knows only from its subagents (n_rows = 0 too). Such a row must not hide the machine that still has the file, nor an
+    import that is the only place with the messages."""
     import duckdb
     from conftest import META_COLS, meta, write_parquet
     from relic5.query import Relic5
@@ -113,8 +114,9 @@ def test_a_machine_with_the_file_beats_one_that_deleted_it(root):
     types = {k: "BIGINT" for k in ("n_rows", "copies", *META_COLS[11:])} | {"months": "VARCHAR[]"}
     left = lambda sid, n_rows: {**meta(sid), "copies": 0, "n_rows": n_rows}
     for machine, rows in {
-        "aaa": [left("s1-aaaa", 10), left("both-gone", 0), left("only-left", 0)],     # the first by name
+        "aaa": [left("s1-aaaa", 10), left("both-gone", 0), left("only-left", 0), left("imported", 0), left("imported-too", 3)],
         "bbb": [left("both-gone", 7), {**meta("s2-bbbb"), "copies": 2}],
+        "old-import": [{**meta("imported"), "copies": None, "n_rows": 80}, {**meta("imported-too"), "copies": None, "n_rows": 80}],
     }.items():
         write_parquet(f"{root}/parts/{machine}/meta/sessions.parquet", cols, rows, types=types)
     r = Relic5(root, duckdb.connect())
@@ -123,7 +125,9 @@ def test_a_machine_with_the_file_beats_one_that_deleted_it(root):
     assert (rows["both-gone"]["machine"], rows["both-gone"]["n_rows"]) == ("bbb", 7)      # rows over none
     assert rows["only-left"]["machine"] == "aaa"
     assert rows["s2-bbbb"]["machine"] == "bbb"                             # two with a file: the first by name, as before
-    assert len(rows) == 5
+    assert (rows["imported"]["machine"], rows["imported"]["n_rows"]) == ("old-import", 80)        # its messages are there only
+    assert rows["imported-too"]["machine"] == "aaa"                        # a real machine that has read it over an import
+    assert len(rows) == 7
 
 
 def test_repair_meta_fills_an_imports_counters(root):

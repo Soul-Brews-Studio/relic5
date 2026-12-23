@@ -188,7 +188,7 @@ def usage(relic: Any, by: str = "month", group: str = "engine", since: str | Non
             totals[k] = totals.get(k, 0) + (r.get(k) or 0)
     return {"by": by, "group": group, "rows": out, "totals": totals, "first": out[0]["period"] if out else None,
             "note": "sessions counted in the period they started (Bangkok), only those with a message or a tool call; "
-                    "empty_sessions = placeholders with every counter 0 (e.g. jsonl-truth-import shells); typed = the human's "
-                    "messages; tool_errors = tool results flagged as errors (is_error: a failed command, a refused edit); "
+                    "empty_sessions = every counter 0 (e.g. jsonl-truth-import shells, or a session of which only the subagents "
+                    "are left); typed = the human's messages; tool_errors = tool results flagged as errors (is_error: a failed command, a refused edit); "
                     + ("tokens: summed over the sessions that carry them (tokens_known); the others have none in their "
                        "transcript, or were indexed before relic-scan read them" if toks else "model names and token counts are not extracted yet")}

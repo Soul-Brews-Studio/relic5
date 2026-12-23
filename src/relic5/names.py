@@ -73,13 +73,14 @@ def build_homes(root: str, con: "duckdb.DuckDBPyConnection", parts: "Parts") -> 
 
 
 def titles(con: "duckdb.DuckDBPyConnection", parts: "Parts") -> dict[str, str]:
-    """Rule 1: the host's own title (relic-scan PR #37: the newest Claude custom-title), when the meta carries it."""
+    """Rule 1: the host's own title (relic-scan PR #37: the newest Claude custom-title), when the meta carries it. A machine
+    that deleted the session keeps the title of its last copy, so the copy that goes on longest says it."""
     from .parts import sql_list
     fs = parts.meta()
     have = [f for f in fs if "title" in {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{f}')").fetchall()}]
     if not have:
         return {}
-    return {s: t.strip() for s, t in con.execute(f"""SELECT sid, any_value(title) FROM read_parquet({sql_list(have)}, union_by_name = true)
+    return {s: t.strip() for s, t in con.execute(f"""SELECT sid, arg_max(title, coalesce(last_ts, '')) FROM read_parquet({sql_list(have)}, union_by_name = true)
                                                      WHERE title IS NOT NULL AND trim(title) <> '' GROUP BY sid""").fetchall()}
 
 
