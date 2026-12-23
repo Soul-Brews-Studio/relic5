@@ -196,6 +196,39 @@ def rollout(home, n, zst=False, **payload):
     return sid, f"{p}.zst" if zst == "named" else str(p)
 
 
+@pytest.mark.parametrize("how", ["an older codex", "packed", "of a fork that is gone", "without its own first line", "its second line is half written"])
+def test_a_codex_fork_that_says_it_behind_its_own_line(world, how):
+    """A fork's file begins with its own first line, and then comes the whole old session, its first line as well. An older Codex wrote no forked_from_id.
+    A file that lost its own first line begins with the old one's."""
+    e, src, scan, hub = world
+    home = type(hub)(e["HOME"])
+    nobody(e, src)
+    (one, p1), (fork, p2), (other, p3) = rollout(home, 1), rollout(home, 2), rollout(home, 3)
+    lines = [open(p2).read(), open(p1).read(), json.dumps({"type": "turn_context", "payload": {"cwd": "/w"}}) + "\n"]
+    with open(p3, "a") as f:                             # it only speaks of the listed one
+        f.write(json.dumps({"type": "event_msg", "payload": {"type": "session_meta", "id": one}}) + "\n")
+    if how == "without its own first line":
+        lines.pop(0)
+    if how == "of a fork that is gone":
+        lines.insert(1, lines[1].replace(one, f"{CODEX}9"))
+    if how == "its second line is half written":
+        lines = [lines[0].replace('"cwd"', f'"forked_from_id": "{one}", "cwd"'), lines[1][:60]]
+    with open(p2, "w") as f:
+        f.writelines(lines)
+    if how == "packed":
+        duckdb.sql(f"COPY (SELECT * FROM read_csv('{p2}', columns={{'l': 'VARCHAR'}}, sep='\x01', quote='', escape='', header=false)) TO '{p2}.zst' (FORMAT csv, HEADER false, DELIMITER '\x01', QUOTE '', ESCAPE '', COMPRESSION zstd)")
+        os.remove(p2)
+        p2 += ".zst"
+    rows = [{**row(t, sid, D + f"1{n}:00:00.000Z", p), "engine": "codex"} for n, (t, sid, p) in enumerate(((WORD, one, p1), (f"{WORD} again", fork, p2), ("hello", other, p3)))]
+    pq(f"{src}/text/2026-10.parquet", COLS, rows)
+    scanned_as_cut(src, scan)
+    sessions(scan, *(session(s, engine="codex", title=t) for s, t in ((one, WORD), (fork, WORD), (other, "fine"))))
+    listed(e, one + "\n")
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"], r.stderr
+    assert " sessions=2 forks=0 " in r.stdout and "unclear=" not in r.stdout, r.stdout
+
+
 def test_a_codex_session_says_in_its_first_line_where_it_comes_from(world):
     e, src, scan, hub = world
     home = type(hub)(e["HOME"])

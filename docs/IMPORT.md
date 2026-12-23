@@ -128,14 +128,17 @@ and offsite copy from before still hold what they held.
 - the list cannot be read, or its folder cannot be entered; it is a pipe; `RELIC5_SKIP_FILE` names a file that is not there;
 - a line is no session id, or the word is in the names of more than 20 sessions;
 - there is no session table: run `relic-scan run`;
-- `~/.relic-scan` lacks a month in which a listed session wrote, or has no row of it there any more: the index is a new one, and
-  the transcript is gone. The parts, or the hub, still have such rows. Only relic-scan's month says which fork took messages
-  along. `relic-scan run` does not make it again: put the file back, or bring the rows of the older index in (`relic-scan
-  carry`). If they are gone for good, say so once with `RELIC5_SKIP_LOST="2026-10"` before the command, and list the forks of
-  the session as well: nobody can find them any more. The word is remembered for the sessions that need it then;
-- the transcript of a listed session is gone, and there is a fork of it that no push has seen yet. It can have messages from after
-  the last `relic-scan run`, which look like the fork's own. The push names it: list it too. If you know that it has none of
-  those, `RELIC5_SKIP_LOST` with the month lets it go, without the messages that are known to be of the listed one;
+- `~/.relic-scan` lacks a month in which a listed session wrote, or has no row of it there any more, or only what its subagents
+  wrote: the index is a new one, and the transcript is gone. The parts, or the hub, still have such rows. Only relic-scan's month
+  says which fork took messages along. `relic-scan run` does not make it again: put the file back, or bring the rows of the older
+  index in (`relic-scan carry`). If they are gone for good, say so once with `RELIC5_SKIP_LOST="2026-10"` before the command, and
+  list the forks of the session as well: nobody can find them any more. The word is remembered for that month of those sessions.
+  (Has relic-scan no month at all, then no word helps: move `~/.relic-scan` away and run `relic-scan run`);
+- the transcript of a listed session is gone, or only an older copy of it is left in another home, and somebody went on in a fork
+  of it that no push has seen yet. That fork can have messages from after the last `relic-scan run`, which look like its own. The
+  push names it: list it too. If you know that it has none of those, `RELIC5_SKIP_LOST` with the month lets it go, without the
+  messages that are known to be of the listed one. A word that you gave earlier, for a lost month, is no answer to this. (A fork
+  that was made from one that an earlier push has seen is no question: it has no more than that one);
 - the hub knows sessions under a listed one that this machine has lost sight of. It names them: list them too;
 - it cannot write down who is held back, or what it wrote down is gone;
 - no python with DuckDB here or on the hub, or the hub is an `s3://` address.
@@ -150,10 +153,10 @@ every time (`unmatched=`), since it may be a typing error, or a session of which
   id of its own, and nothing in it says who began it. List it as well.
 - The session that carries out its plan ("Yes, clear context and ..."): it begins with the whole plan. The push names it
   (`plans=`) and sends it. List it as well.
-- A Codex fork or sub-agent whose transcript was deleted before the first push with the list: only its first line said whose
-  it is. The push counts such transcripts (`unclear=`).
-- The forks of a session that you list when everything of it is gone, here and on the hub: nothing says any more what they have
-  of it. List them as well.
+- A Codex fork or sub-agent whose transcript was deleted before the first push with the list: only its first lines said whose
+  it is. The push counts such transcripts (`unclear=`). A fork that names no other session there is sent, and not counted.
+- The forks of a session that you list when everything of it is gone, here and on the hub, or when a new index of relic-scan has
+  found only a part of it, like an older copy in another home: nothing says any more what they have of it. List them as well.
 - What others wrote about it: a session that read it, or searched for it, has that text in its own rows. So do commit
   messages, the vault notes and memory notes that do not have its id in them, and the backup of the Discord channel in which a
   bot's session talked.

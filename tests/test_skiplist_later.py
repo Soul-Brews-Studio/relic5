@@ -2,6 +2,7 @@
 Codex archives one, and an older relic-scan forgets with them. And what else a second independent check of the skip list found.
 Same made-up world as in test_skiplist.py."""
 import json, os, re, shutil, subprocess, time
+from datetime import datetime
 
 import duckdb
 import pytest
@@ -106,6 +107,131 @@ def test_a_fork_made_since_the_last_push_of_a_session_that_is_gone(world, left, 
         assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
 
 
+@pytest.mark.parametrize("parts_are", ["cut again", "older"])
+@pytest.mark.parametrize("folder", ["its own", "the project's"])
+def test_an_index_that_has_only_what_a_subagent_wrote(world, folder, parts_are):
+    """The transcript is deleted, and that of its subagent is not; the index is a new one. What a subagent wrote has the id of its session. That does
+    not say that the index has read the session itself, and so nothing says whose the messages in the fork are."""
+    e, src, scan, hub = world
+    forked(src, scan, MAIN, FORK)
+    at = "/home/x/.claude/projects/-p/" + (f"{MAIN}/subagents/agent-a9c4830000000001.jsonl" if folder == "its own" else "agent-a9c48301.jsonl")       # an older Claude Code
+    left = [*(message(i, FORK) for i in range(9)), row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z"), row(f"{WORD} sub", MAIN, D + "10:03:00.000Z", at)]
+    scanned(scan, left)
+    if parts_are == "cut again":
+        pq(f"{src}/text/2026-10.parquet", COLS, left)
+    sessions(scan, session(FORK, title=f"{WORD} title (Branch)"), session("a9c4830000000001", parent_sid=MAIN), session(OTHER))
+    listed(e)
+    for _ in range(2):
+        refused(push(e), "has no row of 1 sessions that stay here, or only what a subagent wrote, though the parts have some")
+    listed(e, f"{MAIN}\n{FORK}\n")                       # as the page says
+    r = push(dict(e, RELIC5_SKIP_LOST="2026-10"))
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"], r.stderr
+
+
+@pytest.mark.parametrize("because", ["of the month before", "it is there", "an earlier push knew it", "its rows are in a file called agent", "its row names no file"])
+def test_a_month_in_which_only_a_subagent_wrote(world, because):
+    """The index has read the session itself, and there is nothing to ask: its own messages are of the month before; or its transcript is there, and has none;
+    or an earlier push has marked them; or it has a subagent's file for itself, in the project's folder; or nobody can say which file it has."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    sub = f"/home/x/.claude/projects/-p/{MAIN}/subagents/agent-a9c4830000000001.jsonl"
+    rest = [row(f"{WORD} sub", MAIN, D + "10:03:00.000Z", sub), row("hello", OTHER, D + "10:00:30.000Z")]
+    listed(e)
+    if because == "an earlier push knew it":
+        pq(f"{src}/text/2026-10.parquet", COLS, [row(f"{WORD} its own", MAIN, D + "10:00:00.000Z"), *rest])
+        scanned_as_cut(src, scan)
+        assert push(e).returncode == 0
+    if because == "of the month before":
+        pq(f"{src}/text/2026-09.parquet", COLS, [row(f"{WORD} its own", MAIN, "2026-09-30T10:00:00.000Z"), row("september", OTHER, "2026-09-10T10:00:00.000Z")])
+    if because == "its rows are in a file called agent":
+        listed(e, "agent-a9c4830000000001\n")
+        rest[0] = row(f"{WORD} sub", "a9c4830000000001", D + "10:03:00.000Z", "/home/x/.claude/projects/-p/agent-a9c4830000000001.jsonl")
+    if because == "its row names no file":
+        rest.append({**row(f"{WORD} its own", MAIN, D + "10:00:00.000Z"), "src_path": None})
+    pq(f"{src}/text/2026-10.parquet", COLS, rest)
+    scanned_as_cut(src, scan)
+    sessions(scan, *([session(MAIN)] if because == "it is there" else []), *([session("a9c4830000000001", parent_sid=MAIN)] if "called" not in because else []), session(OTHER))
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"], r.stderr
+
+
+@pytest.mark.parametrize("there", ["an older copy", "an older copy, and one that was resumed from it", "nothing older", "it was moved", "it is called otherwise",
+                                   "it is of another agent, and called after another id", "the table is of the scan before"])
+def test_what_is_still_there_of_a_transcript(world, there):
+    """It went on after the last scan, was forked, and was deleted. An older copy of it, in another home, has none of what it wrote last, and so a new fork is
+    asked about. One that was only moved has it all, though relic-scan goes on naming its old place. So has one of which the path is there, whatever its last time."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    resumed, gone = "0b0b0b0b-1111-4222-8333-444455556666", "older" in there
+    first, older, new, odd = (f"/home/x/{p}" for p in (f".claude/projects/-p/{MAIN}.jsonl", f".claude-old/projects/-p/{MAIN}.jsonl", f".claude/projects/-new/{MAIN}.jsonl", ".claude/projects/-p/letters.jsonl"))
+    odd = odd if there == "it is called otherwise" else f"/home/x/.other/{resumed}.jsonl" if "another agent" in there else ""
+    at = lambda s: f"/home/x/.claude/projects/-p/{s}.jsonl"    # noqa: E731
+    copies = [older] * there.startswith("an older") + [at(resumed)] * ("resumed" in there)
+    stands = lambda i: [odd] if odd else [first, *(p for p in copies if i < 3 or p != older)]    # noqa: E731
+
+    def files(*rows):
+        when = lambda i: int(datetime.fromisoformat(f"{D}10:{i:02d}:00+00:00").timestamp() * 1000)    # noqa: E731
+        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, last_ms BIGINT", [{"path": p, "engine": "claude", "file_sid": s, "last_ms": when(i)} for p, s, i in rows])
+    more = [row("the resumed one", resumed, D + "12:30:00.000Z")] * ("resumed" in there) + [row("hello", OTHER, D + "10:00:30.000Z")]
+    for step in ("before", "after"):
+        n = 5 if gone or step == "before" else 9         # what a scan has seen of it
+        theirs = [{**message(i, MAIN), "engine": "other" if "agent" in there else "claude", "src_path": stands(i)[0], "sources": [f"t@x:{p}:{i}" for p in stands(i)]} for i in range(n)]
+        fork = [] if step == "before" else [message(i, FORK) for i in range(9)] + [row("0f0f went on alone", FORK, D + "12:00:00.000Z")]
+        scanned(scan, [*theirs, *fork, *more])
+        pq(f"{src}/text/2026-10.parquet", COLS, [*({k: v for k, v in r.items() if k != "sources"} for r in theirs), *fork[n:], *more])
+        now = [(first, MAIN, 4)] if step == "before" or "table" in there else [(new, MAIN, 8)] if there == "it was moved" else []
+        files(*([(odd, "letters", 8)] if odd else now), *((p, MAIN if p == older else resumed, 2 if p == older else 30) for p in copies), *([(at(FORK), FORK, 59)] if fork else []))
+        sessions(scan, session(MAIN, copies=int(step == "before" or there != "nothing older")), *([session(FORK, title=f"{WORD} title (Branch)")] if fork else []), session(OTHER))
+        listed(e)
+        r = push(e)
+        if step == "after" and gone:
+            refused(r, f"List them too: {FORK};")
+        else:
+            assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
+    if not gone:
+        assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
+
+
+@pytest.mark.parametrize("way_out", ["the word", "the list"])
+def test_the_word_for_a_lost_month_is_no_answer_about_a_new_fork(world, way_out):
+    """It was given once, because relic-scan's file of the month was gone. A scan has made that again. Then the session was forked, and deleted: another question."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    theirs, hello = [message(i, MAIN) for i in range(5)], row("hello", OTHER, D + "10:00:30.000Z")
+    pq(f"{src}/text/2026-10.parquet", COLS, [*theirs, hello])
+    scanned_as_cut(src, scan)
+    sessions(scan, session(MAIN), session(OTHER))
+    listed(e)
+    assert push(e).returncode == 0
+    os.remove(f"{scan}/2026-10.parquet")
+    refused(push(e), "relic-scan has no 2026-10 in")
+    assert push(dict(e, RELIC5_SKIP_LOST="2026-10")).returncode == 0 and push(e).returncode == 0
+    fork = [message(i, FORK) for i in range(9)] + [row("0f0f went on alone", FORK, D + "12:00:00.000Z")]
+    pq(f"{src}/text/2026-10.parquet", COLS, [*fork, hello])
+    scanned(scan, [*theirs, *fork, hello])
+    sessions(scan, session(FORK), session(OTHER))
+    for word in ("", "2026-09"):
+        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"List them too: {FORK};")
+    if way_out == "the list":
+        listed(e, f"{MAIN}\n{FORK}\n")
+    for word in ("2026-10" if way_out == "the word" else "", ""):       # said now it is an answer, and once is enough
+        r = push(dict(e, RELIC5_SKIP_LOST=word))
+        assert r.returncode == 0, r.stderr
+    assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ([*("0f0f went on alone",), *(f"{WORD} message {i}" for i in range(5, 9)), "hello"] if way_out == "the word" else ["hello"])
+
+
+def test_relic_scan_has_no_month_at_all(world):
+    """No word helps there, so it says what does: an index made again, of what is still there."""
+    e, src, scan, hub = world
+    for m in ("2026-09", "2026-10"):
+        os.remove(f"{scan}/{m}.parquet")
+    listed(e)
+    for word in ("", "2026-09 2026-10"):
+        refused(push(dict(e, RELIC5_SKIP_LOST=word)), "Move that folder away and run relic-scan again")
+    scanned_as_cut(src, scan)
+    assert push(e).returncode == 0 and nothing_of_it(hub) == []
+
+
 def test_a_session_that_was_listed_when_it_was_gone(world):
     """No push with the list has seen it, and the index has no row of it. Its rows on the hub are proof enough that there is a question."""
     e, src, scan, hub = world
@@ -179,7 +305,8 @@ def test_what_no_scan_saw_of_a_session_whose_transcript_is_gone(world, line):
 @pytest.mark.parametrize("before", [False, True])
 def test_a_fork_that_was_made_from_a_known_one(world, first, before):
     """The listed transcript is gone. The first fork is known, and what it has of it is marked. One that goes on from the first fork's own lines
-    has no more of it than that. One without any of those (`before`) can be of the listed session itself."""
+    has no more of it than that. One without any of those (`before`) can be of the listed session itself. Has no push seen the first one, then that
+    is so for both, also when the first one is listed now: a line that both have can be the listed session's, from after the last scan."""
     e, src, scan, hub = world
     second = "2f2f2f2f-1111-4222-8333-444455556666"
     forked(src, scan, MAIN, FORK)
@@ -193,11 +320,11 @@ def test_a_fork_that_was_made_from_a_known_one(world, first, before):
         listed(e, f"{MAIN}\n{FORK}\n")
     alone, hello = row("the fork went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z")
     rows = [message(i, s) for i in range(9) for s in (MAIN, FORK, second)] + [alone, *([] if before else [{**alone, "sid": second}]), row("the second too", second, D + "13:00:00.000Z"), hello]
-    scanned(scan, rows)
+    scanned(scan, rows + [{**row(f"{WORD} in short", s, D + "10:00:00.000Z"), "ts": None} for s in (FORK, second)])        # (it has no time, so it can be of any of the three)
     pq(f"{src}/text/2026-10.parquet", COLS, [*(message(i, second) for i in range(9)), *rows[27:]])
     sessions(scan, session(FORK), session(second, title=f"{WORD} title (Branch 2)"), session(OTHER))
     r = push(e)
-    if before:
+    if before or first == "listed now":
         refused(r, f"List them too: {second};")
         return
     assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
@@ -205,25 +332,33 @@ def test_a_fork_that_was_made_from_a_known_one(world, first, before):
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello", *own, "the second too"] and "session 2f2f2f2f has messages of a listed one" in r.stderr
 
 
-@pytest.mark.parametrize("known_by", ["an earlier push", "the list", "nothing"])
+@pytest.mark.parametrize("known_by", ["an earlier push", "the list", "the list, and it has a summary", "nothing", "nothing, and it has a summary", "nothing, and one is in other words"])
 def test_a_fork_without_a_line_of_its_own(world, known_by):
-    """Nobody went on in it. When the listed transcript is gone, such a fork is asked about like another, but never again once a push knows it."""
+    """The listed transcript is gone. A fork in which nobody went on has nothing but messages that are known to be of it: nothing of it goes, and
+    nobody is asked. When someone does go on in it, it is known. A line without a time can be anybody's."""
     e, src, scan, hub = world
     nobody(e, src)
     theirs, hello = [message(i, MAIN) for i in range(9)], row("hello", OTHER, D + "10:00:30.000Z")
-    copied = [message(i, FORK) for i in range(9)]
+    copied = [message(i, FORK, WORD if i != 3 or "other words" not in known_by else f"{WORD} rewritten") for i in range(9)]
     for step in ("before", "after"):
         rows = [*theirs, *(copied if step == "after" or known_by == "an earlier push" else []), hello]
         pq(f"{src}/text/2026-10.parquet", COLS, rows)
-        scanned(scan, rows)
+        scanned(scan, rows + ([{**row(f"{WORD} in short", FORK, D + "10:00:00.000Z"), "ts": None}] if step == "after" and "summary" in known_by else []))
         sessions(scan, *([session(MAIN)] if step == "before" else []), *([session(FORK, title=f"{WORD} (Branch)")] if len(rows) > 10 else []), session(OTHER))
-        listed(e, f"{MAIN}\n{FORK}\n" if (step, known_by) == ("after", "the list") else f"{MAIN}\n")
+        on_the_list = step == "after" and known_by.startswith("the list")
+        listed(e, f"{MAIN}\n{FORK}\n" if on_the_list else f"{MAIN}\n")
         r = push(e)
-        if (step, known_by) == ("after", "nothing"):
+        if (step, known_by) == ("after", "nothing, and it has a summary"):
             refused(r, f"List them too: {FORK};")
-        else:
-            assert r.returncode == 0 and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"], r.stderr
-            assert f" forks={int((known_by == 'an earlier push'))} " in r.stdout and ("List it as well" in r.stderr) == (known_by == "an earlier push")
+            return
+        forks = known_by == "an earlier push" or step == "after" and not on_the_list
+        assert r.returncode == 0 and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"], r.stderr
+        assert f" forks={int(forks)} " in r.stdout and ("List it as well" in r.stderr) == forks
+    rows.append(row("someone went on in it", FORK, D + "14:00:00.000Z"))
+    pq(f"{src}/text/2026-10.parquet", COLS, rows)
+    scanned(scan, rows)
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello", *(["someone went on in it"] if forks else [])], r.stderr
 
 
 def test_a_known_fork_in_a_month_that_came_later(world):
@@ -308,14 +443,14 @@ def test_parts_that_are_older_than_the_index(world):
     listed(e)
     scanned(scan, [message(i, FORK) for i in range(9)] + [row("hello", OTHER, D + "10:00:30.000Z")])
     for _ in range(2):
-        refused(push(e), "has no row of 1 sessions that stay here, though the parts have some")
+        refused(push(e), "has no row of 1 sessions that stay here, or only what a subagent wrote, though the parts have some")
     for word, args in (("2026-09, 2026-10", ["-n"]), ("", []), ("", [])):      # it is gone for good: a person says that once
         r = push(dict(e, RELIC5_SKIP_LOST=word), *args)
         assert r.returncode == 0, r.stderr
     assert duckdb.sql(f"SELECT count(*) FROM '{hub}/relic5/parts/m5/text/2026-10.parquet' WHERE sid = '{MAIN}'").fetchone() == (0,)
     listed(e, f"4c1d0e5f\n{FORK}\n")                     # and says it of the one that was asked for
     scanned(scan, [row("hello", OTHER, D + "10:00:30.000Z")])
-    refused(push(e), "has no row of 1 sessions that stay here, though the parts have some")
+    refused(push(e), "has no row of 1 sessions that stay here, or only what a subagent wrote, though the parts have some")
 
 
 @pytest.mark.parametrize("table", [["2026-09"], None])
@@ -394,7 +529,7 @@ def codex_rows(src, scan, files, theirs):
     sessions(scan, *[session(sid, engine="codex", title=WORD if n in theirs else "fine") for n, (sid, _) in enumerate(files)])
 
 
-@pytest.mark.parametrize("to,remembered", [("archived", True), ("archived", False), ("packed there", False), ("deleted", True), ("brought back", False)])
+@pytest.mark.parametrize("to,remembered", [("archived", True), ("archived", False), ("packed there", False), ("deleted", True), ("brought back", False), ("emptied, and a copy has it", False)])
 def test_codex_transcripts_that_were_put_away(world, to, remembered):
     """`codex archive` moves a session and all its sub-agents, and relic-scan goes on naming the old place."""
     e, src, scan, hub = world
@@ -415,11 +550,35 @@ def test_codex_transcripts_that_were_put_away(world, to, remembered):
                 f"{away}/{os.path.basename(p)}.zst", header=False, quotechar="", escapechar="", sep="\x01", compression="zstd")
         elif to == "deleted":
             os.remove(p)
+        elif to.startswith("emptied"):
+            shutil.copy(p, scan)
+            open(p, "w").close()
         else:
             shutil.move(p, away)
+    if to.startswith("emptied"):
+        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid", [{"path": f"{scan}/{os.path.basename(p)}", "engine": "codex", "file_sid": sid} for sid, p in files[:3]])
     r = push(e)
     assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["not of it 3"], r.stderr
     assert "unmatched=0 sessions=3 " in r.stdout and "unclear" not in r.stdout
+
+
+@pytest.mark.parametrize("ids", [(0, 1), (0, 2), (0, 1, 2)])
+def test_a_codex_fork_that_was_on_the_list_itself(world, ids):
+    """Its id goes off the list when its transcript is gone: it is of the other listed one still, and only an earlier push can have seen that."""
+    e, src, scan, hub = world
+    home = home_of(e, hub)
+    nobody(e, src)
+    files = [rollout(home, 0), rollout(home, 1, forked_from_id=f"{CODEX}0"), rollout(home, 2, source={"subagent": {"thread_spawn": {"parent_thread_id": f"{CODEX}1"}}}), rollout(home, 3)]
+    codex_rows(src, scan, files, {0, 1, 2})
+    listed(e, "".join(f"{CODEX}{n}\n" for n in ids))
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and " sessions=3 " in r.stdout, r.stdout + r.stderr
+    for n in (1, 2):
+        os.remove(files[n][1])
+    listed(e, f"{CODEX}0\n")
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["not of it 3"], r.stderr
+    assert "unmatched=0 sessions=3 " in r.stdout and "unclear" not in r.stdout, r.stdout
 
 
 @pytest.mark.parametrize("remembered", [True, False])
@@ -462,6 +621,9 @@ def test_a_codex_session_that_says_it_in_another_field(world):
     assert r.returncode == 0 and nothing_of_it(hub) == [] and late[0] not in str(everything(hub)), r.stderr
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["not of it 3", "not of it 4"]
     assert "sessions=4 forks=0 text=3" in r.stdout and " unclear=2\n" in r.stdout and "2 Codex transcripts are gone, or cannot be read, or do not say which session began them" in r.stderr
+    listed(e, f"{CODEX}0\n{CODEX}3\n")       # it stays here itself now, so whose it is is no question any more
+    r = push(e)
+    assert r.returncode == 0 and "sessions=5 forks=0 text=4" in r.stdout and " unclear=1\n" in r.stdout, r.stdout + r.stderr
 
 
 def in_its_scratchpad(e, src, scan):
@@ -798,6 +960,37 @@ def test_a_copy_of_a_line_that_only_its_path_ties_to_the_list(world):
         assert (hub / "relic5/readings/m5.jsonl").read_text() == reading("2026-10-15 16:45-17:00 15m", "before")        # it wrote at 17:00 in Bangkok
 
 
+@pytest.mark.parametrize("left", ["the fork's copy", "nothing"])
+def test_a_subagent_was_listed_together_with_its_session(world, left):
+    """The session goes off the list, the subagent stays on it, and its transcript is gone by then. While both were listed, its line was the session's as well."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    (src / "report/readings.jsonl").write_text(reading("2026-10-15 16:45-17:00 15m", "before") + reading("2026-10-15 17:00-17:15 15m", f"{WORD} quarter"))
+    agent = "a9c4830000000001"
+    its = row(f"{WORD} of the subagent", MAIN, D + "10:00:00.000Z", f"/home/x/.claude/projects/-p/{MAIN}/subagents/agent-{agent}.jsonl")
+    copy = row(its["text"], FORK, its["ts"])
+    rest = [row("alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z"), row("its session", MAIN, D + "11:00:00.000Z")]
+    pq(f"{src}/text/2026-10.parquet", COLS, [its, copy, *rest])
+    scanned_as_cut(src, scan)
+    sessions(scan, session(MAIN, title="fine"), session(agent, parent_sid=MAIN), session(FORK), session(OTHER))
+    listed(e, f"{MAIN}\nagent-{agent}\n")
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["alone", "hello"], r.stderr
+    anew(hub)
+    pq(f"{src}/text/2026-10.parquet", COLS, [copy, *rest] if left == "the fork's copy" else rest)
+    if left == "nothing":                                # (is only the fork's copy left, then relic-scan has lost that too: it has it in the parts alone)
+        scanned_as_cut(src, scan)
+    else:
+        scanned(scan, rest)
+    sessions(scan, session(MAIN, title="fine"), session(FORK), session(OTHER))
+    listed(e, f"agent-{agent}\n")
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["alone", "hello", "its session"], r.stdout + r.stderr
+    assert (hub / "relic5/readings/m5.jsonl").read_text() == reading("2026-10-15 16:45-17:00 15m", "before")
+    assert re.findall(r"session (\w{8}) has messages of a listed one", r.stderr) == ["0f0f0f0f"]          # and not its session, which goes with its title
+    assert duckdb.sql(f"SELECT title FROM '{hub}/relic5/parts/m5/meta/sessions.parquet' WHERE sid = '{MAIN}'").fetchall() == [("fine",)]
+
+
 def test_a_month_on_the_hub_with_fewer_columns(world):
     """From an extractor that did not cut a long message into pieces yet. Its rows are put aside as they are, and those of the next month file with them."""
     e, src, _, hub = world
@@ -862,6 +1055,28 @@ def test_only_the_session_that_was_resumed_from_an_old_one_is_listed(world, firs
     assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello", "its subagent", "the old one went on"]
     assert f" unmatched=0 sessions={1 if went_on else 0} forks=1 text={3 if went_on else 2} " in r.stdout and f"session {old[:8]} has messages of a listed one" in r.stderr
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_a_resumed_session_begins_with_lines_of_the_month_before(world, both):
+    """The listed one wrote nothing itself in that month. Its file begins with what the old one wrote there (and in this month: `both`), so those lines stay here too."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    old, new = "0a0a0a0a-1111-4222-8333-444455556666", "0b0b0b0b-1111-4222-8333-444455556666"
+    at = lambda s: f"/home/x/.claude/projects/-p/{s}.jsonl"    # noqa: E731
+    before = [{**row(f"{WORD} {n}", old, f"2026-09-30T10:0{n}:00.000Z", at(old)), "sources": [f"t@x:{at(s)}:{n}" for s in (old, new)]} for n in (1, 2)]
+    before.append(row("the old one went on", old, "2026-09-30T11:00:00.000Z", at(old)))
+    after = [row(f"{WORD} 3", new, D + "10:03:00.000Z", at(new)), row("hello", OTHER, D + "10:00:30.000Z")]
+    after += [{**row(f"{WORD} 2b", old, D + "10:02:00.000Z", at(old)), "sources": [f"t@x:{at(s)}:9" for s in (old, new)]}] if both else []
+    pq(f"{src}/text/2026-09.parquet", COLS, [{k: v for k, v in r.items() if k != "sources"} for r in before])
+    pq(f"{src}/text/2026-10.parquet", COLS, [{k: v for k, v in r.items() if k != "sources"} for r in after])
+    scanned(scan, before, "2026-09")
+    scanned(scan, after)
+    sessions(scan, session(old, months=["2026-09", "2026-10"][:1 + both]), session(new, title=WORD, months=["2026-09", "2026-10"]), session(OTHER))
+    listed(e, new + "\n")
+    r = push(e)
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and f" sessions=1 forks=1 text={3 + both} " in r.stdout, r.stdout + r.stderr
+    assert texts(hub / "relic5/parts/m5/text/2026-09.parquet") == ["the old one went on"] and "session 0a0a0a0a has messages of a listed one" in r.stderr
 
 
 @pytest.mark.parametrize("by", ["session", "file"])
