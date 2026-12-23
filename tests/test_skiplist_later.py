@@ -2,7 +2,6 @@
 Codex archives one, and an older relic-scan forgets with them. And what else a second independent check of the skip list found.
 Same made-up world as in test_skiplist.py."""
 import json, os, re, shutil, subprocess, time
-from datetime import datetime
 
 import duckdb
 import pytest
@@ -44,7 +43,7 @@ def test_a_fork_after_the_listed_transcript_is_deleted(world, kept, remembered):
     sessions(scan, session(FORK, title=f"{WORD} title (Branch)"), session(OTHER))
     if not remembered:                                   # no push with the list has seen this fork, and maybe no scan the end of the transcript
         refused(push(e), f"List them too: {FORK};")
-    r = push(dict(e, RELIC5_SKIP_LOST="" if remembered else "2026-09 2026-10"))
+    r = push(dict(e, RELIC5_SKIP_LOST="" if remembered else FORK))
     assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
     assert "unmatched=0 sessions=1 forks=1 " in r.stdout and "session 0f0f0f0f has messages of a listed one" in r.stderr and "typing error" not in r.stderr
 
@@ -93,15 +92,22 @@ def test_a_fork_made_since_the_last_push_of_a_session_that_is_gone(world, left, 
         scanned(scan, [*(message(i, FORK) for i in range(9)), *alone, row(f"{WORD} sub", MAIN, D + "10:03:00.000Z", f"/home/x/.claude/projects/-p/{MAIN}/subagents/agent-a1.jsonl")])
     if left == "a message in other words":               # the new relic-scan writes some of them in another way, or without a word
         scanned(scan, [*(message(i, FORK) for i in range(8)), {**message(8, FORK), "text": None}, *alone])
+    why = f"a transcript of a listed session is gone, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};"
     for _ in range(2):
-        refused(push(e), "the transcript of a listed session is gone, and a fork that no push has seen yet has messages of it in 2026-10. "
-                         f"It can have more than relic-scan ever saw there, and nobody can say which (docs/IMPORT.md). List them too: {FORK};")
+        refused(push(e), why)
     if way_out == "the list":
         listed(e, f"4c1d0e5f\n{FORK}\n")
-        r = push(e)
-        assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"], r.stderr
-        listed(e)                                        # and now it is one that a push has seen
-    for word in ("2026-10" if way_out == "the word" else "", ""):
+        for args in (["-n"], []):
+            r = push(e, *args)
+            assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
+            listed(e)                                    # it comes off the list again, and nobody has said anything about what it has
+            refused(push(e), why)
+            listed(e, f"4c1d0e5f\n{FORK}\n")
+        assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"]
+        return
+    assert push(dict(e, RELIC5_SKIP_LOST=FORK), "-n").returncode == 0           # a look at what would go is no answer
+    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10 1f1f1f1f")), why)             # nor is a word about something else
+    for word in ("0F0F0F0F", ""):                                               # once is enough
         r = push(dict(e, RELIC5_SKIP_LOST=word))
         assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 text=9 " in r.stdout and "session 0f0f0f0f has messages of a listed one" in r.stderr, r.stdout + r.stderr
         assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
@@ -155,46 +161,82 @@ def test_a_month_in_which_only_a_subagent_wrote(world, because):
     assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"], r.stderr
 
 
-@pytest.mark.parametrize("there", ["an older copy", "an older copy, and one that was resumed from it", "nothing older", "it was moved", "it is called otherwise",
-                                   "it is of another agent, and called after another id", "the table is of the scan before"])
-def test_what_is_still_there_of_a_transcript(world, there):
-    """It went on after the last scan, was forked, and was deleted. An older copy of it, in another home, has none of what it wrote last, and so a new fork is
-    asked about. One that was only moved has it all, though relic-scan goes on naming its old place. So has one of which the path is there, whatever its last time."""
+RESUMED = "0b0b0b0b-1111-4222-8333-444455556666"
+HOME = "/home/x/.claude/projects/-p"
+FIRST, ELSEWHERE, MOVED = f"{HOME}/{MAIN}.jsonl", f"/home/x/.claude-old/projects/-p/{MAIN}.jsonl", f"/home/x/.claude/projects/-new/{MAIN}.jsonl"
+
+
+@pytest.mark.parametrize("left,remembered", [
+    ("nothing", True), ("an older copy", True), ("an older copy, and what its subagent wrote since", True), ("an older copy, and what its subagent wrote since", False),
+    ("an older copy, and one that was resumed from it", True), ("a copy as long as the last scan", True), ("a copy as long as the last scan", False), ("a copy that is newer than the last scan", True),
+    ("the first one, and not a copy that nobody has read", True), ("the first one, which stayed behind", False), ("it was emptied", True)])
+def test_a_copy_does_not_say_what_the_first_one_had(world, left, remembered):
+    """The session went on after the last scan, was forked, and its transcript was deleted. Whatever else is left of it: what it wrote last
+    stands in the fork alone, and looks like the fork's own."""
     e, src, scan, hub = world
     nobody(e, src)
-    resumed, gone = "0b0b0b0b-1111-4222-8333-444455556666", "older" in there
-    first, older, new, odd = (f"/home/x/{p}" for p in (f".claude/projects/-p/{MAIN}.jsonl", f".claude-old/projects/-p/{MAIN}.jsonl", f".claude/projects/-new/{MAIN}.jsonl", ".claude/projects/-p/letters.jsonl"))
-    odd = odd if there == "it is called otherwise" else f"/home/x/.other/{resumed}.jsonl" if "another agent" in there else ""
-    at = lambda s: f"/home/x/.claude/projects/-p/{s}.jsonl"    # noqa: E731
-    copies = [older] * there.startswith("an older") + [at(resumed)] * ("resumed" in there)
-    stands = lambda i: [odd] if odd else [first, *(p for p in copies if i < 3 or p != older)]    # noqa: E731
+    listed(e)
+    hello, own = row("hello", OTHER, D + "10:00:30.000Z"), row("0f0f went on alone", FORK, D + "12:00:00.000Z")
+    copy = {"an older": 3, "a copy as": 5, "a copy that": 7, "the first one, and": 5, "the first one, which": 5}
+    copied = next((n for k, n in copy.items() if left.startswith(k)), 0)
+    known = max(5, copied)                               # how many of its nine messages relic-scan has read
+    stands = lambda i: [FIRST] * (i < 5) + [ELSEWHERE] * (i < copied and "nobody" not in left)      # noqa: E731
+    theirs = [{**message(i, MAIN), "sources": [f"t@x:{p}:{i + 1}" for p in stands(i)]} for i in range(known)]
+    for step in ("before", "after") if remembered else ("after",):
+        n = 5 if step == "before" else known
+        fork = [] if step == "before" else [*(message(i, FORK) for i in range(9)), own]
+        scanned(scan, [*theirs[:n], *fork, hello])
+        pq(f"{src}/text/2026-10.parquet", COLS, [*({k: v for k, v in r.items() if k != "sources"} for r in theirs[:n]), *fork[n:], hello])
+        first = [(FIRST, MAIN, 0 if left == "it was emptied" and step == "after" else 5)] if step == "before" or left.startswith("the first") or "emptied" in left else []
+        there = [(ELSEWHERE, MAIN, copied)] if copied and not (step == "after" and left.startswith("the first")) else []
+        there += [(f"{HOME}/{MAIN}/subagents/agent-a9c4830000000001.jsonl", MAIN, 99)] * ("subagent" in left) + [(f"{HOME}/{RESUMED}.jsonl", MAIN, 99)] * ("resumed" in left)
+        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [{"path": p, "engine": "claude", "file_sid": s, "lines": n} for p, s, n in first + there])
+        sessions(scan, session(MAIN, copies=len(first + there)), *([session(FORK, title=f"{WORD} title (Branch)")] if fork else []), session(OTHER))
+        if step == "before":
+            assert push(e).returncode == 0
+    refused(push(e), f"List them too: {FORK};")
+    assert nothing_of_it(hub) == [] and FORK not in str(everything(hub))
+    listed(e, f"{MAIN}\n{FORK}\n")
+    assert push(e).returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"]
 
-    def files(*rows):
-        when = lambda i: int(datetime.fromisoformat(f"{D}10:{i:02d}:00+00:00").timestamp() * 1000)    # noqa: E731
-        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, last_ms BIGINT", [{"path": p, "engine": "claude", "file_sid": s, "last_ms": when(i)} for p, s, i in rows])
-    more = [row("the resumed one", resumed, D + "12:30:00.000Z")] * ("resumed" in there) + [row("hello", OTHER, D + "10:00:30.000Z")]
-    for step in ("before", "after"):
-        n = 5 if gone or step == "before" else 9         # what a scan has seen of it
-        theirs = [{**message(i, MAIN), "engine": "other" if "agent" in there else "claude", "src_path": stands(i)[0], "sources": [f"t@x:{p}:{i}" for p in stands(i)]} for i in range(n)]
-        fork = [] if step == "before" else [message(i, FORK) for i in range(9)] + [row("0f0f went on alone", FORK, D + "12:00:00.000Z")]
-        scanned(scan, [*theirs, *fork, *more])
-        pq(f"{src}/text/2026-10.parquet", COLS, [*({k: v for k, v in r.items() if k != "sources"} for r in theirs), *fork[n:], *more])
-        now = [(first, MAIN, 4)] if step == "before" or "table" in there else [(new, MAIN, 8)] if there == "it was moved" else []
-        files(*([(odd, "letters", 8)] if odd else now), *((p, MAIN if p == older else resumed, 2 if p == older else 30) for p in copies), *([(at(FORK), FORK, 59)] if fork else []))
-        sessions(scan, session(MAIN, copies=int(step == "before" or there != "nothing older")), *([session(FORK, title=f"{WORD} title (Branch)")] if fork else []), session(OTHER))
-        listed(e)
+
+@pytest.mark.parametrize("where", ["there", "moved", "called otherwise", "of another agent, and called after another id"])
+def test_a_transcript_that_was_read_to_its_end(world, where):
+    """Then every message of it is marked, whoever has it, and a new fork is no question. relic-scan goes on naming the old place of one that was moved."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    at = {"called otherwise": f"{HOME}/letters.jsonl", "of another agent, and called after another id": f"/home/x/.other/{RESUMED}.jsonl"}.get(where, FIRST)
+    engine = "other" if "agent" in where else "claude"
+    theirs = [{**message(i, MAIN), "engine": engine, "src_path": at, "src_line": i + 1} for i in range(9)]
+    rows = [*theirs, *(message(i, FORK) for i in range(9)), row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z")]
+    scanned(scan, rows)
+    pq(f"{src}/text/2026-10.parquet", COLS, [*theirs, *rows[18:]])
+    pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [{"path": MOVED if where == "moved" else at, "engine": engine, "file_sid": MAIN, "lines": 9}])
+    sessions(scan, session(MAIN), session(FORK, title=f"{WORD} title (Branch)"), session(OTHER))
+    listed(e)
+    for then in ("", "an index without that table", "the transcript is gone"):      # what a push knew once needs no second look
+        if then.startswith("an index"):
+            os.remove(f"{scan}/meta/files.parquet")
+        if then.startswith("the transcript"):
+            sessions(scan, session(FORK, title=f"{WORD} title (Branch)"), session(OTHER))
         r = push(e)
-        if step == "after" and gone:
-            refused(r, f"List them too: {FORK};")
-        else:
-            assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
-    if not gone:
+        assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 text=9 " in r.stdout, r.stderr
         assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
 
 
-@pytest.mark.parametrize("way_out", ["the word", "the list"])
-def test_the_word_for_a_lost_month_is_no_answer_about_a_new_fork(world, way_out):
-    """It was given once, because relic-scan's file of the month was gone. A scan has made that again. Then the session was forked, and deleted: another question."""
+def test_an_index_without_the_table_of_files(world):
+    """The session table has to do then: it says which sessions have a transcript."""
+    e, src, scan, hub = world
+    forked(src, scan, MAIN, FORK)
+    listed(e)
+    sessions(scan, session(MAIN, copies=0), session(FORK, title=f"{WORD} title (Branch)"), session(OTHER))
+    refused(push(e), f"List them too: {FORK};")
+    sessions(scan, session(MAIN), session(FORK, title=f"{WORD} title (Branch)"), session(OTHER))
+    assert push(e).returncode == 0 and nothing_of_it(hub) == []
+
+
+def test_a_word_answers_what_it_names(world):
+    """relic-scan has lost a month, and a session that is gone has a fork that no push has seen: both are said at once, and each has its own word."""
     e, src, scan, hub = world
     nobody(e, src)
     theirs, hello = [message(i, MAIN) for i in range(5)], row("hello", OTHER, D + "10:00:30.000Z")
@@ -210,14 +252,18 @@ def test_the_word_for_a_lost_month_is_no_answer_about_a_new_fork(world, way_out)
     pq(f"{src}/text/2026-10.parquet", COLS, [*fork, hello])
     scanned(scan, [*theirs, *fork, hello])
     sessions(scan, session(FORK), session(OTHER))
-    for word in ("", "2026-09"):
-        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"List them too: {FORK};")
-    if way_out == "the list":
-        listed(e, f"{MAIN}\n{FORK}\n")
-    for word in ("2026-10" if way_out == "the word" else "", ""):       # said now it is an answer, and once is enough
+    for word in ("", "2026-10"):                         # that was the answer to another question
+        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"skip list: a transcript of a listed session is gone, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+    listed(e, f"{MAIN}\n{CHILD}\n")
+    pq(f"{src}/text/2026-10.parquet", COLS, [*fork, message(1, CHILD), hello])
+    both = "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md); a transcript of a listed session is gone, "
+    refused(push(e), both)
+    refused(push(dict(e, RELIC5_SKIP_LOST=FORK)), "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md);")
+    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"skip list: a transcript of a listed session is gone, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+    for word in (f"2026-10,{FORK}", ""):
         r = push(dict(e, RELIC5_SKIP_LOST=word))
         assert r.returncode == 0, r.stderr
-    assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ([*("0f0f went on alone",), *(f"{WORD} message {i}" for i in range(5, 9)), "hello"] if way_out == "the word" else ["hello"])
+    assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", *(f"{WORD} message {i}" for i in range(5, 9)), "hello"]       # the word was wrong
 
 
 def test_relic_scan_has_no_month_at_all(world):
@@ -250,7 +296,7 @@ def test_a_session_that_was_listed_when_it_was_gone(world):
     assert push(dict(e, RELIC5_SKIP_LOST="2026-10"), "-n").returncode == 0       # (a person can say that it is gone for good)
     scanned(scan, [message(i, s) for s in (FORK, MAIN) for i in range(9)] + [row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z")])
     refused(push(e), f"List them too: {FORK};")          # `relic-scan carry` has brought them in from the older index. Its transcript is gone all the same
-    r = push(dict(e, RELIC5_SKIP_LOST="2026-10"))
+    r = push(dict(e, RELIC5_SKIP_LOST=FORK))
     assert r.returncode == 0 and " forks=1 " in r.stdout and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"], r.stderr
 
 
@@ -405,7 +451,8 @@ def test_a_fork_of_a_fork_when_only_the_parts_had_the_listed_one(world):
     sessions(scan, session(FORK, title=f"{WORD} title (Branch)"), session(OTHER))
     listed(e)
     refused(push(e), "relic-scan's 2026-10 in")
-    r = push(dict(e, RELIC5_SKIP_LOST="2026-10"))
+    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"List them too: {FORK};")
+    r = push(dict(e, RELIC5_SKIP_LOST=f"2026-10 {FORK}"))
     assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 text=18 " in r.stdout, r.stdout + r.stderr
     of_the_second = [*(message(i, second) for i in range(9)), {**alone, "sid": second}, row("the second too", second, D + "13:00:00.000Z")]
     pq(f"{src}/text/2026-10.parquet", COLS, [*of_the_second, alone, hello])
@@ -472,7 +519,9 @@ def test_a_month_that_even_the_table_forgot(world, table):
     listed(e)
     refused(push(e), "relic-scan has no 2026-10 in")
     assert not (hub / "relic5/parts/m5/text").exists()
-    for word in ("2026-10", ""):
+    if not table:                                        # its transcript is gone too then, and the parts know a fork
+        refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"List them too: {FORK};")
+    for word in (f"2026-10,{'' if table else FORK}", ""):
         r = push(dict(e, RELIC5_SKIP_LOST=word))
         assert r.returncode == 0 and of(hub, MAIN) == [], r.stderr
     listed(e, f"4c1d0e5f\n{OTHER}\n")                    # the word was about the one
@@ -515,7 +564,8 @@ def test_the_parts_are_asked_too(world):
     scanned(scan, [], "2026-09")
     sessions(scan, session(FORK), session(OTHER))
     listed(e)
-    r = push(dict(e, RELIC5_SKIP_LOST="2026-10"))
+    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"List them too: {FORK};")
+    r = push(dict(e, RELIC5_SKIP_LOST=f"2026-10 {FORK[:8]}"))
     assert r.returncode == 0 and " forks=1 text=2 " in r.stdout, r.stdout + r.stderr
     assert duckdb.sql(f"SELECT sid, ts FROM '{hub}/relic5/parts/m5/text/2026-10.parquet' ORDER BY ts").fetchall() == [(FORK, D + "12:00:00.000Z"), (OTHER, D + "13:00:00.000Z")]
 
@@ -528,7 +578,7 @@ def test_the_readings_of_a_month_without_parts_and_without_a_first_time(world, l
         os.remove(src / f"{s}/2026-10.parquet")
     pq(f"{src}/tools/2026-10.parquet", COLS, [row("a result", OTHER, D + "10:00:50.000Z")])
     listed(e)
-    r = push(e if line else dict(e, RELIC5_SKIP_LOST="2026-10"))      # (without a line its transcript is gone, and no push has seen the fork)
+    r = push(e if line else dict(e, RELIC5_SKIP_LOST=FORK))      # (without a line its transcript is gone, and no push has seen the fork)
     assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
     assert [json.loads(x)["answer"]["focus"] for x in open(hub / "relic5/readings/m5.jsonl")] == ["before", "the day before"]
 
@@ -945,7 +995,7 @@ def test_a_fork_of_a_fork_after_the_first_transcript_is_deleted(world):
     began_anew(src, scan, "1f1f1f1f-1111-4222-8333-444455556666", FORK)
     anew(hub)
     refused(push(e), "List them too: 1f1f1f1f-1111-4222-8333-444455556666;")
-    r = push(dict(e, RELIC5_SKIP_LOST="2026-10"))
+    r = push(dict(e, RELIC5_SKIP_LOST="1f1f1f1f"))
     assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=2 " in r.stdout, r.stdout + r.stderr
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "1f1f went on alone", "hello"]
     assert re.findall(r"session (\w{8}) has messages of a listed one", r.stderr) == ["0f0f0f0f", "1f1f1f1f"]
