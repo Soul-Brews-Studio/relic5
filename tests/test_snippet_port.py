@@ -19,6 +19,22 @@ FIXED = [("deploy the hub on white, then the hub again", ["hub", "white"]), ("",
          ("  a\n\n  parquet \t  and\nparquet", ["parquet"]), ("Use the " + "x" * 150 + " parquet writer", ["the", "parquet"]),
          ("no hit here at all " * 20, ["zebra"]), ("hubhub hub", ["hub"]), ("ค้นหาค้นหา", ["ค้นหา"]), ("a" * 39 + " hub", ["hub"]),
          ("a" * 40 + " hub " + "b" * 76, ["hub"]), ("a" * 41 + " hub " + "b" * 74 + " hub", ["hub"])]
+ATTRS = ['source="plugin:discord:discord"', 'chat_id="4242"', 'user="hub"', 'user="นัท 🎉"', 'user=""', 'user=" x "', 'ts="2026-12-01T10:11:00.000Z"',
+         'channel="deploy > the"', 'a:b-c_1="\n"', 'é="1"', "x='1'", "tagged", '="1"', 'user="cut']
+"""What stands in a channel's tag: right attributes, and wrong ones that make it no tag"""
+
+
+def channel_text(rnd: random.Random) -> str:
+    """A channel message or something near one: tags with right and wrong attributes, closed or not, one or more"""
+    def tag() -> str:
+        good = rnd.random() < 0.8
+        return "<channel" + "".join(rnd.choice([" ", " ", "  ", "\n", "\t"]) + a for a in rnd.sample(ATTRS[:9] if good else ATTRS, rnd.randint(1, 6))) \
+            + rnd.choice([">", ">", " >", "\n>"])
+
+    def words() -> str:
+        return "".join(rnd.choice(PIECES) + rnd.choice(SPACES) for _ in range(rnd.choice([0, 1, 3, 20])))
+    return rnd.choice(["", "", "", "\n ", "\x1c", "so "]) + "".join(tag() + words() + rnd.choice(["</channel>", "\n</channel>\n", ""])
+                                                                 for _ in range(rnd.choice([1, 1, 1, 2, 3])))
 
 
 def cases() -> list[dict[str, object]]:
@@ -27,6 +43,7 @@ def cases() -> list[dict[str, object]]:
     for _ in range(400):
         text = "".join(rnd.choice(PIECES) + rnd.choice(SPACES) for _ in range(rnd.choice([1, 3, 8, 20, 60])))
         out.append((text, rnd.sample(WORDS, rnd.choice([0, 1, 1, 2, 3, 5]))))
+    out += [(channel_text(rnd), rnd.sample([*WORDS, "discord", "10"], rnd.choice([0, 1, 1, 2, 3]))) for _ in range(300)]
     res = []
     for text, words in out:
         snip, marks = snippet_marks(text, words)

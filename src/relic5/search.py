@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from .types_ import Json
 from .window import HORIZONS, utcnow, window
-from . import store as rfs
+from . import channel, store as rfs
 
 if TYPE_CHECKING:   # for annotations only: query.py imports this module
     from .fts import Index
@@ -90,11 +90,18 @@ def snippet_marks(text: str, words: list[str], before: int = BEFORE, after: int 
     """The snippet and the [start, end) offsets (code points) of every query term inside it. It is anchored on the best
     hit (_anchor), and the marks are offsets into the returned string, so the web and the CLI draw them without searching
     again. Terms are found in the whole text, then cut to the window, so a word the window edge cuts in two is not a hit.
-    A snippet with no hit (a semantic match) starts at the top and has no marks."""
-    hits = _term_hits(_fold(text), words)
+    A snippet with no hit (a semantic match) starts at the top and has no marks. A channel message is shown without its
+    tag (channel.py), unless only the tag holds the query (an id)."""
+    shown = channel.plain(text)
+    hits = _term_hits(_fold(shown), words)
+    if not hits and shown != text and (hits := _term_hits(_fold(text), words)):
+        shown = text
+    text = shown
     at = _anchor(hits, before, after)
     s = max(0, at - before) if at is not None else 0
-    e = at + after if at is not None else before + after
+    e = at + after if at is not None else len(text) - len(text.lstrip()) + before + after
+    if text[:s].isspace():   # white space is not something a reader misses: no "…" for it
+        s = 0
     flat: list[str] = []
     new = [-1] * (e - s + 1)   # window offset -> offset in the collapsed snippet
     gap = True   # nothing written yet, or the last character was a space: a whitespace run writes no second space
@@ -120,7 +127,7 @@ def snippet_marks(text: str, words: list[str], before: int = BEFORE, after: int 
                 spans[-1][1] = max(spans[-1][1], y)
             else:
                 spans.append([x, y])
-    return pre + "".join(flat) + ("…" if e < len(text) else ""), [[a + len(pre), b + len(pre)] for a, b in spans]
+    return pre + "".join(flat) + ("…" if text[e:].strip() else ""), [[a + len(pre), b + len(pre)] for a, b in spans]
 
 
 def snippet(text: str, words: list[str]) -> str:

@@ -5114,5 +5114,3305 @@
 ],
 "snippet": "/tmp/hub/x.py hubs /tmp/hub/x.py",
 "marks": []
+},
+{
+"text": "<channel user=\"hub\"\ta:b-c_1=\"\n\" >(hub)\tParquet _ </channel>",
+"words": [],
+"snippet": "hub: (hub) Parquet _",
+"marks": []
+},
+{
+"text": "\n <channel user=\"hub\"  user=\"\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" user=\"cut source=\"plugin:discord:discord\">caf\u00e9\u00a0<channel  user=\"\"\tts=\"2026-12-01T10:11:00.000Z\"  source=\"plugin:discord:discord\"\tuser=\"hub\">42 Parquet\u001c\ud83c\udf89\ud83c\udf89\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001cPARQUET stra\u00dfe \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  we\u001c(hub)\n_  the\n/tmp/hub/x.py 4242 we_were \t we_were\u00a0The\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t deploy white \u00e9</channel><channel  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">\n</channel>\n",
+"words": [
+"we"
+],
+"snippet": "\u2026yyyyyy PARQUET stra\u00dfe \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 we (hub) _ the /tmp/hub/x.py 4242 we_were we_were The yyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+40,
+42
+]
+]
+},
+{
+"text": "<channel\tts=\"2026-12-01T10:11:00.000Z\"  source=\"plugin:discord:discord\"></channel><channel source=\"plugin:discord:discord\"  chat_id=\"4242\"  a:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"hub\"  channel=\"deploy > the\" >yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  \n</channel>\n",
+"words": [
+"stra\u00dfe"
+],
+"snippet": "<channel ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\"></channel><channel source=\"plugin:discord:discor\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel\nchannel=\"deploy > the\" a:b-c_1=\"\n\"\tuser=\" x \" chat_id=\"4242\"\tts=\"2026-12-01T10:11:00.000Z\"  user=\"\">caf\u00e9\u00a0the \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \n</channel>\n",
+"words": [
+"\u03c3",
+"a"
+],
+"snippet": "<channel channel=\"deploy > the\" a:b-c_1=\" \" user=\" x \" chat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\" user=\"\">caf\u2026",
+"marks": [
+[
+32,
+33
+]
+]
+},
+{
+"text": "\u001c<channel a:b-c_1=\"\n\"\nchat_id=\"4242\"  user=\"hub\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ></channel>",
+"words": [],
+"snippet": "hub:",
+"marks": []
+},
+{
+"text": "\n <channel  user=\"\"\na:b-c_1=\"\n\" user=\" x \"\tchannel=\"deploy > the\"  source=\"plugin:discord:discord\"\nuser=\"hub\">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\nna\u00efve \t hub.na\u00efve\u001cwhite\r\n\u0130stanbul hub\r\ncaf\u00e9\n\ud83c\udf89\ud83c\udf89\u001cstra\u00dfe\n\n  \u03a3\u0391\u03a3caf\u00e9\u001chubswhite 4242 na\u00efve\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  the caf\u00e9  4242\n\n  ",
+"words": [
+"x",
+"parquet"
+],
+"snippet": "<channel user=\"\" a:b-c_1=\" \" user=\" x \" channel=\"deploy > the\" source=\"plugin:discord:discord\" user=\"hub\">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u2026",
+"marks": [
+[
+36,
+37
+]
+]
+},
+{
+"text": "\u001c<channel  user=\"\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\twerewe\n\n  \n</channel>\n",
+"words": [
+"\u03c3"
+],
+"snippet": "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 werewe",
+"marks": []
+},
+{
+"text": "<channel\nchat_id=\"4242\"\n>42\t",
+"words": [
+"stra\u00dfe"
+],
+"snippet": "<channel chat_id=\"4242\" >42",
+"marks": []
+},
+{
+"text": "so <channel\tsource=\"plugin:discord:discord\"\nuser=\"hub\" ts=\"2026-12-01T10:11:00.000Z\"  a:b-c_1=\"\n\" user=\" x \">the\r\nthe  hub. <channel\nts=\"2026-12-01T10:11:00.000Z\"\nuser=\"\"  a:b-c_1=\"\n\" channel=\"deploy > the\"><channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \" channel=\"deploy > the\"\tuser=\"hub\"\n>42\u3000we \t na\u00efve  a\u00a0we\u00a0yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy _ \u03a3\u0391\u03a3 \t caf\u00e9/tmp/hub/x.py\n\n  \u00e9 we\thub\n_\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\thubs\n\n  The\u001cParquet\r\nThe\n(hub)\n\n  ",
+"words": [
+"cafe"
+],
+"snippet": "so <channel source=\"plugin:discord:discord\" user=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" a:b-c_1=\" \" user=\" x \">the the h\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >we\n\n  _\r\na\u001c42 parquet Parquet We\u00a0hub-shared\n\u03a3\u0391\u03a3  \ud83c\udf89\ud83c\udf89\ncaf\u00e9 were\u00a0we_were\u001cwe\u001cwe\r\nhub\u001cdeploy\u001c/tmp/hub/x.py\n\n  were stra\u00dfe  ",
+"words": [
+"i"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: we _ a 42 parquet Parquet We hub-shared \u03a3\u0391\u03a3 \ud83c\udf89\ud83c\udf89 caf\u00e9 were we_were we we hub deploy /tmp/hub/x.py were str\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  channel=\"deploy > the\"\tuser=\"hub\"\nchat_id=\"4242\" a:b-c_1=\"\n\"\n>stra\u00dfe\u3000caf\u00e9 \t PARQUET\n\n  \n</channel>\n",
+"words": [
+"\"\""
+],
+"snippet": "x: stra\u00dfe caf\u00e9 PARQUET",
+"marks": []
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\"\ta:b-c_1=\"\n\"\tuser=\" x \"\nsource=\"plugin:discord:discord\" user=\"\"\n>\n</channel>\n<channel chat_id=\"4242\" user=\"hub\"  user=\" x \"\tsource=\"plugin:discord:discord\"\tchannel=\"deploy > the\"  ts=\"2026-12-01T10:11:00.000Z\"\n>stra\u00dfe I\u001c\u0130stanbul \t PARQUET\u3000the\u00a0hub hub.\nI\n\n  \u00e9 \t \u0130stanbul \t wehub-shared\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t a yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t /tmp/hub/x.py\r\nhub-shared\thub.\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  hub\r\n\n</channel>\n<channel\tuser=\"cut =\"1\"\n>\n</channel>\n",
+"words": [
+"a"
+],
+"snippet": "\u2026yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy a yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+39,
+40
+]
+]
+},
+{
+"text": "\n <channel\nuser=\"\"\tsource=\"plugin:discord:discord\" user=\"hub\" >were\n\n  TheWe\u001c\n</channel>\n",
+"words": [
+"\"\""
+],
+"snippet": "<channel user=\"\" source=\"plugin:discord:discord\" user=\"hub\" >were TheWe </channel>",
+"marks": []
+},
+{
+"text": "<channel  user=\" x \"\tuser=\"hub\"\nchannel=\"deploy > the\"\nchat_id=\"4242\"\tsource=\"plugin:discord:discord\" user=\"\" >",
+"words": [
+"cafe",
+"we"
+],
+"snippet": "x:",
+"marks": []
+},
+{
+"text": "\n <channel channel=\"deploy > the\" ></channel><channel a:b-c_1=\"\n\" chat_id=\"4242\"\tsource=\"plugin:discord:discord\"></channel><channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\" x \"  ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\"\nsource=\"plugin:discord:discord\"\tuser=\"\" >\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \n</channel>\n",
+"words": [],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21",
+"marks": []
+},
+{
+"text": "\u001c<channel\tchannel=\"deploy > the\">caf\u00e9\u00a0I caf\u00e9 (hub)\u00a0The\u001cwere \t were\n\n  _\r\nI\twe\nhubs\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000\u03a3\u0391\u03a3\nWe  \u00e9 \t hub-shared\r\nWe  /tmp/hub/x.py white  Parquet\r\n",
+"words": [
+"hub"
+],
+"snippet": "\u2026nel channel=\"deploy > the\">caf\u00e9 I caf\u00e9 (hub) The were were _ I we hubs xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u03a3\u0391\u03a3 We \u00e9\u2026",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "\n <channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nsource=\"plugin:discord:discord\" ts=\"2026-12-01T10:11:00.000Z\"  a:b-c_1=\"\n\" channel=\"deploy > the\">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\nthe\u3000were caf\u00e9\t\u03a3\u0391\u03a3\u001c\u0e04\u0e49\u0e19\u0e2b\u0e32 \u03a3\u0391\u03a3\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n_\n\u03a3\u0391\u03a3\u00a0deploy \t we caf\u00e9 were\u3000_\u001c_\u3000hub.\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000PARQUET\u00a0",
+"words": [
+"HUB"
+],
+"snippet": "\u2026\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 _ \u03a3\u0391\u03a3 deploy we caf\u00e9 were _ _ hub. \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 PARQUET",
+"marks": [
+[
+39,
+42
+]
+]
+},
+{
+"text": "\n <channel\tsource=\"plugin:discord:discord\" chat_id=\"4242\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"\"  user=\" x \"\nts=\"2026-12-01T10:11:00.000Z\"\n>white\r\n</channel>",
+"words": [
+"deploy"
+],
+"snippet": "<channel source=\"plugin:discord:discord\" chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\" user=\" x \" ts=\"2026-12-01T10:11:00.000Z\"\u2026",
+"marks": []
+},
+{
+"text": "\n <channel\tuser=\"\"  chat_id=\"4242\">\u0130stanbul\t\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22/tmp/hub/x.py \t </channel>",
+"words": [
+"hub"
+],
+"snippet": "\u2026\"\" chat_id=\"4242\">\u0130stanbul \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22/tmp/hub/x.py </channel>",
+"marks": [
+[
+40,
+43
+]
+]
+},
+{
+"text": "<channel user=\"hub\" a:b-c_1=\"\n\"  channel=\"deploy > the\">white _\u3000\u00e9  white\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  we  Parquet\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32\u3000white\n\n  42\u3000\ud83c\udf89\ud83c\udf89 \t a_\t\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 deploy \t (hub)\u001ca\u3000yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u00a0\ud83c\udf89\ud83c\udf89\n</channel>\n",
+"words": [
+"\ud83c\udf89",
+"\u0130"
+],
+"snippet": "\u2026\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 we Parquet \u0e04\u0e49\u0e19\u0e2b\u0e32 white 42 \ud83c\udf89\ud83c\udf89 a_ \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 deploy (hub) a yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+34,
+36
+]
+]
+},
+{
+"text": "<channel x='1' chat_id=\"4242\"  channel=\"deploy > the\"\tsource=\"plugin:discord:discord\"\n>parquet\n\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \n</channel>\n",
+"words": [
+"shared\""
+],
+"snippet": "<channel x='1' chat_id=\"4242\" channel=\"deploy > the\" source=\"plugin:discord:discord\" >parquet xxxxxxxxxxxxxxxxxxxxxx\u2026",
+"marks": []
+},
+{
+"text": "<channel\nuser=\"\"  channel=\"deploy > the\"\na:b-c_1=\"\n\">",
+"words": [],
+"snippet": "<channel user=\"\" channel=\"deploy > the\" a:b-c_1=\" \">",
+"marks": []
+},
+{
+"text": "so <channel\nuser=\"\"  chat_id=\"4242\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\"\nuser=\"hub\">kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  hubs \u03a3\u0391\u03a3\thubs\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\t4242\thub-shared\thub 4242\t_ The\r\n/tmp/hub/x.py The\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 hub-shared \t hub.\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  the\t/tmp/hub/x.py\n\n  we \t <channel\tchat_id=\"4242\"  user=\"hub\"\na:b-c_1=\"\n\"\tsource=\"plugin:discord:discord\"\tuser=\" x \" user=\"\"\n>yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \u03a3\u0391\u03a3 \t hub\n</channel>\n<channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\"\t\u00e9=\"1\"\ttagged a:b-c_1=\"\n\"\n>\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 _\u001cwe_were\u00a0/tmp/hub/x.py\tThe were\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a0The\u3000hub. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  \u00e9\nwere hubs\nWe\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  white\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\twe\u00a0deploy _ \n</channel>\n",
+"words": [],
+"snippet": "so <channel user=\"\" chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" user=\"hub\">kkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "<channel\tuser=\" x \" >na\u00efve </channel><channel\tts=\"2026-12-01T10:11:00.000Z\"\tchannel=\"deploy > the\"\tuser=\"hub\"\nuser=\" x \"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"\">Parquet\u00a0\ud83c\udf89\ud83c\udf89\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \t (hub)  parquet white hub. we_werestra\u00dfe the\r\n\u03a3\u0391\u03a3  deploy caf\u00e9 /tmp/hub/x.py\r\na\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  stra\u00dfe\nwhite\u3000\u0130stanbul \t we_were\n</channel>",
+"words": [
+"\"hub",
+"\u03c3"
+],
+"snippet": "\u2026kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk (hub) parquet white hub. we_werestra\u00dfe the \u03a3\u0391\u03a3 deploy caf\u00e9 /tmp/hub/x.py a xx\u2026",
+"marks": [
+[
+39,
+42
+],
+[
+58,
+61
+],
+[
+81,
+82
+],
+[
+83,
+84
+],
+[
+102,
+105
+]
+]
+},
+{
+"text": "\u001c<channel\nuser=\"hub\"\n>(hub) \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u00a0We we \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a042\t\u03a3\u0391\u03a3\u00a0yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy Parquet  na\u00efve42\u001c/tmp/hub/x.py\nna\u00efve \t hub\t/tmp/hub/x.py\nstra\u00dfe\u00a0the The\t<channel\tts=\"2026-12-01T10:11:00.000Z\"\nsource=\"plugin:discord:discord\"  user=\" x \"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"\"  chat_id=\"4242\"\n></channel>",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"deploy"
+],
+"snippet": "<channel user=\"hub\" >(hub) \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+31,
+36
+]
+]
+},
+{
+"text": "<channel\tts=\"2026-12-01T10:11:00.000Z\"\n>caf\u00e9 </channel><channel a:b-c_1=\"\n\" >42\n\n  (hub) \t The <channel a:b-c_1=\"\n\"\nts=\"2026-12-01T10:11:00.000Z\">kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+"words": [
+"HUB"
+],
+"snippet": "\u2026</channel><channel a:b-c_1=\" \" >42 (hub) The <channel a:b-c_1=\" \" ts=\"2026-12-01T10:11:00.000Z\">kkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+37,
+40
+]
+]
+},
+{
+"text": "<channel  channel=\"deploy > the\"></channel><channel  source=\"plugin:discord:discord\"\tts=\"2026-12-01T10:11:00.000Z\"  a:b-c_1=\"\n\"\nuser=\"hub\"\nuser=\"\">\n</channel>\n<channel user=\"cut\nuser=\" x \" \u00e9=\"1\"\nchannel=\"deploy > the\"  tagged x='1'>Parquet  _\tna\u00efve\n\n  /tmp/hub/x.py\r\nwere\u001c\u0130stanbulna\u00efve The\tdeploy\na hub  hub. Parquet  we\r\nwe_were \u0130stanbul  We\n\n  astra\u00dfe\r\nstra\u00dfe\u3000",
+"words": [
+"the"
+],
+"snippet": "\u2026\"cut user=\" x \" \u00e9=\"1\" channel=\"deploy > the\" tagged x='1'>Parquet _ na\u00efve /tmp/hub/x.py were \u0130stanbulna\u00efve The dep\u2026",
+"marks": [
+[
+41,
+44
+],
+[
+108,
+111
+]
+]
+},
+{
+"text": "\u001c<channel chat_id=\"4242\">(hub)\u3000stra\u00dfe (hub)\nwhite\n\n  na\u00efve\u001ccaf\u00e9 \u0130stanbul\n\n  hub\r\nthe \u0130stanbul\nhub\twe\n\n  \u0130stanbul 4242 \u00e9 4242  (hub)\u001c42\u00a04242\r\n42\r\n",
+"words": [
+"deploy"
+],
+"snippet": "(hub) stra\u00dfe (hub) white na\u00efve caf\u00e9 \u0130stanbul hub the \u0130stanbul hub we \u0130stanbul 4242 \u00e9 4242 (hub) 42 4242 42",
+"marks": []
+},
+{
+"text": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchannel=\"deploy > the\" a:b-c_1=\"\n\"  user=\"\"\nuser=\" x \">I\nWe a \t </channel>",
+"words": [
+"\u03c3",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"cafe"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: I We a",
+"marks": []
+},
+{
+"text": "\u001c<channel  user=\"hub\" chat_id=\"4242\"\nuser=\"\"\nsource=\"plugin:discord:discord\" ts=\"2026-12-01T10:11:00.000Z\">/tmp/hub/x.py  \u0130stanbul\n\n  hub-shared\r\nwe_were\t\u0130stanbul\u001cPARQUET\r\nna\u00efve\tna\u00efve\u001c\u00e9\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000/tmp/hub/x.py\u001chubs  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\nwe_were\u3000hubs\u3000(hub)\u3000The \ud83c\udf89\ud83c\udf89\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\nwe\u00a0<channel\nuser=\"hub\" channel=\"deploy > the\">\n</channel>\n<channel\tts=\"2026-12-01T10:11:00.000Z\" ></channel>",
+"words": [
+"42"
+],
+"snippet": "hub: /tmp/hub/x.py \u0130stanbul hub-shared we_were \u0130stanbul PARQUET na\u00efve na\u00efve \u00e9 \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 /tmp/hub/x.py hubs\u2026",
+"marks": []
+},
+{
+"text": "<channel source=\"plugin:discord:discord\" \u00e9=\"1\"\ttagged\nts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\">_\tparquet\ta\t</channel><channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\na:b-c_1=\"\n\"\tuser=\"hub\"\nchat_id=\"4242\">hub.\tthe\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \n</channel>\n",
+"words": [
+"\u0130",
+"HUB",
+"deploy"
+],
+"snippet": "\u2026\u0e19\u0e31\u0e17 \ud83c\udf89: hub. the xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+"marks": [
+[
+8,
+11
+]
+]
+},
+{
+"text": "so <channel a:b-c_1=\"\n\"  user=\" x \" user=\"hub\"  chat_id=\"4242\"\n>4242  4242\u001chub-shared\t\u0e04\u0e49\u0e19\u0e2b\u0e32 \t 4242\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\u03a3\u0391\u03a3\u00a04242 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u3000I\n\n  PARQUET\t4242 \u0130stanbul parquet  /tmp/hub/x.py\r\nWe Wekkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk we_were  \ud83c\udf89\ud83c\udf89 \n</channel>\n",
+"words": [],
+"snippet": "so <channel a:b-c_1=\" \" user=\" x \" user=\"hub\" chat_id=\"4242\" >4242 4242 hub-shared \u0e04\u0e49\u0e19\u0e2b\u0e32 4242 kkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "<channel\nuser=\" x \"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"></channel>",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "<channel user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"></channel>",
+"marks": []
+},
+{
+"text": "<channel user=\" x \" ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\"\nchannel=\"deploy > the\"\ta:b-c_1=\"\n\"\nuser=\"hub\" >",
+"words": [
+"42",
+"\u03c3"
+],
+"snippet": "x:",
+"marks": []
+},
+{
+"text": "<channel user=\"hub\"\nchat_id=\"4242\"  user=\" x \"  channel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\"></channel><channel\ttagged user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\" x \" \u00e9=\"1\" user=\"\">na\u00efvedeploy we_were\n<channel\tuser=\"hub\" source=\"plugin:discord:discord\"\nchat_id=\"4242\"\nuser=\"\" channel=\"deploy > the\" user=\" x \"\n>\u00e9\r\nstra\u00dfe\n\n  4242white\u3000/tmp/hub/x.py\ta\r\nPARQUET\u00a0\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21PARQUET \u0e04\u0e49\u0e19\u0e2b\u0e32\n42  hub-shared\t4242 \ud83c\udf89\ud83c\udf89\nI\n\n  hub-shared\u001c/tmp/hub/x.py\n\n  \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21parquet  4242 \t \n</channel>\n",
+"words": [
+"i"
+],
+"snippet": "\u2026\u0e27\u0e32\u0e21PARQUET \u0e04\u0e49\u0e19\u0e2b\u0e32 42 hub-shared 4242 \ud83c\udf89\ud83c\udf89 I hub-shared /tmp/hub/x.py \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21parquet 4242",
+"marks": [
+[
+40,
+41
+]
+]
+},
+{
+"text": "<channel user=\"hub\"\tuser=\" x \" source=\"plugin:discord:discord\"\n>/tmp/hub/x.py  </channel><channel\n=\"1\" source=\"plugin:discord:discord\"\nuser=\"\"  a:b-c_1=\"\n\"\tuser=\"cut >",
+"words": [
+"x",
+"\u00e9",
+"shared\""
+],
+"snippet": "hub: /tmp/hub/x.py <channel =\"1\" source=\"plugin:discord:discord\" user=\"\" a:b-c_1=\"\u2026",
+"marks": [
+[
+14,
+15
+]
+]
+},
+{
+"text": "\u001c<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"4242\" user=\" x \">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000</channel><channel  ts=\"2026-12-01T10:11:00.000Z\">\u00e9\t</channel><channel\nts=\"2026-12-01T10:11:00.000Z\" user=\"hub\"\ta:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tsource=\"plugin:discord:discord\"\n>na\u00efve\n\n  \u00e9\t\u0130stanbul\n\n  we_werecaf\u00e9\r\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n_\n\n  I\u00a0yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00a0caf\u00e9 \u0130stanbul\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n42\u00a042  parquet\r\nWe \t _ Parquet\r\nhub\u3000",
+"words": [
+"cafe",
+"white",
+"\u03c3"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u00e9\u2026",
+"marks": []
+},
+{
+"text": "so <channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\ta:b-c_1=\"\n\" user=\"\" user=\"hub\"\nchannel=\"deploy > the\"\nchat_id=\"4242\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a0/tmp/hub/x.py\n\n  \u00e9 deploy were\r\n(hub) \t The\u00a0hubs\n\n  The\u001cwe_were\n\n  were\r\n\u03a3\u0391\u03a3\r\n\u03a3\u0391\u03a3\tna\u00efve\u001chubs\u3000hub.\nparquet\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  we_were stra\u00dfe \t \n</channel>\n<channel\tsource=\"plugin:discord:discord\"\tuser=\"hub\">a\u001c</channel><channel\ta:b-c_1=\"\n\" channel=\"deploy > the\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  chat_id=\"4242\" user=\" x \" >xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 42\u03a3\u0391\u03a3\r\n",
+"words": [
+"_",
+"/tmp/hub"
+],
+"snippet": "\u2026l=\"deploy > the\" chat_id=\"4242\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 /tmp/hub/x.py \u00e9 deploy were (hub) The hubs The we_were were \u03a3\u0391\u03a3 \u03a3\u0391\u2026",
+"marks": [
+[
+41,
+49
+]
+]
+},
+{
+"text": "\n <channel source=\"plugin:discord:discord\"  ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\nchat_id=\"4242\">parquet I \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\nPARQUET\u3000\ud83c\udf89\ud83c\udf89PARQUET xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000stra\u00dfehub-shared\u3000Parquet\u00a0_ we_were caf\u00e9 we\u00a0we \t deploywere\u00a0na\u00efve\u001cthe\nwere\t",
+"words": [
+"hub",
+"stra\u00dfe",
+"i"
+],
+"snippet": "x: parquet I kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+11,
+12
+]
+]
+},
+{
+"text": "\n <channel\tts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tuser=\"hub\"\na:b-c_1=\"\n\"\nsource=\"plugin:discord:discord\"  channel=\"deploy > the\">\n</channel>\n",
+"words": [
+"x"
+],
+"snippet": "<channel ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"hub\" a:b-c_1=\" \" source=\"plugin:discord:discord\" channel=\"dep\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"hub\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nts=\"2026-12-01T10:11:00.000Z\"\na:b-c_1=\"\n\"\n>\n</channel>\n<channel channel=\"deploy > the\" source=\"plugin:discord:discord\" chat_id=\"4242\" user=\"hub\" >we\r\n",
+"words": [
+"\ud83c\udf89",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "<channel user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" a:b-c_1=\" \" > </channel> <channel channel=\"depl\u2026",
+"marks": [
+[
+30,
+31
+]
+]
+},
+{
+"text": "\n <channel user=\" x \"  channel=\"deploy > the\"  chat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\"></channel><channel\nsource=\"plugin:discord:discord\"  x='1'  \u00e9=\"1\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t </channel>",
+"words": [
+"the",
+"hub"
+],
+"snippet": "<channel user=\" x \" channel=\"deploy > the\" chat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\"></channel><channel source=\"pl\u2026",
+"marks": [
+[
+38,
+41
+]
+]
+},
+{
+"text": "\n <channel user=\"\"  chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\"\n\"  channel=\"deploy > the\">white\ncaf\u00e9\r\n\u00e9 \n</channel>\n",
+"words": [
+"shared\""
+],
+"snippet": "white caf\u00e9 \u00e9",
+"marks": []
+},
+{
+"text": "<channel  a:b-c_1=\"\n\"\nchat_id=\"4242\" =\"1\" channel=\"deploy > the\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>deploy Parquet kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \t \n</channel>\n<channel  user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\ta:b-c_1=\"\n\"><channel ts=\"2026-12-01T10:11:00.000Z\"\na:b-c_1=\"\n\"\nchat_id=\"4242\"  user=\"\" tagged>I\nthe \t we\n\n  na\u00efve \u00e9\u3000kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  I\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\nwe  \u0130stanbul\n\u00e9\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  we xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  \u03a3\u0391\u03a3 \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\nhub-shared\u3000stra\u00dfe\u00a0\u00e9\n",
+"words": [
+"the"
+],
+"snippet": "\u2026\" chat_id=\"4242\" =\"1\" channel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >deploy Parquet kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "<channel channel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\">/tmp/hub/x.py\u3000_\u3000na\u00efve\u00a0",
+"words": [
+"the",
+"white",
+"cafe"
+],
+"snippet": "<channel channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\">/tmp/hub/x.py _ na\u00efve",
+"marks": [
+[
+27,
+30
+]
+]
+},
+{
+"text": "<channel\nuser=\"hub\"  a:b-c_1=\"\n\"\tuser=\"\"\tsource=\"plugin:discord:discord\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  chat_id=\"4242\"\n>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00a0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nhub-shared Parquet were\u001c\u03a3\u0391\u03a3I kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u00a0deploy\nparquet\u00a0stra\u00dfe \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  na\u00efvewe_were\u00a0\u00e9/tmp/hub/x.py\u3000hubs  PARQUET\t/tmp/hub/x.py  hub.  \n</channel>\n",
+"words": [],
+"snippet": "<channel user=\"hub\" a:b-c_1=\" \" user=\"\" source=\"plugin:discord:discord\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"4242\" >xxxxxxxxxxxxxxxxx\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel channel=\"deploy > the\"\n>\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001c</channel><channel  user=\"\"\nuser=\"hub\">\u0e04\u0e49\u0e19\u0e2b\u0e32 <channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchat_id=\"4242\">parquet\tstra\u00dfe\t\u0e04\u0e49\u0e19\u0e2b\u0e32\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  a\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  \u03a3\u0391\u03a3 We kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\thub  I \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkthe\u001ca  a\u001c\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t we_were  parquet\n\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00a0</channel>",
+"words": [
+"/tmp/hub"
+],
+"snippet": "\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \u0e04\u0e49\u0e19\u0e2b\u0e32 \u0e19\u0e31\u0e17 \ud83c\udf89: parquet stra\u00dfe \u0e04\u0e49\u0e19\u0e2b\u0e32\u2026",
+"marks": []
+},
+{
+"text": "so <channel\nuser=\"hub\" a:b-c_1=\"\n\" channel=\"deploy > the\" chat_id=\"4242\" user=\" x \"\n>42\tthe xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n<channel  user=\"\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\" x \" a:b-c_1=\"\n\"\n>\n</channel>\n",
+"words": [],
+"snippet": "so <channel user=\"hub\" a:b-c_1=\" \" channel=\"deploy > the\" chat_id=\"4242\" user=\" x \" >42 the xxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"\"  channel=\"deploy > the\"\nuser=\" x \"\n>we_were PARQUET\u00e9 \n</channel>\n",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"stra\u00dfe",
+"deploy"
+],
+"snippet": "<channel user=\"\" channel=\"deploy > the\" user=\" x \" >we_were PARQUET\u00e9 </channel>",
+"marks": [
+[
+26,
+32
+]
+]
+},
+{
+"text": "so <channel\tchat_id=\"4242\" \u00e9=\"1\"\nuser=\"\">\n</channel>\n",
+"words": [
+"the"
+],
+"snippet": "so <channel chat_id=\"4242\" \u00e9=\"1\" user=\"\"> </channel>",
+"marks": []
+},
+{
+"text": "<channel user=\"hub\" source=\"plugin:discord:discord\" >parquet\n\n  a\u001cwhite\u00a0\n</channel>\n<channel user=\"\"  chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nsource=\"plugin:discord:discord\" ><channel  a:b-c_1=\"\n\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">I\u00a0",
+"words": [
+"\u00e9"
+],
+"snippet": "hub: parquet a white\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel  a:b-c_1=\"\n\"  user=\"\"  \u00e9=\"1\"\nts=\"2026-12-01T10:11:00.000Z\"  source=\"plugin:discord:discord\"\ttagged\n>The \t yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\n\u0130stanbul\u001cwe_were hub-shared\u001c/tmp/hub/x.py\n\n  caf\u00e9\u00a0PARQUET\n\n  PARQUETcaf\u00e9yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  we\n\u0130stanbul\n\u03a3\u0391\u03a3 the The\u001c\u03a3\u0391\u03a3\u3000PARQUET\r\na\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\n</channel>\n",
+"words": [
+"\u03c3"
+],
+"snippet": "\u2026yyyyyyyyyyyyyyyyyyyyyyyy we \u0130stanbul \u03a3\u0391\u03a3 the The \u03a3\u0391\u03a3 PARQUET a xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+"marks": [
+[
+38,
+39
+],
+[
+40,
+41
+],
+[
+50,
+51
+],
+[
+52,
+53
+]
+]
+},
+{
+"text": "\u001c<channel a:b-c_1=\"\n\"\nuser=\" x \" channel=\"deploy > the\"\nuser=\"hub\" >\u0130stanbul\n\n  </channel>",
+"words": [
+"parquet",
+"white",
+"stra\u00dfe"
+],
+"snippet": "x: \u0130stanbul",
+"marks": []
+},
+{
+"text": "<channel channel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" x='1'  user=\"hub\" chat_id=\"4242\">\n</channel>\n",
+"words": [
+"the"
+],
+"snippet": "<channel channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" x='1' user=\"hub\" chat_id=\"4242\"\u2026",
+"marks": [
+[
+27,
+30
+]
+]
+},
+{
+"text": "<channel channel=\"deploy > the\" a:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \"\nts=\"2026-12-01T10:11:00.000Z\">stra\u00dfe\n<channel  user=\"\"\nchannel=\"deploy > the\"\tts=\"2026-12-01T10:11:00.000Z\"\nsource=\"plugin:discord:discord\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">na\u00efve  \n</channel>\n<channel user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">",
+"words": [
+"a"
+],
+"snippet": "<channel channel=\"deploy > the\" a:b-c_1=\" \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \" ts=\"2026-12-01T10:11:00.000Z\">stra\u00dfe <channe\u2026",
+"marks": [
+[
+32,
+33
+]
+]
+},
+{
+"text": "<channel  a:b-c_1=\"\n\"  source=\"plugin:discord:discord\"\tchannel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tuser=\"hub\">\u0130stanbul </channel>",
+"words": [
+"the"
+],
+"snippet": "\u2026ugin:discord:discord\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"hub\">\u0130stanbul </channel>",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "\n <channel ts=\"2026-12-01T10:11:00.000Z\">hub (hub) PARQUET \t \n</channel>\n<channel channel=\"deploy > the\" >PARQUET \t Parquet na\u00efve\tParquet \t \u00e9\nthe we thewhite hub-shared\r\n\u00e9/tmp/hub/x.py a \t were we_were\r\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u3000kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  (hub)  _ we  \n</channel>\n",
+"words": [
+"cafe",
+"stra\u00dfe"
+],
+"snippet": "hub (hub) PARQUET PARQUET Parquet na\u00efve Parquet \u00e9 the we thewhite hub\u2026",
+"marks": []
+},
+{
+"text": "\n <channel  user=\" x \"  ts=\"2026-12-01T10:11:00.000Z\"\nuser=\"hub\"  source=\"plugin:discord:discord\"\n>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000",
+"words": [
+"\u03c3"
+],
+"snippet": "x: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+"marks": []
+},
+{
+"text": "\n <channel  a:b-c_1=\"\n\"\nchannel=\"deploy > the\">PARQUET\n\n  parquet na\u00efve\u00a0",
+"words": [
+"\u03c3",
+"hub.",
+"42"
+],
+"snippet": "PARQUET parquet na\u00efve",
+"marks": []
+},
+{
+"text": "<channel\ta:b-c_1=\"\n\" user=\"\"\nuser=\"hub\" channel=\"deploy > the\"\tts=\"2026-12-01T10:11:00.000Z\"\n>\n</channel>\n",
+"words": [
+"\"hub"
+],
+"snippet": "<channel a:b-c_1=\" \" user=\"\" user=\"hub\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" > </channel>",
+"marks": [
+[
+35,
+38
+]
+]
+},
+{
+"text": "\u001c<channel user=\"hub\"  source=\"plugin:discord:discord\" user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\"\tchat_id=\"4242\">were </channel>",
+"words": [
+"\u0130",
+"HUB",
+"x"
+],
+"snippet": "hub: were",
+"marks": [
+[
+0,
+3
+]
+]
+},
+{
+"text": "\u001c<channel\ntagged ts=\"2026-12-01T10:11:00.000Z\">the\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy hub-shared\n\n  \n</channel>\n",
+"words": [
+"i",
+"/tmp/hub",
+"discord"
+],
+"snippet": "<channel tagged ts=\"2026-12-01T10:11:00.000Z\">the yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "so <channel\tsource=\"plugin:discord:discord\" user=\" x \"\nchat_id=\"4242\"  user=\"hub\">caf\u00e9\n\n  white Parquet\u3000</channel><channel  ts=\"2026-12-01T10:11:00.000Z\" user=\"\"\n>42  we\nwe  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\tI\u3000\u0130stanbul\u3000hub-shared\u00a0hubs\nthe\u001c/tmp/hub/x.py\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u00a0_ The\ud83c\udf89\ud83c\udf89 I\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\twhite \t na\u00efve\r\n42\u001c42\u001c</channel>",
+"words": [
+"shared\"",
+"\u03c3"
+],
+"snippet": "\u2026xxxxxxxxxxxxxxxxxxxxxxxx I \u0130stanbul hub-shared hubs the /tmp/hub/x.py yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+41,
+47
+]
+]
+},
+{
+"text": "<channel channel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tuser=\"hub\"  chat_id=\"4242\">were 4242 We\u001c\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001c\u0130stanbul \t _Parquet\u3000\ud83c\udf89\ud83c\udf89  Parquet\r\n\ud83c\udf89\ud83c\udf89\u001c42 \t _\n\u03a3\u0391\u03a3\thub-shared\tparquet WeWe \t Thehub-shared\n\n  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u3000</channel><channel\na:b-c_1=\"\n\"\tuser=\"hub\"\tchat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \" channel=\"deploy > the\"\n>42\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22  \u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  na\u00efve\u001chub. caf\u00e9\u00a0a\n\n  caf\u00e9\r\nayyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy hubs\n\n  (hub)\r\n\ud83c\udf89\ud83c\udf89\tWe  I  deploy\n\n  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\nPARQUET\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001c",
+"words": [
+"\u00e9"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: were 4242 We \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \u0130stanbul _Parquet \ud83c\udf89\ud83c\udf89 Parquet \ud83c\udf89\ud83c\udf89 42 _ \u03a3\u0391\u03a3 hub-shared parquet WeWe Thehub-sha\u2026",
+"marks": []
+},
+{
+"text": "so <channel ts=\"2026-12-01T10:11:00.000Z\"  x='1'  user=\"hub\"\nchat_id=\"4242\">we_were\twe_were we_were\n\n</channel>\n<channel\tuser=\"\" a:b-c_1=\"\n\" user=\" x \" >caf\u00e9 _\u00a0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\t",
+"words": [
+"/tmp/hub",
+"\"\"",
+"hub."
+],
+"snippet": "so <channel ts=\"2026-12-01T10:11:00.000Z\" x='1' user=\"hub\" chat_id=\"4242\">we_were we_were we_were </channel> <channel\u2026",
+"marks": []
+},
+{
+"text": "<channel  ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\" user=\"hub\"\nchannel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\ta:b-c_1=\"\n\">kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \u0130stanbul yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \n</channel>\n",
+"words": [
+"\u03c3",
+"the",
+"deploy"
+],
+"snippet": "\u202600Z\" chat_id=\"4242\" user=\"hub\" channel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\" \">kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+41,
+47
+],
+[
+50,
+53
+]
+]
+},
+{
+"text": "<channel user=\"hub\" a:b-c_1=\"\n\" source=\"plugin:discord:discord\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchannel=\"deploy > the\"\tuser=\"\"></channel>",
+"words": [
+"10",
+"we",
+"\u0130"
+],
+"snippet": "hub:",
+"marks": []
+},
+{
+"text": "<channel\nuser=\"hub\" source=\"plugin:discord:discord\"  user=\"\"\n></channel><channel\n\u00e9=\"1\"\nx='1' user=\"cut\na:b-c_1=\"\n\"  tagged\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ></channel><channel\ta:b-c_1=\"\n\"\tchat_id=\"4242\" user=\" x \" ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >white\u001cstra\u00dfe\u001ckkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n",
+"words": [
+"\u00e9",
+"stra\u00dfe"
+],
+"snippet": "\u20262-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >white stra\u00dfe kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+41,
+47
+]
+]
+},
+{
+"text": "<channel user=\"hub\"\n>\u0e04\u0e49\u0e19\u0e2b\u0e324242\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"\u0e44\u0e17\u0e22"
+],
+"snippet": "hub: \u0e04\u0e49\u0e19\u0e2b\u0e324242 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+"marks": [
+[
+5,
+10
+]
+]
+},
+{
+"text": "so <channel  ts=\"2026-12-01T10:11:00.000Z\" user=\"\"\tuser=\" x \" >hub-shared\n\n  ",
+"words": [
+"hub",
+"/tmp/hub",
+"\u03c3"
+],
+"snippet": "\u20262-01T10:11:00.000Z\" user=\"\" user=\" x \" >hub-shared",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "\u001c<channel\nts=\"2026-12-01T10:11:00.000Z\" tagged  x='1'\n>we_were\u001c</channel>",
+"words": [
+"/tmp/hub"
+],
+"snippet": "<channel ts=\"2026-12-01T10:11:00.000Z\" tagged x='1' >we_were </channel>",
+"marks": []
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\"\nsource=\"plugin:discord:discord\"\n>white\u3000hub. /tmp/hub/x.py \u03a3\u0391\u03a3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u03a3\u0391\u03a3\r\nWe The hub.\r\nParquet\r\nhubs\u3000PARQUET\t\u0e04\u0e49\u0e19\u0e2b\u0e32caf\u00e9\r\n\u0130stanbul\r\nna\u00efve\u00a0_\n42 \u0e04\u0e49\u0e19\u0e2b\u0e32\u001chub\r\n<channel user=\" x \" >We\nhubs\u001cPARQUET",
+"words": [
+"shared\""
+],
+"snippet": "white hub. /tmp/hub/x.py \u03a3\u0391\u03a3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u03a3\u0391\u03a3 We The hub. Parquet hubs PARQUET \u0e04\u0e49\u0e19\u0e2b\u0e32caf\u00e9 \u0130stanbul\u2026",
+"marks": []
+},
+{
+"text": "<channel\tts=\"2026-12-01T10:11:00.000Z\"></channel>",
+"words": [
+"\"\"",
+"hub.",
+"HUB"
+],
+"snippet": "<channel ts=\"2026-12-01T10:11:00.000Z\"></channel>",
+"marks": []
+},
+{
+"text": "\n <channel\nchat_id=\"4242\"\tuser=\"\"\nuser=\" x \" channel=\"deploy > the\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\"\n\">\u00e9\r\nWe\nThe kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk we\u3000The\u3000I/tmp/hub/x.py\n\u03a3\u0391\u03a3\u3000we  \u03a3\u0391\u03a3 /tmp/hub/x.py\u001cna\u00efve\nParquet\nParquet\n\n  Iyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy Parquet parquet\n\n  \u0130stanbul\u00a0\n</channel>\n",
+"words": [
+"42",
+"x"
+],
+"snippet": "<channel chat_id=\"4242\" user=\"\" user=\" x \" channel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\" \">\u00e9 We The kkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+39,
+40
+]
+]
+},
+{
+"text": "so <channel  \u00e9=\"1\"  channel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\"\nchat_id=\"4242\">were (hub)\u00a0The \u0e04\u0e49\u0e19\u0e2b\u0e32\u00a0_\n\n  deploy\u001ckkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk_ \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  the \t \u0130stanbul\u3000\ud83c\udf89\ud83c\udf89xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \t \u00e9\twhite white  PARQUET\u001cparquetna\u00efve \t we_were\u3000</channel><channel user=\" x \"  ts=\"2026-12-01T10:11:00.000Z\">the\n\n  a the \t \n</channel>\n<channel\nsource=\"plugin:discord:discord\"  user=\" x \"  chat_id=\"4242\" a:b-c_1=\"\n\">_\n/tmp/hub/x.pyna\u00efve\u00a0\n</channel>\n",
+"words": [],
+"snippet": "so <channel \u00e9=\"1\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\">were (hub) The \u0e04\u0e49\u0e19\u0e2b\u0e32 _ deploy\u2026",
+"marks": []
+},
+{
+"text": "\n <channel ts=\"2026-12-01T10:11:00.000Z\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchannel=\"deploy > the\" a:b-c_1=\"\n\"\nuser=\"hub\"><channel  user=\" x \" user=\"\"\tsource=\"plugin:discord:discord\" a:b-c_1=\"\n\" user=\"hub\"\n>hub.\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u3000white\n\n  ",
+"words": [
+"deploy",
+"parquet",
+"shared\""
+],
+"snippet": "\u202601T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\" a:b-c_1=\" \" user=\"hub\"><channel user=\" x \" user=\"\" source=\"plugin\u2026",
+"marks": [
+[
+41,
+47
+]
+]
+},
+{
+"text": "<channel\nchat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\" x \"\nts=\"2026-12-01T10:11:00.000Z\"></channel><channel user=\"\" channel=\"deploy > the\">4242\nna\u00efve  hub\u00a0hub. \u0130stanbul I  (hub)\u001c/tmp/hub/x.py\u001cThexxxxxxxxxxxxxxxxxxxxxxxxxxxxxx the\r\n/tmp/hub/x.py  hub. We the The\t\ud83c\udf89\ud83c\udf89 \u0130stanbul\r\n\u00e9 hub \n</channel>\n<channel\nuser=\"\"\tuser=\"hub\"\n>",
+"words": [
+"_"
+],
+"snippet": "<channel chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \" ts=\"2026-12-01T10:11:00.000Z\"></channel><channel user=\"\" channel=\"deplo\u2026",
+"marks": []
+},
+{
+"text": "<channel a:b-c_1=\"\n\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchannel=\"deploy > the\"\n>_ caf\u00e9 \t yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk  \u00e9\n\n  hubs/tmp/hub/x.py \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\twe_were\tthe we \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\tparquet yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy we_werehub \t 4242 stra\u00dfe\n\n  42 4242\r\n<channel\tuser=\"hub\"  channel=\"deploy > the\" a:b-c_1=\"\n\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tsource=\"plugin:discord:discord\" user=\"\">deploy\n</channel>\n",
+"words": [
+"parquet",
+"\"\"",
+"i"
+],
+"snippet": "\u2026kkkkkkkkkkkkkkkk we_were the we \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 parquet yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+41,
+48
+]
+]
+},
+{
+"text": "so <channel  source=\"plugin:discord:discord\"  a:b-c_1=\"\n\"\tuser=\" x \"  channel=\"deploy > the\" user=\"hub\"\n>",
+"words": [
+"i",
+"_",
+"deploy"
+],
+"snippet": "\u2026cord\" a:b-c_1=\" \" user=\" x \" channel=\"deploy > the\" user=\"hub\" >",
+"marks": [
+[
+39,
+45
+]
+]
+},
+{
+"text": "\u001c<channel  user=\"\"\nsource=\"plugin:discord:discord\">hubs \t </channel>",
+"words": [
+"shared\"",
+"\u00e9"
+],
+"snippet": "hubs",
+"marks": []
+},
+{
+"text": "<channel\nchannel=\"deploy > the\"\na:b-c_1=\"\n\"  user=\"\">\u00e9\u00a0",
+"words": [
+"/tmp/hub",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"HUB"
+],
+"snippet": "<channel channel=\"deploy > the\" a:b-c_1=\" \" user=\"\">\u00e9",
+"marks": []
+},
+{
+"text": "<channel chat_id=\"4242\"\tchannel=\"deploy > the\"\tuser=\"\" user=\" x \" user=\"hub\">white\nna\u00efveParquet \t \n</channel>\n<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchat_id=\"4242\"\n>yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy ",
+"words": [
+"stra\u00dfe"
+],
+"snippet": "white na\u00efveParquet \u0e19\u0e31\u0e17 \ud83c\udf89: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\" x \" chat_id=\"4242\">we </channel>",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "x: we",
+"marks": []
+},
+{
+"text": "\u001c<channel\nts=\"2026-12-01T10:11:00.000Z\"\nchannel=\"deploy > the\"\nuser=\" x \" a:b-c_1=\"\n\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\">4242</channel>",
+"words": [
+"the",
+"hub",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026-12-01T10:11:00.000Z\" channel=\"deploy > the\" user=\" x \" a:b-c_1=\" \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\">4242</channel>",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "\u001c<channel user=\"\"\nchannel=\"deploy > the\" a:b-c_1=\"\n\"\tsource=\"plugin:discord:discord\" >_ </channel>",
+"words": [
+"cafe",
+"parquet"
+],
+"snippet": "_",
+"marks": []
+},
+{
+"text": "so <channel  chat_id=\"4242\" source=\"plugin:discord:discord\"\nchannel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"hub\"\tuser=\" x \">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001ccaf\u00e9 \t 4242  hub-shared yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t parquet\u00a0\u00e9  hub-shared I\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk we_were\n\u0e04\u0e49\u0e19\u0e2b\u0e32\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00a0hub-shared\u3000white\n\n  deploy \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00a0the\u3000na\u00efve xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\n</channel>\n<channel  user=\" x \"\nchannel=\"deploy > the\">\n</channel>\n",
+"words": [
+"i",
+"10",
+"the"
+],
+"snippet": "\u2026ugin:discord:discord\" channel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"hub\" user=\" x \">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 caf\u00e9 4242 hub-shared\u2026",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "<channel\na:b-c_1=\"\n\" user=\"\" ts=\"2026-12-01T10:11:00.000Z\" >\u03a3\u0391\u03a3 \t we\u3000we_were \n</channel>\n",
+"words": [
+"\u0130"
+],
+"snippet": "<channel a:b-c_1=\" \" user=\"\" ts=\"2026-12-01T10:11:00.000Z\" >\u03a3\u0391\u03a3 we we_were </channel>",
+"marks": []
+},
+{
+"text": "\n <channel chat_id=\"4242\" >(hub)\u00a0Wecaf\u00e9\t<channel  chat_id=\"4242\" user=\" x \" user=\"hub\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\"\tuser=\"\"><channel channel=\"deploy > the\">\n</channel>\n",
+"words": [],
+"snippet": "(hub) Wecaf\u00e9 x:",
+"marks": []
+},
+{
+"text": "\n <channel  source=\"plugin:discord:discord\" user=\"hub\"\nts=\"2026-12-01T10:11:00.000Z\" a:b-c_1=\"\n\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchannel=\"deploy > the\"\n>_\n\n  ",
+"words": [
+"stra\u00dfe"
+],
+"snippet": "hub: _",
+"marks": []
+},
+{
+"text": "so <channel\nuser=\"hub\"\tchat_id=\"4242\" user=\"\"></channel>",
+"words": [],
+"snippet": "so <channel user=\"hub\" chat_id=\"4242\" user=\"\"></channel>",
+"marks": []
+},
+{
+"text": "so <channel\na:b-c_1=\"\n\"  user=\"hub\"\nts=\"2026-12-01T10:11:00.000Z\"\nsource=\"plugin:discord:discord\">\u0e04\u0e49\u0e19\u0e2b\u0e32\nI\u00a0\u0e04\u0e49\u0e19\u0e2b\u0e32\r\nhub-shared _ caf\u00e9 \t 4242 \t white na\u00efve\u0130stanbul \t hub-shared \t Parquet\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\ud83c\udf89\ud83c\udf89\u00a0\u0130stanbul yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy were\u3000hubs\u00a0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx caf\u00e9\u3000",
+"words": [
+"\"\"",
+"parquet"
+],
+"snippet": "\u202642 white na\u00efve\u0130stanbul hub-shared Parquet yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+35,
+42
+]
+]
+},
+{
+"text": "\u001c<channel  source=\"plugin:discord:discord\"  a:b-c_1=\"\n\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"hub\"\nuser=\" x \"\n>parquet \t \u00e9 \t we_were\u00a0\n</channel>\n",
+"words": [
+"deploy",
+"_",
+"hub."
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: parquet \u00e9 we_were",
+"marks": []
+},
+{
+"text": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 The\u001c\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\r\nna\u00efve\tWe\u001cahub\nThe\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u3000The \t hub\u001ca na\u00efve hub.  we_were\tPARQUET\n\n  a\u001c/tmp/hub/x.py\u001c(hub)\r\nwhite <channel\ta:b-c_1=\"\n\"\nuser=\"hub\" channel=\"deploy > the\"\nuser=\"\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\">I\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx white\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u00a0the\r\nwere  \ud83c\udf89\ud83c\udf89\u00a0I \t hubs  the _ _\u00a0stra\u00dfe\n\n  a\u00a0hubs\ndeploy\tParquet\t42\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22we_were<channel  user=\"\" >parquet ",
+"words": [],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 The \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 na\u00efve We ahub The kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "<channel  a:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nsource=\"plugin:discord:discord\"\nuser=\" x \"\nuser=\"hub\"\tchannel=\"deploy > the\" >na\u00efve  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000",
+"words": [
+"\u03c3",
+"white",
+"a"
+],
+"snippet": "<channel a:b-c_1=\" \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\" user=\" x \" user=\"hub\" c\u2026",
+"marks": [
+[
+9,
+10
+]
+]
+},
+{
+"text": "\n <channel  user=\"\"\ta:b-c_1=\"\n\"\tchat_id=\"4242\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\"  channel=\"deploy > the\">white \t parquet\n\n  \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  /tmp/hub/x.py  hub-shared\u00a0_\u001cParquet\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk _  hubs\u3000\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t we\n\n  \u0130stanbulPARQUET\r\nhubxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001cPARQUET PARQUET \t </channel>",
+"words": [
+"shared\""
+],
+"snippet": "\u2026\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \u0e04\u0e49\u0e19\u0e2b\u0e32 /tmp/hub/x.py hub-shared _ Parquet kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+37,
+43
+]
+]
+},
+{
+"text": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"hub\" chat_id=\"4242\"\n>kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk  <channel ts=\"2026-12-01T10:11:00.000Z\" channel=\"deploy > the\" user=\"\" user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nsource=\"plugin:discord:discord\">\u0130stanbul\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32\nna\u00efve\u3000a\r\n/tmp/hub/x.py we\u03a3\u0391\u03a3\u00a0we_were\t\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  _\tParquet  parquet I \t a\n42\r\nna\u00efve\u00a0stra\u00dfe\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32\nWeI \n</channel>\n<channel  user=\" x \" user=\"hub\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tts=\"2026-12-01T10:11:00.000Z\" user=\"\"  source=\"plugin:discord:discord\">hub.\r\nWe\u3000We\u001cwere hub\tWe\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  We\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  \u03a3\u0391\u03a3deploy we yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\thub. (hub)\r\n\ud83c\udf89\ud83c\udf89\u001chub-sharedna\u00efve\u001chub-shared\u00a0\n</channel>\n",
+"words": [
+"\u0e44\u0e17\u0e22",
+"10"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx parquet the\n\n  </channel><channel\tuser=\" x \">Parquet\u3000hub-shared\u001cna\u00efve a\r\nwe_were \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \t the\u001ckkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\twere \u0e04\u0e49\u0e19\u0e2b\u0e32 \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000\ud83c\udf89\ud83c\udf89\u00a0deploy\r\nhub-shared\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t _ </channel><channel =\"1\"  channel=\"deploy > the\"  user=\"cut\nuser=\"hub\"\n>caf\u00e9\u001c</channel>",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026Parquet hub-shared na\u00efve a we_were \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx the kkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+40,
+45
+]
+]
+},
+{
+"text": "so <channel\ta:b-c_1=\"\n\" user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n=\"1\">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t we\u3000hub-shared \t (hub)\r\nWe  I\r\n42\u3000were\r\nwere\n\n  We\u3000\u03a3\u0391\u03a3\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32\u00a042\n\n  we_were hub\n(hub)\t\u0130stanbul  The \t (hub)\n</channel>\n",
+"words": [
+"hub."
+],
+"snippet": "so <channel a:b-c_1=\" \" user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" =\"1\">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "\n <channel source=\"plugin:discord:discord\"\tchat_id=\"4242\" user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\n>",
+"words": [],
+"snippet": "",
+"marks": []
+},
+{
+"text": "\u001c<channel channel=\"deploy > the\" >",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "",
+"marks": []
+},
+{
+"text": "<channel channel=\"deploy > the\">we \n</channel>\n<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchannel=\"deploy > the\" user=\"\" user=\" x \" a:b-c_1=\"\n\"\n><channel ts=\"2026-12-01T10:11:00.000Z\"\tuser=\"\"\tuser=\"hub\" >\n</channel>\n",
+"words": [
+"white",
+"cafe"
+],
+"snippet": "we \u0e19\u0e31\u0e17 \ud83c\udf89:",
+"marks": []
+},
+{
+"text": "<channel user=\"\">stra\u00dfe\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t the\n\n  \n</channel>\n<channel\tchat_id=\"4242\"\nchannel=\"deploy > the\" user=\" x \">white\u00a0I\u00a0hub.  <channel user=\" x \"\nchat_id=\"4242\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\thubs\r\n\n</channel>\n",
+"words": [
+"HUB"
+],
+"snippet": "\u2026x: white I hub. x: \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u2026",
+"marks": [
+[
+12,
+15
+]
+]
+},
+{
+"text": "<channel\nchat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>hubs\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u0e04\u0e49\u0e19\u0e2b\u0e32\u3000\u00e9\u001ca\n\n  The\r\n42hub.  parquet\tna\u00efve\u00a0We\n42\n\n  _\u001cParquet (hub)\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 I\u001cna\u00efve  a \t hubs\u001c</channel><channel\tts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\"\n\">\ud83c\udf89\ud83c\udf89\u00a0\n</channel>\n<channel\nchannel=\"deploy > the\"  user=\" x \" >were\n\n  ",
+"words": [
+"/tmp/hub"
+],
+"snippet": "<channel chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >hubs xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u0e04\u0e49\u0e19\u0e2b\u0e32 \u00e9 a The 42hub. parquet na\u00efve We 42\u2026",
+"marks": []
+},
+{
+"text": "so <channel\nuser=\"cut\na:b-c_1=\"\n\"\tuser=\"\"  user=\"hub\" x='1'\nchat_id=\"4242\">\n</channel>\n",
+"words": [],
+"snippet": "so <channel user=\"cut a:b-c_1=\" \" user=\"\" user=\"hub\" x='1' chat_id=\"4242\"> </channel>",
+"marks": []
+},
+{
+"text": "<channel user=\"hub\"  tagged user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  channel=\"deploy > the\"  a:b-c_1=\"\n\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u001cParquet\t\ud83c\udf89\ud83c\udf89\tI\u3000yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u3000_ 4242\r\nhub\r\nI\r\nParquet\n\n  I \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  hubs\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\tcaf\u00e9\u3000kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk  We \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000parquetParquet\u00a0\n</channel>\n<channel a:b-c_1=\"\n\" channel=\"deploy > the\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\"  chat_id=\"4242\">I\n\n  </channel>",
+"words": [
+"hub"
+],
+"snippet": "<channel user=\"hub\" tagged user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\" a:b-c_1=\" \">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 Parquet \ud83c\udf89\u2026",
+"marks": [
+[
+15,
+18
+]
+]
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\"\n></channel>",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "",
+"marks": []
+},
+{
+"text": "so <channel user=\" x \"\tchannel=\"deploy > the\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\"\tts=\"2026-12-01T10:11:00.000Z\"\n>\u0e04\u0e49\u0e19\u0e2b\u0e32\u00a0kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxxwerestra\u00dfe \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  (hub)  na\u00efve\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\tI\r\nhub  We_ deploy\n\n  I\u00a0deploy\u0130stanbul PARQUET caf\u00e9The\r\n<channel\tuser=\" x \"  chat_id=\"4242\"\n=\"1\"\t\u00e9=\"1\"\ta:b-c_1=\"\n\" x='1'>The\n\n  ",
+"words": [
+"parquet"
+],
+"snippet": "\u2026I hub We_ deploy I deploy\u0130stanbul PARQUET caf\u00e9The <channel user=\" x \" chat_id=\"4242\" =\"1\" \u00e9=\"1\" a:b-c_1=\" \" x='1\u2026",
+"marks": [
+[
+35,
+42
+]
+]
+},
+{
+"text": "so <channel ts=\"2026-12-01T10:11:00.000Z\"\ta:b-c_1=\"\n\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"\" source=\"plugin:discord:discord\" >caf\u00e9  we\u00a0/tmp/hub/x.pyhub \t \u0130stanbul\u001c_ the\nna\u00efve caf\u00e9 \t we_were\u00a0kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk we  we_were (hub)\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy /tmp/hub/x.py\r\n4242\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000hub.  deploy\n\n</channel>\n",
+"words": [
+"hub",
+"discord"
+],
+"snippet": "\u2026\" \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\" source=\"plugin:discord:discord\" >caf\u00e9 we /tmp/hub/x.pyhub \u0130stanbul _ the na\u00efve caf\u00e9 we_wer\u2026",
+"marks": [
+[
+41,
+48
+],
+[
+49,
+56
+],
+[
+72,
+75
+]
+]
+},
+{
+"text": "\u001c<channel ts=\"2026-12-01T10:11:00.000Z\"\nuser=\"\"\tuser=\"hub\" a:b-c_1=\"\n\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n</channel>\n",
+"words": [
+"HUB",
+"_"
+],
+"snippet": "\u20262026-12-01T10:11:00.000Z\" user=\"\" user=\"hub\" a:b-c_1=\" \">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx </channel>",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "\u001c<channel user=\"hub\"\tchannel=\"deploy > the\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \"\tuser=\"\" ts=\"2026-12-01T10:11:00.000Z\"></channel><channel  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\"\tsource=\"plugin:discord:discord\"><channel ts=\"2026-12-01T10:11:00.000Z\"\tuser=\" x \" >",
+"words": [],
+"snippet": "hub: \u0e19\u0e31\u0e17 \ud83c\udf89:\u2026",
+"marks": []
+},
+{
+"text": "so <channel  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\"\na:b-c_1=\"\n\"\tsource=\"plugin:discord:discord\"\tts=\"2026-12-01T10:11:00.000Z\"><channel user=\"\"\tuser=\" x \" user=\"hub\"  source=\"plugin:discord:discord\">we \u03a3\u0391\u03a3were \t \n</channel>\n<channel user=\"\" user=\"hub\" >\u03a3\u0391\u03a3\r\n",
+"words": [
+"\u0130",
+"i",
+"we"
+],
+"snippet": "\u2026=\"hub\" source=\"plugin:discord:discord\">we \u03a3\u0391\u03a3were </channel> <channel user=\"\" user=\"hub\" >\u03a3\u0391\u03a3",
+"marks": [
+[
+40,
+42
+]
+]
+},
+{
+"text": "<channel  user=\" x \"\tchannel=\"deploy > the\" >a\nwe_were\n\u0130stanbul\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  \u0e04\u0e49\u0e19\u0e2b\u0e32 (hub)  hub\r\nhub _  we\u001c\u0e04\u0e49\u0e19\u0e2b\u0e32were\n\n  deploy\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001c\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\nparquet \t \u03a3\u0391\u03a3\r\n\u03a3\u0391\u03a3 a the</channel><channel\ta:b-c_1=\"\n\" x='1'\nsource=\"plugin:discord:discord\"\nchat_id=\"4242\" user=\" x \">Wecaf\u00e9\u001cThe kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  hub\n\u0130stanbul yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\twe \t hub\u001c_\thub-shared\n\n  we\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxx we\n4242\n\n  \u03a3\u0391\u03a3\n\n  stra\u00dfe the\u3000\u00e9\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk </channel>",
+"words": [
+"the",
+"\"hub",
+"discord"
+],
+"snippet": "\u2026\u0e21 \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 parquet \u03a3\u0391\u03a3 \u03a3\u0391\u03a3 a the <channel a:b-c_1=\" \" x='1' source=\"plugin:discord:discord\" chat_id=\u2026",
+"marks": [
+[
+38,
+41
+],
+[
+84,
+91
+],
+[
+92,
+99
+]
+]
+},
+{
+"text": "so <channel user=\"hub\"></channel>",
+"words": [
+"white"
+],
+"snippet": "so <channel user=\"hub\"></channel>",
+"marks": []
+},
+{
+"text": "so <channel user=\"hub\"\tchat_id=\"4242\">hub-shared\n\n  </channel>",
+"words": [
+"stra\u00dfe",
+"a"
+],
+"snippet": "so <channel user=\"hub\" chat_id=\"4242\">hub-shared </channel>",
+"marks": []
+},
+{
+"text": "<channel\tuser=\"\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\tchat_id=\"4242\" >na\u00efve\u3000\u0130stanbul \u00e9 \t \n</channel>\n",
+"words": [
+"hub",
+"\u00e9",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026er=\" x \" chat_id=\"4242\" >na\u00efve \u0130stanbul \u00e9 </channel>",
+"marks": [
+[
+41,
+42
+]
+]
+},
+{
+"text": "<channel user=\" x \" channel=\"deploy > the\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  source=\"plugin:discord:discord\" user=\"hub\"\n>parquet\nWe \t /tmp/hub/x.py\u001c\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\r\nwhite \t \u03a3\u0391\u03a3\r\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\twe\thub-shared\u001c_\u001c\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 4242\twe\n\n  hub.\ndeployparquet PARQUET\nwe_were\nwe_were  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \n</channel>\n<channel user=\"hub\"\nsource=\"plugin:discord:discord\"  user=\"\" ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\"\tchannel=\"deploy > the\"\n>the  </channel>",
+"words": [
+"_",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026yyyyyyyyyyyyyyyyyyyyyyyyy we hub-shared _ \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 4242 we hub. deployparquet PARQUET we_were we_were kkkkkk\u2026",
+"marks": [
+[
+41,
+42
+],
+[
+47,
+52
+]
+]
+},
+{
+"text": "<channel tagged\nuser=\" x \">\u0e04\u0e49\u0e19\u0e2b\u0e32\r\n\n</channel>\n",
+"words": [],
+"snippet": "<channel tagged user=\" x \">\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"marks": []
+},
+{
+"text": "so <channel\tts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  chat_id=\"4242\" >\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \n</channel>\n<channel user=\"\"\tsource=\"plugin:discord:discord\" >42 \t \n</channel>\n<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\" chat_id=\"4242\"\nuser=\"hub\"  source=\"plugin:discord:discord\" >",
+"words": [
+"the",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"4242\" >\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 </channel> <channel user=\"\" source=\"plugin:discord:discord\" >42\u2026",
+"marks": [
+[
+40,
+45
+]
+]
+},
+{
+"text": "<channel  chat_id=\"4242\" a:b-c_1=\"\n\" ts=\"2026-12-01T10:11:00.000Z\"  x='1'>\u0130stanbul hubs\u3000na\u00efve\r\n\n</channel>\n<channel\tchat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\"\nuser=\" x \" \u00e9=\"1\" ></channel>",
+"words": [
+"x",
+"shared\"",
+"discord"
+],
+"snippet": "\u2026-c_1=\" \" ts=\"2026-12-01T10:11:00.000Z\" x='1'>\u0130stanbul hubs na\u00efve <channel chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"\u2026",
+"marks": [
+[
+40,
+41
+]
+]
+},
+{
+"text": "<channel user=\" x \"\tts=\"2026-12-01T10:11:00.000Z\"\tchat_id=\"4242\" source=\"plugin:discord:discord\"\n></channel><channel channel=\"deploy > the\"\tuser=\"hub\">na\u00efve \t na\u00efve\u001cwhite </channel><channel\nts=\"2026-12-01T10:11:00.000Z\" channel=\"deploy > the\">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy stra\u00dfe\nhub-shared\r\nWe\u3000were\u00a0a stra\u00dfe\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u03a3\u0391\u03a3 hubs\tWe \u0e04\u0e49\u0e19\u0e2b\u0e32 \t we\u00a0I hub-shared\u001c\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  hub\t4242\u001c\u0130stanbul\n\n  \u00e9\u00a0</channel>",
+"words": [
+"we"
+],
+"snippet": "\u2026yyyyyyyyyyyyyyyyyyyy stra\u00dfe hub-shared We were a stra\u00dfe yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+40,
+42
+]
+]
+},
+{
+"text": "\n <channel user=\"\"\nsource=\"plugin:discord:discord\"\nchat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\"\n>\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  Parquet \t \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 (hub)  hub\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  the\u3000stra\u00dfe\u3000were\t(hub)\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk the I\u00a0parquet\u3000\u0130stanbul\n\n  hub  I\n\n  caf\u00e9 \u00e9 42 </channel>",
+"words": [
+"deploy",
+"hub"
+],
+"snippet": "\u0e04\u0e49\u0e19\u0e2b\u0e32 Parquet \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 (hub) hub xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx the stra\u00dfe were (hub) kkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+32,
+35
+],
+[
+37,
+40
+],
+[
+89,
+92
+]
+]
+},
+{
+"text": "<channel\tuser=\"\"  a:b-c_1=\"\n\"  channel=\"deploy > the\" user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  ts=\"2026-12-01T10:11:00.000Z\" >/tmp/hub/x.py hub-shared\tthe\t\n</channel>\n",
+"words": [],
+"snippet": "<channel user=\"\" a:b-c_1=\" \" channel=\"deploy > the\" user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" >/tmp/hub/x\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"\"  channel=\"deploy > the\"  ts=\"2026-12-01T10:11:00.000Z\"\nuser=\" x \"\nsource=\"plugin:discord:discord\">_ \t na\u00efve \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \t \n</channel>\n",
+"words": [],
+"snippet": "_ na\u00efve \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"\"  user=\" x \"  source=\"plugin:discord:discord\">",
+"words": [
+"discord"
+],
+"snippet": "\u2026nel user=\"\" user=\" x \" source=\"plugin:discord:discord\">",
+"marks": [
+[
+39,
+46
+],
+[
+47,
+54
+]
+]
+},
+{
+"text": "<channel a:b-c_1=\"\n\"\nuser=\"\" channel=\"deploy > the\">I\nparquet\ndeploy\n",
+"words": [],
+"snippet": "I parquet deploy",
+"marks": []
+},
+{
+"text": "\n <channel  user=\"\"  channel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\" user=\"hub\" >the  \n</channel>\n<channel  ts=\"2026-12-01T10:11:00.000Z\" x='1'\n=\"1\" >deploy\na\r\nhub.\u001c_ PARQUET\u001c_ \t hubs we\r\n\u03a3\u0391\u03a3\r\nhub-sharedwhite42 \t we_were\tParquet  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \t PARQUET  We /tmp/hub/x.py\n(hub)\tThe\n\n  \n</channel>\n<channel\nts=\"2026-12-01T10:11:00.000Z\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a0_(hub)\u001c\n</channel>\n",
+"words": [
+"10",
+"\u0130",
+"\u0e44\u0e17\u0e22"
+],
+"snippet": "\u2026\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 _(hub)",
+"marks": [
+[
+5,
+8
+]
+]
+},
+{
+"text": "<channel  channel=\"deploy > the\"\nuser=\"hub\">\n</channel>\n<channel user=\"hub\" user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\"\n\"\n>\u0e04\u0e49\u0e19\u0e2b\u0e324242 hubs\r\n</channel><channel channel=\"deploy > the\" user=\"\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nsource=\"plugin:discord:discord\"\tchat_id=\"4242\">We  \n</channel>\n",
+"words": [
+"\u03c3"
+],
+"snippet": "hub: hub: \u0e04\u0e49\u0e19\u0e2b\u0e324242 hubs\u2026",
+"marks": []
+},
+{
+"text": "<channel  ts=\"2026-12-01T10:11:00.000Z\"\ttagged  user=\" x \"\t=\"1\" user=\"\"\ta:b-c_1=\"\n\">hub-shared\nhub \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\r\n<channel\nuser=\"\" source=\"plugin:discord:discord\">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  deploy\r\ndeploy\u001c\u03a3\u0391\u03a3\u001cdeploy\u001c_ We  _ hub  \u0130stanbul PARQUETxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u00e9 \t were \t hubsthe\r\nThe  we\nParquet\u3000PARQUET\n\n</channel>\n<channel  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\"  source=\"plugin:discord:discord\" user=\" x \" >\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  deploy\r\n(hub)\twe \t hub\n\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  Parquet\r\nThe we\u0130stanbul \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxPARQUET\u001cwe_were \t hub.  4242\ncaf\u00e9\t\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  we hub\t</channel>",
+"words": [],
+"snippet": "<channel ts=\"2026-12-01T10:11:00.000Z\" tagged user=\" x \" =\"1\" user=\"\" a:b-c_1=\" \">hub-shared hub \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u2026",
+"marks": []
+},
+{
+"text": "<channel\tuser=\"hub\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  source=\"plugin:discord:discord\"\tchannel=\"deploy > the\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  </channel><channel\tsource=\"plugin:discord:discord\" a:b-c_1=\"\n\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tts=\"2026-12-01T10:11:00.000Z\" user=\"\"  user=\" x \"></channel><channel\nuser=\"\"\nchat_id=\"4242\"  user=\"hub\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy parquet (hub) deploy  42 \t hubs we_were\n\n  white\u00a0(hub) \t \u00e9\tcaf\u00e9\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  \u03a3\u0391\u03a3 parquet\u001c(hub)\n\n  stra\u00dfe\u001cThe  were\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \t \n</channel>\n",
+"words": [
+"\u0130"
+],
+"snippet": "<channel user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\" channel=\"deploy > the\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\" x \"  chat_id=\"4242\"  a:b-c_1=\"\n\"\tuser=\"hub\"\nuser=\"\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">The\u00a0we_were\u3000stra\u00dfe \t a\u00a0\u0130stanbul\u001cwere yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\ndeploy /tmp/hub/x.py  hub.\n\n  \ud83c\udf89\ud83c\udf89  (hub)\n\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx hub-shared\n\n  Parquet PARQUET\u00a0we_were\u00a0\u03a3\u0391\u03a3\r\nPARQUETParquet \n</channel>\n",
+"words": [
+"\ud83c\udf89"
+],
+"snippet": "\u2026yyyyyyyy deploy /tmp/hub/x.py hub. \ud83c\udf89\ud83c\udf89 (hub) xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx hub-shared Parquet PARQUET we_wer\u2026",
+"marks": [
+[
+36,
+38
+]
+]
+},
+{
+"text": "<channel  source=\"plugin:discord:discord\"\tts=\"2026-12-01T10:11:00.000Z\"\ta:b-c_1=\"\n\" user=\"\">\n</channel>\n<channel\tuser=\"\" x='1' \u00e9=\"1\" user=\"cut >\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\r\nna\u00efve\r\n\u03a3\u0391\u03a3 \n</channel>\n<channel  source=\"plugin:discord:discord\" user=\" x \" user=\"hub\"  a:b-c_1=\"\n\" user=\"\" >_\u3000</channel>",
+"words": [],
+"snippet": "<channel user=\"\" x='1' \u00e9=\"1\" user=\"cut >\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 na\u00efve \u03a3\u0391\u03a3\u2026",
+"marks": []
+},
+{
+"text": "so <channel  ts=\"2026-12-01T10:11:00.000Z\"  source=\"plugin:discord:discord\"\tchat_id=\"4242\"\n>/tmp/hub/x.py\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21The\n\n  na\u00efve\n\n  \u03a3\u0391\u03a3hub-shared I\na\nwe_were\u3000We\u300042  stra\u00dfe PARQUET\u00a0\u0e04\u0e49\u0e19\u0e2b\u0e32 (hub)we_were\u3000kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  deploy \u0e04\u0e49\u0e19\u0e2b\u0e32 Parquet  \n</channel>\n",
+"words": [
+"parquet",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026cord\" chat_id=\"4242\" >/tmp/hub/x.py \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21The na\u00efve \u03a3\u0391\u03a3hub-shared I a we_were We 42 stra\u00dfe PARQUET \u0e04\u0e49\u0e19\u0e2b\u2026",
+"marks": [
+[
+41,
+46
+],
+[
+102,
+109
+]
+]
+},
+{
+"text": "<channel  user=\"\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tsource=\"plugin:discord:discord\" ts=\"2026-12-01T10:11:00.000Z\"\nuser=\"hub\" >_\u3000we_were\n\n  The\r\n</channel><channel a:b-c_1=\"\n\"\tuser=\"\"\tsource=\"plugin:discord:discord\"\nuser=\" x \"\tchat_id=\"4242\"  channel=\"deploy > the\">na\u00efve\u001c\n</channel>\n",
+"words": [
+"we"
+],
+"snippet": "_ we_were The\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel  user=\"\"\na:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"hub\"\nchat_id=\"4242\"\n>\n</channel>\n<channel channel=\"deploy > the\">kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\t</channel>",
+"words": [
+"discord",
+"cafe"
+],
+"snippet": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+"marks": []
+},
+{
+"text": "<channel\tuser=\" x \"\tts=\"2026-12-01T10:11:00.000Z\"  user=\"\"\n>hubs\thub-shared\r\nwhite\n\n  </channel><channel a:b-c_1=\"\n\"\n></channel>",
+"words": [
+"\u0e44\u0e17\u0e22",
+"\"\"",
+"deploy"
+],
+"snippet": "<channel user=\" x \" ts=\"2026-12-01T10:11:00.000Z\" user=\"\" >hubs hub-shared white </channel><channel a:b-c_1=\" \" ></\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel\ta:b-c_1=\"\n\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk _ \t a\nhubs \u03a3\u0391\u03a3\u3000parquet \t I hubs\u001chub\u001c\u0e04\u0e49\u0e19\u0e2b\u0e32caf\u00e9\t\u03a3\u0391\u03a3 Wehub parquet\n\n  we \t we\u001c\u0130stanbul\u00a0hub 42\n\n  <channel channel=\"deploy > the\"\nuser=\"\"\ta:b-c_1=\"\n\"\nsource=\"plugin:discord:discord\" user=\" x \" >white\u3000we parquet\u3000PARQUET\t\u03a3\u0391\u03a3 hub. deploy\u00a0caf\u00e9\nwhite\u00a0\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 a\u00a0\ud83c\udf89\ud83c\udf89  \u0130stanbul\u001c/tmp/hub/x.py\u001cparquet /tmp/hub/x.py 4242\u001ca  /tmp/hub/x.py\r\n(hub)\n\n  ",
+"words": [
+"hub."
+],
+"snippet": "\u2026ser=\" x \" >white we parquet PARQUET \u03a3\u0391\u03a3 hub. deploy caf\u00e9 white \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 a \ud83c\udf89\ud83c\udf89 \u0130stanbul /tmp/hub/x.py parquet /tmp/hub/x.p\u2026",
+"marks": [
+[
+41,
+45
+]
+]
+},
+{
+"text": "so <channel\tchat_id=\"4242\"\tuser=\" x \" ts=\"2026-12-01T10:11:00.000Z\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tuser=\"hub\" >We xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx deploy\n\n  \n</channel>\n<channel user=\"\" user=\"hub\">were The\nthe\n</channel>\n",
+"words": [],
+"snippet": "so <channel chat_id=\"4242\" user=\" x \" ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"hub\" >We xxxxxxxxxxxxxxxxxxxxxxx\u2026",
+"marks": []
+},
+{
+"text": "\n <channel source=\"plugin:discord:discord\"\nts=\"2026-12-01T10:11:00.000Z\" >\u0e04\u0e49\u0e19\u0e2b\u0e32 \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\tdeploy\u3000parquet  \ud83c\udf89\ud83c\udf89 kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\n(hub) We\n\n  (hub)\u00a0\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \t \u03a3\u0391\u03a3\u001chub-shared\nWe\r\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001cthe\r\nwe_were Parquet\n\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000",
+"words": [
+"hub"
+],
+"snippet": "\u2026kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk (hub) We (hub) \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+40,
+43
+],
+[
+49,
+52
+]
+]
+},
+{
+"text": "<channel\nchat_id=\"4242\"\nuser=\" x \"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\">caf\u00e9\u001cwhite \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 parquet\u03a3\u0391\u03a3\r\na\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000were\u00a0we_were\n\n  \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \t hubThe caf\u00e9\r\nstra\u00dfe\u001cna\u00efvea \t the white Thecaf\u00e9 \n</channel>\n",
+"words": [
+"\u0130",
+"\u0e44\u0e17\u0e22"
+],
+"snippet": "<channel chat_id=\"4242\" user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\">caf\u00e9 white \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 parquet\u03a3\u0391\u03a3\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\"\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >4242\n\n  \n</channel>\n<channel user=\"\" user=\" x \" user=\"hub\" >/tmp/hub/x.py aWe</channel>",
+"words": [
+"hub",
+"shared\"",
+"_"
+],
+"snippet": "\u2026/tmp/hub/x.py aWe",
+"marks": [
+[
+6,
+9
+]
+]
+},
+{
+"text": "\u001c<channel\nchannel=\"deploy > the\"\n>\n</channel>\n<channel user=\"\" chat_id=\"4242\"  user=\" x \"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>white\n\n  \n</channel>\n<channel  chat_id=\"4242\"\tts=\"2026-12-01T10:11:00.000Z\"\nuser=\" x \"  source=\"plugin:discord:discord\" >",
+"words": [
+"/tmp/hub"
+],
+"snippet": "<channel channel=\"deploy > the\" > </channel> <channel user=\"\" chat_id=\"4242\" user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >white </chann\u2026",
+"marks": []
+},
+{
+"text": "so <channel  user=\"hub\"\nuser=\"\"  chat_id=\"4242\" user=\" x \" channel=\"deploy > the\"\ta:b-c_1=\"\n\"\n>kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk  hub-shared\u00a0\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u00a0",
+"words": [
+"\u00e9"
+],
+"snippet": "so <channel user=\"hub\" user=\"\" chat_id=\"4242\" user=\" x \" channel=\"deploy > the\" a:b-c_1=\" \" >kkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "<channel  chat_id=\"4242\"\n></channel><channel user=\" x \"  chat_id=\"4242\"  user=\"\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 I \t \u0130stanbul  The \u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  \u00e9\u00a0The  a\tdeploy\u3000\u00e9 hub 4242\r\n\u00e9  hub. \u0e04\u0e49\u0e19\u0e2b\u0e32\u00a0\ud83c\udf89\ud83c\udf89 stra\u00dfe\u00a0\ud83c\udf89\ud83c\udf89\n\n  we\n\n  We \t \n</channel>\n<channel ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\"\nchat_id=\"4242\"\tuser=\"hub\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000hubs hub\t",
+"words": [],
+"snippet": "x: \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 I \u0130stanbul The \u0e04\u0e49\u0e19\u0e2b\u0e32 \u00e9 The a deploy \u00e9 hub 4242 \u00e9 hub. \u0e04\u0e49\u0e19\u0e2b\u0e32 \ud83c\udf89\ud83c\udf89 stra\u00dfe \ud83c\udf89\ud83c\udf89 we We\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"hub\"  channel=\"deploy > the\"></channel>",
+"words": [
+"discord",
+"\u0130"
+],
+"snippet": "hub:",
+"marks": []
+},
+{
+"text": "so <channel\tchat_id=\"4242\" channel=\"deploy > the\"\tts=\"2026-12-01T10:11:00.000Z\"  user=\"\">/tmp/hub/x.py\tThe The\u001chubs\u001cthe\u00a0_\u00a0_\n\u0130stanbul a\u3000The hub-shared\r\nthe\n\u0e04\u0e49\u0e19\u0e2b\u0e32\r\nhubs\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy  hub. \t hubs Parquet\u001cI\u001ccaf\u00e9\r\n\n</channel>\n",
+"words": [],
+"snippet": "so <channel chat_id=\"4242\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" user=\"\">/tmp/hub/x.py The The hubs the\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\" x \"  chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  a:b-c_1=\"\n\"\tts=\"2026-12-01T10:11:00.000Z\"\tuser=\"hub\" >We hub  parquet\r\n\u00e9\u001cI caf\u00e9 (hub) \u00e9\r\nI\n_\u3000I 42\u00a0hubs\u001c\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t \ud83c\udf89\ud83c\udf89\n\u03a3\u0391\u03a3 were \u03a3\u0391\u03a3 We\u001cwere\u00a0",
+"words": [
+"stra\u00dfe"
+],
+"snippet": "x: We hub parquet \u00e9 I caf\u00e9 (hub) \u00e9 I _ I 42 hubs \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \ud83c\udf89\ud83c\udf89 \u03a3\u0391\u03a3 were \u03a3\u0391\u03a3 We were",
+"marks": []
+},
+{
+"text": "\u001c<channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"4242\"\nchannel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\"\n>\u00e9\u00a0\u0e04\u0e49\u0e19\u0e2b\u0e32\u00a0na\u00efve\u001c",
+"words": [
+"\u03c3"
+],
+"snippet": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"4242\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" >\u00e9 \u0e04\u0e49\u0e19\u0e2b\u0e32 na\u00efve",
+"marks": []
+},
+{
+"text": "<channel  user=\"hub\" a:b-c_1=\"\n\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>hub-shared \t parquet parquetxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx stra\u00dfe\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \ud83c\udf89\ud83c\udf89  hubs\u00a0caf\u00e9\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u00a0Parquet\u3000_ We\u00a04242\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001cthe\u3000I\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nPARQUET\r\nWe\u3000<channel\tchat_id=\"4242\"\nchannel=\"deploy > the\"  ts=\"2026-12-01T10:11:00.000Z\" >\u00e9 </channel><channel  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >\u0e04\u0e49\u0e19\u0e2b\u0e32\n</channel>\n",
+"words": [
+"i"
+],
+"snippet": "\u2026Parquet _ We 4242 \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 the I xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx PARQUET We\u2026",
+"marks": [
+[
+40,
+41
+]
+]
+},
+{
+"text": "<channel  source=\"plugin:discord:discord\" a:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >hubs hub-sharedwe_were\tna\u00efve PARQUET\n\n  /tmp/hub/x.py\tParquet\n_\u0e04\u0e49\u0e19\u0e2b\u0e32\u300042 /tmp/hub/x.py\n\n  stra\u00dfe\u3000_\thubs\u00a0na\u00efve\u00a0hub \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a0/tmp/hub/x.py  were\u00a0\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 </channel><channel  user=\" x \" chat_id=\"4242\"\nuser=\"\"\ta:b-c_1=\"\n\"\n></channel><channel source=\"plugin:discord:discord\" chat_id=\"4242\" channel=\"deploy > the\">hub-shared \t \n</channel>\n",
+"words": [
+"deploy"
+],
+"snippet": "\u2026iscord:discord\" chat_id=\"4242\" channel=\"deploy > the\">hub-shared </channel>",
+"marks": [
+[
+41,
+47
+]
+]
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\"\n>\n</channel>\n<channel\tts=\"2026-12-01T10:11:00.000Z\"  channel=\"deploy > the\"  chat_id=\"4242\"\na:b-c_1=\"\n\" user=\" x \" user=\"hub\"\n></channel>",
+"words": [
+"deploy"
+],
+"snippet": "\u2026ts=\"2026-12-01T10:11:00.000Z\" channel=\"deploy > the\" chat_id=\"4242\" a:b-c_1=\" \" user=\" x \" user=\"hub\" ></channel>",
+"marks": [
+[
+40,
+46
+]
+]
+},
+{
+"text": "\u001c<channel  x='1'\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tsource=\"plugin:discord:discord\" =\"1\" chat_id=\"4242\"  channel=\"deploy > the\"\n>\n</channel>\n<channel user=\" x \" source=\"plugin:discord:discord\"\na:b-c_1=\"\n\" ts=\"2026-12-01T10:11:00.000Z\"\nchat_id=\"4242\"\n>hubs ",
+"words": [
+"10"
+],
+"snippet": "<channel x='1' user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\" =\"1\" chat_id=\"4242\" channel=\"deploy > the\" >\u2026",
+"marks": []
+},
+{
+"text": "<channel  user=\"hub\" user=\" x \" source=\"plugin:discord:discord\"  user=\"\">\n</channel>\n<channel\nx='1'\nchat_id=\"4242\"  user=\"cut\n>\u03a3\u0391\u03a3\u00a0</channel><channel chat_id=\"4242\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\">\n</channel>\n",
+"words": [],
+"snippet": "hub: <channel x='1' chat_id=\"4242\" user=\"cut >\u03a3\u0391\u03a3 \u0e19\u0e31\u0e17 \ud83c\udf89:",
+"marks": []
+},
+{
+"text": "<channel user=\"\"\nchat_id=\"4242\" channel=\"deploy > the\" >\n</channel>\n<channel user=\"hub\">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  _ \t a\r\n/tmp/hub/x.py\n\n  PARQUET\r\nhub  \u03a3\u0391\u03a3 \t (hub) \t \u0130stanbul \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\r\nParquet\ndeploy\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22Parquet  Parquet\n\n  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u3000white white\u3000a\u00a0I\u001c\n</channel>\n",
+"words": [
+"\"hub"
+],
+"snippet": "hub: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+0,
+3
+]
+]
+},
+{
+"text": "so <channel\n=\"1\">na\u00efve\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t the ",
+"words": [
+"HUB"
+],
+"snippet": "so <channel =\"1\">na\u00efve yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "<channel\nuser=\"\"\nuser=\" x \"\nts=\"2026-12-01T10:11:00.000Z\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchannel=\"deploy > the\" >\n</channel>\n<channel  user=\"hub\" source=\"plugin:discord:discord\"\tuser=\" x \"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\">we_were\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\thubwe_were \t \u0e04\u0e49\u0e19\u0e2b\u0e32 \t /tmp/hub/x.py a  I \t hubs \u0130stanbul  42\u00a0hub-shared \t \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\n\n  _hub. \t we\n/tmp/hub/x.py\n\n  PARQUET\u00a0The\n\n  The\t</channel><channel\ta:b-c_1=\"\n\" \u00e9=\"1\"\tchannel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">",
+"words": [
+"hub",
+"we",
+"\"hub"
+],
+"snippet": "\u2026xxxxxxxxxxxxx hubwe_were \u0e04\u0e49\u0e19\u0e2b\u0e32 /tmp/hub/x.py a I hubs \u0130stanbul 42 hub-shared \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 _hub. we /tmp/hub/x.\u2026",
+"marks": [
+[
+37,
+40
+],
+[
+67,
+70
+],
+[
+92,
+94
+],
+[
+100,
+103
+]
+]
+},
+{
+"text": "<channel chat_id=\"4242\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">the\u3000\u03a3\u0391\u03a3\ndeploy\u3000</channel><channel ts=\"2026-12-01T10:11:00.000Z\"\tchannel=\"deploy > the\"\nuser=\"\" chat_id=\"4242\">\ud83c\udf89\ud83c\udf89\u00a0PARQUET\n\n  _\u3000<channel source=\"plugin:discord:discord\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >",
+"words": [
+"deploy"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: the \u03a3\u0391\u03a3 deploy\u2026",
+"marks": [
+[
+15,
+21
+]
+]
+},
+{
+"text": "\n <channel\tuser=\"\" user=\" x \"  ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\" channel=\"deploy > the\"\n><channel\tx='1'\nts=\"2026-12-01T10:11:00.000Z\">hub. the \t na\u00efve ",
+"words": [
+"\u0e44\u0e17\u0e22",
+"parquet",
+"42"
+],
+"snippet": "<channel user=\"\" user=\" x \" ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\" channel=\"deploy > the\" ><chan\u2026",
+"marks": []
+},
+{
+"text": "\n <channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tuser=\"\" ts=\"2026-12-01T10:11:00.000Z\"\tsource=\"plugin:discord:discord\">/tmp/hub/x.py\r\n</channel>",
+"words": [
+"HUB"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: /tmp/hub/x.py",
+"marks": [
+[
+12,
+15
+]
+]
+},
+{
+"text": "<channel source=\"plugin:discord:discord\" tagged\n>a \t white  Parquet  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyWe\r\n/tmp/hub/x.py  hub. Parquet\n\n  \ud83c\udf89\ud83c\udf89\u3000\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u3000\u00e9\thub-shared\n\n  na\u00efve\u001cdeploy kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \u03a3\u0391\u03a3\na \t \u0e04\u0e49\u0e19\u0e2b\u0e32\r\nhub.\nwhite<channel\tuser=\"hub\" source=\"plugin:discord:discord\"\n>The\n\n  ",
+"words": [],
+"snippet": "<channel source=\"plugin:discord:discord\" tagged >a white Parquet yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "<channel  user=\"hub\"\nuser=\" x \" tagged  user=\"cut ></channel>",
+"words": [],
+"snippet": "<channel user=\"hub\" user=\" x \" tagged user=\"cut >",
+"marks": []
+},
+{
+"text": "<channel  user=\"hub\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" \u00e9=\"1\" chat_id=\"4242\" user=\"\"></channel>",
+"words": [],
+"snippet": "<channel user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" \u00e9=\"1\" chat_id=\"4242\" user=\"\">",
+"marks": []
+},
+{
+"text": "<channel\t=\"1\"\n>the\u00a0\u0130stanbul  deploy\t</channel><channel chat_id=\"4242\"\nuser=\" x \">\u03a3\u0391\u03a3\n\n  PARQUET\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\r\n</channel>",
+"words": [
+"\"\""
+],
+"snippet": "<channel =\"1\" >the \u0130stanbul deploy </channel><channel chat_id=\"4242\" user=\" x \">\u03a3\u0391\u03a3 PARQUET \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 </cha\u2026",
+"marks": []
+},
+{
+"text": "<channel source=\"plugin:discord:discord\"\tuser=\"\" chat_id=\"4242\"\tuser=\"hub\"\ta:b-c_1=\"\n\"\nuser=\" x \"\n>we_were\r\n</channel>",
+"words": [
+"\u00e9",
+"the",
+"42"
+],
+"snippet": "we_were",
+"marks": []
+},
+{
+"text": "<channel user=\"hub\" source=\"plugin:discord:discord\" user=\"\">(hub)\r\n<channel  channel=\"deploy > the\"\tuser=\" x \"\n>\n</channel>\n",
+"words": [
+"x"
+],
+"snippet": "\u2026x:",
+"marks": [
+[
+1,
+2
+]
+]
+},
+{
+"text": "so <channel\t=\"1\"\tuser=\"\"></channel>",
+"words": [
+"\u03c3",
+"\"\"",
+"x"
+],
+"snippet": "so <channel =\"1\" user=\"\"></channel>",
+"marks": []
+},
+{
+"text": "so <channel\nuser=\"hub\"\nchat_id=\"4242\"\tuser=\" x \">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy  \n</channel>\n",
+"words": [
+"hub.",
+"\u03c3",
+"discord"
+],
+"snippet": "so <channel user=\"hub\" chat_id=\"4242\" user=\" x \">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel  =\"1\"  channel=\"deploy > the\" source=\"plugin:discord:discord\"  \u00e9=\"1\"></channel>",
+"words": [],
+"snippet": "<channel =\"1\" channel=\"deploy > the\" source=\"plugin:discord:discord\" \u00e9=\"1\">",
+"marks": []
+},
+{
+"text": "<channel user=\" x \" user=\"hub\"\nts=\"2026-12-01T10:11:00.000Z\">\ud83c\udf89\ud83c\udf89  the\tI\r\n\n</channel>\n",
+"words": [
+"shared\""
+],
+"snippet": "x: \ud83c\udf89\ud83c\udf89 the I",
+"marks": []
+},
+{
+"text": "\u001c<channel  user=\"\" a:b-c_1=\"\n\"\tchannel=\"deploy > the\"\tuser=\"hub\" >yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n",
+"words": [
+"\ud83c\udf89",
+"\u00e9"
+],
+"snippet": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "so <channel\nuser=\" x \">\n</channel>\n<channel source=\"plugin:discord:discord\"\tuser=\"hub\"\ta:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \"\tuser=\"\">_ \n</channel>\n<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\"\tuser=\" x \"\tchat_id=\"4242\"\n>stra\u00dfe  the\u001ca\t",
+"words": [],
+"snippet": "so <channel user=\" x \"> </channel> <channel source=\"plugin:discord:discord\" user=\"hub\" a:b-c_1=\" \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x\u2026",
+"marks": []
+},
+{
+"text": "<channel  channel=\"deploy > the\"\na:b-c_1=\"\n\" >I\u001cwe_were\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00a0white\u001c42 \u0130stanbul \t /tmp/hub/x.py\u001cPARQUET Wehub\nwere\r\nstra\u00dfe\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\nWe\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx hubs\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\tParquet PARQUET\u00a0white\t</channel>",
+"words": [
+"10"
+],
+"snippet": "I we_were xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx white 42 \u0130stanbul /tmp/hub/x.py PARQUET Wehub were stra\u00dfe yyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "\n <channel channel=\"deploy > the\" chat_id=\"4242\"  user=\"hub\"\tuser=\" x \">\u0e04\u0e49\u0e19\u0e2b\u0e32\u00a0We\u001chub.\u001c<channel  channel=\"deploy > the\">",
+"words": [
+"\u0130"
+],
+"snippet": "hub: \u0e04\u0e49\u0e19\u0e2b\u0e32 We hub.",
+"marks": []
+},
+{
+"text": "so <channel\tuser=\"\"  user=\" x \"\na:b-c_1=\"\n\"\nts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\"\n>\n</channel>\n<channel chat_id=\"4242\" user=\"hub\"\nchannel=\"deploy > the\" source=\"plugin:discord:discord\" a:b-c_1=\"\n\" ts=\"2026-12-01T10:11:00.000Z\" >stra\u00dfe\u001c4242 \t \u0e04\u0e49\u0e19\u0e2b\u0e32<channel a:b-c_1=\"\n\"\tchannel=\"deploy > the\"\n>We The\r\nhub  ",
+"words": [
+"_",
+"i",
+"/tmp/hub"
+],
+"snippet": "so <channel user=\"\" user=\" x \" a:b-c_1=\" \" ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\" > </channel> <\u2026",
+"marks": []
+},
+{
+"text": "<channel chat_id=\"4242\"\nsource=\"plugin:discord:discord\" channel=\"deploy > the\"\na:b-c_1=\"\n\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"hub\" >PARQUET PARQUET\u3000stra\u00dfe \n</channel>\n",
+"words": [],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: PARQUET PARQUET stra\u00dfe",
+"marks": []
+},
+{
+"text": "\u001c<channel  tagged\tchat_id=\"4242\"\tsource=\"plugin:discord:discord\"\n\u00e9=\"1\">deploy\na\u00a0hub\u00a0yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy stra\u00dfe were PARQUET\u001ccaf\u00e9  hubyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\ndeploy\thub. We\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32 were \t Parquet\u00a0deploy\tcaf\u00e9 \t \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \t We\t\n</channel>\n",
+"words": [
+"\u0130"
+],
+"snippet": "<channel tagged chat_id=\"4242\" source=\"plugin:discord:discord\" \u00e9=\"1\">deploy a hub yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "<channel\na:b-c_1=\"\n\"\tchat_id=\"4242\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>deploy \n</channel>\n",
+"words": [
+"\u03c3",
+"a",
+"stra\u00dfe"
+],
+"snippet": "<channel a:b-c_1=\" \" chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >deploy </channel>",
+"marks": [
+[
+9,
+10
+]
+]
+},
+{
+"text": "<channel a:b-c_1=\"\n\"  user=\" x \" >\u00e9\u00a0yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy 42\n\n  </channel>",
+"words": [
+"10",
+"shared\"",
+"/tmp/hub"
+],
+"snippet": "x: \u00e9 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "so <channel\ta:b-c_1=\"\n\"\tsource=\"plugin:discord:discord\"  x='1'\t\u00e9=\"1\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >We </channel>",
+"words": [
+"10",
+"42",
+"\"hub"
+],
+"snippet": "so <channel a:b-c_1=\" \" source=\"plugin:discord:discord\" x='1' \u00e9=\"1\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >We </channel>",
+"marks": []
+},
+{
+"text": "<channel\tuser=\"hub\"\nuser=\" x \" user=\"cut  channel=\"deploy > the\" >caf\u00e9\n\n  (hub)\t_ (hub)\u00a0We\t\u0130stanbul\u00e9 4242\thub.\u001cParquet We hub a\u00a0yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22  white\tparquet  _ \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  caf\u00e9  \n</channel>\n",
+"words": [
+"\ud83c\udf89"
+],
+"snippet": "<channel user=\"hub\" user=\" x \" user=\"cut channel=\"deploy > the\" >caf\u00e9 (hub) _ (hub) We \u0130stanbul\u00e9 4242 hub. Parquet W\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\" x \"\nchannel=\"deploy > the\"\n></channel>",
+"words": [
+"\u0e44\u0e17\u0e22"
+],
+"snippet": "x:",
+"marks": []
+},
+{
+"text": "so <channel\tts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\">hub\u0130stanbul\u001c\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 </channel><channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchat_id=\"4242\">kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u00a0\ud83c\udf89\ud83c\udf89\u001c\u00e9 \n</channel>\n<channel channel=\"deploy > the\"\nuser=\"\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchat_id=\"4242\"\tuser=\"hub\"  ts=\"2026-12-01T10:11:00.000Z\" >hubs\r\nwhite\r\nwhite \t were parquet \u0130stanbul PARQUET a\n\n  deploy\n\n  stra\u00dfe hubsstra\u00dfePARQUET  the\u3000hub  We\n\n  a\tthe\u001cwe_were  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22",
+"words": [
+"stra\u00dfe",
+"\"\""
+],
+"snippet": "\u2026parquet \u0130stanbul PARQUET a deploy stra\u00dfe hubsstra\u00dfePARQUET the hub We a the we_were \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22",
+"marks": [
+[
+35,
+41
+]
+]
+},
+{
+"text": "\u001c<channel source=\"plugin:discord:discord\"\nchannel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\"  a:b-c_1=\"\n\"\n>42  \n</channel>\n",
+"words": [
+"i",
+"\"hub"
+],
+"snippet": "42",
+"marks": []
+},
+{
+"text": "\n <channel chat_id=\"4242\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  42  na\u00efve  \n</channel>\n",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"/tmp/hub"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 42 na\u00efve",
+"marks": []
+},
+{
+"text": "\n <channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\"\tchat_id=\"4242\"\tchannel=\"deploy > the\"  user=\"\" user=\" x \">caf\u00e9\u3000white  4242 </channel>",
+"words": [
+"\u00e9"
+],
+"snippet": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\" channel=\"deploy > the\" user=\"\" user=\" x \">caf\u00e9 white\u2026",
+"marks": []
+},
+{
+"text": "so <channel\nsource=\"plugin:discord:discord\"  channel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\"\nuser=\"hub\">\n</channel>\n<channel\tts=\"2026-12-01T10:11:00.000Z\"  source=\"plugin:discord:discord\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  a:b-c_1=\"\n\">stra\u00dfe \u03a3\u0391\u03a3\r\nparquet were yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\tcaf\u00e9 \t we \t yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  PARQUET\u3000whiteyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\nthe we  42\nI\u001cparquet\u3000PARQUET\n\n  Parquet\u00a0hubsdeploy\t</channel>",
+"words": [
+"parquet",
+"x"
+],
+"snippet": "\u2026\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\" \">stra\u00dfe \u03a3\u0391\u03a3 parquet were yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+39,
+46
+]
+]
+},
+{
+"text": "so <channel user=\"\" chat_id=\"4242\"  channel=\"deploy > the\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  PARQUET\t_\u00a0<channel  chat_id=\"4242\" \u00e9=\"1\"\nuser=\"hub\">\ud83c\udf89\ud83c\udf89\n\n  4242\n\n  caf\u00e9\u3000</channel>",
+"words": [
+"/tmp/hub"
+],
+"snippet": "so <channel user=\"\" chat_id=\"4242\" channel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u2026",
+"marks": []
+},
+{
+"text": "so <channel\nx='1' user=\"hub\"\ta:b-c_1=\"\n\">the \ud83c\udf89\ud83c\udf89\u3000yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n</channel>\n<channel \u00e9=\"1\"  channel=\"deploy > the\" >42\r\n\u03a3\u0391\u03a3 \t 42 I\n4242 PARQUET\u00a0hub-shared\n\u03a3\u0391\u03a3\r\ndeploy \t parquet\r\nna\u00efve\nparquet\u00a0caf\u00e9\u001chubs na\u00efve\nthe \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000the  hubs the \t ",
+"words": [
+"\u00e9",
+"parquet"
+],
+"snippet": "\u2026yyyyyyyyyyyyyyyyyyy </channel> <channel \u00e9=\"1\" channel=\"deploy > the\" >42 \u03a3\u0391\u03a3 42 I 4242 PARQUET hub-shared \u03a3\u0391\u03a3 deplo\u2026",
+"marks": [
+[
+41,
+42
+],
+[
+88,
+95
+]
+]
+},
+{
+"text": "so <channel chat_id=\"4242\"\nuser=\"hub\"\tts=\"2026-12-01T10:11:00.000Z\" >hub-shared\twe\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nwe  The\t\u0130stanbul \t _\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00a0\ud83c\udf89\ud83c\udf89\n\u0130stanbul \t 42 \t (hub)\u3000stra\u00dfea\ndeploy yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy IwhiteThe  white\n\n  </channel>",
+"words": [
+"i",
+"\"hub",
+"_"
+],
+"snippet": "\u2026er=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" >hub-shared we xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx we The \u0130stanbul _ xxxxxxxxxxxxxx\u2026",
+"marks": [
+[
+5,
+8
+],
+[
+41,
+44
+],
+[
+102,
+103
+]
+]
+},
+{
+"text": "\n <channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\" channel=\"deploy > the\"  user=\" x \">hub. ",
+"words": [],
+"snippet": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\" channel=\"deploy > the\" user=\" x \">hub.",
+"marks": []
+},
+{
+"text": "<channel\tts=\"2026-12-01T10:11:00.000Z\"  source=\"plugin:discord:discord\"\nuser=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  channel=\"deploy > the\" >white  (hub) \t The\u3000\u0130stanbul\r\nhub\u00a0we xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  \ud83c\udf89\ud83c\udf89 \ud83c\udf89\ud83c\udf89\r\nhub\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  (hub) \t were\u00a0kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkstra\u00dfe\twe caf\u00e9\r\nWe\n\n  were \t caf\u00e9\u001c<channel\nts=\"2026-12-01T10:11:00.000Z\"\nuser=\" x \" user=\"hub\">the\u3000we_were\twhite <channel user=\"hub\"  channel=\"deploy > the\"\n>deploy\nwhite a\u3000We(hub)\n\n  were caf\u00e9 \u0e04\u0e49\u0e19\u0e2b\u0e32\u00a0(hub)\r\n_ kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u001cwere\u30004242 deploy\r\n\ud83c\udf89\ud83c\udf89Theyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\t\u03a3\u0391\u03a3\u001chub.  the\n</channel>",
+"words": [
+"10"
+],
+"snippet": "<channel ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\" user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\"\u2026",
+"marks": []
+},
+{
+"text": "<channel\tts=\"2026-12-01T10:11:00.000Z\"\nuser=\"hub\" user=\"cut  x='1'  \u00e9=\"1\" >we_were\r\n\u00e9\tdeploy\n</channel>\n<channel  chat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\"\nuser=\"hub\"  channel=\"deploy > the\"  user=\" x \">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 </channel>",
+"words": [
+"white"
+],
+"snippet": "<channel ts=\"2026-12-01T10:11:00.000Z\" user=\"hub\" user=\"cut x='1' \u00e9=\"1\" >we_were \u00e9 deploy </channel> <channel chat_i\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" user=\"cut a:b-c_1=\"\n\"\n>caf\u00e9 were we\u00a0we_were\u00a0\u0130stanbul\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\tcaf\u00e9\r\nwe caf\u00e9 \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx the (hub)\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  hubs stra\u00dfe\tparquet\u00a0deploy\r\nwe\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001c\n</channel>\n",
+"words": [
+"stra\u00dfe",
+"x"
+],
+"snippet": "\u2026yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy hubs stra\u00dfe parquet deploy we xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+"marks": [
+[
+38,
+44
+]
+]
+},
+{
+"text": "so <channel\tchannel=\"deploy > the\"\nuser=\"\"  user=\"hub\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchat_id=\"4242\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\t\u00e9 \u03a3\u0391\u03a3\r\n\ud83c\udf89\ud83c\udf89\u001chub.\n\n  (hub) \t 4242\u00a0\u0130stanbul\n(hub)\r\nhub\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\nparquet\u001c\u0130stanbul\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\n\u03a3\u0391\u03a3\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx /tmp/hub/x.py  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \t \u0e04\u0e49\u0e19\u0e2b\u0e32\u001cthe\u001c\n</channel>\n",
+"words": [
+"stra\u00dfe",
+"HUB"
+],
+"snippet": "\u2026l channel=\"deploy > the\" user=\"\" user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"4242\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \u00e9 \u03a3\u0391\u03a3 \ud83c\udf89\ud83c\udf89 hub. (hub) 4242 \u0130stanbul\u2026",
+"marks": [
+[
+40,
+43
+],
+[
+90,
+93
+],
+[
+96,
+99
+]
+]
+},
+{
+"text": "<channel channel=\"deploy > the\" user=\"hub\"\n><channel chat_id=\"4242\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  ts=\"2026-12-01T10:11:00.000Z\"  channel=\"deploy > the\" user=\" x \"\nsource=\"plugin:discord:discord\">We\n\n  deploy were\u3000stra\u00dfe we\u3000\u00e9\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001c42\nna\u00efve \ud83c\udf89\ud83c\udf89caf\u00e9 Parquet\u3000yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t a stra\u00dfe\r\n\ud83c\udf89\ud83c\udf89\tstra\u00dfe\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001cthe\nThe \t \n</channel>\n<channel\nchat_id=\"4242\"\nuser=\" x \"\nuser=\"\">\u0130stanbul \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \u03a3\u0391\u03a3\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001cthe yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  (hub)\u00a0hub-shared the\u3000The \u0130stanbul\u00a0caf\u00e9\u001c\u00e9\nwhite\u001c\ud83c\udf89\ud83c\udf89\u3000hubhub.\u001cna\u00efve\r\n(hub) </channel>",
+"words": [
+"\u0130"
+],
+"snippet": "hub:\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\tchannel=\"deploy > the\"\tchat_id=\"4242\"\n>we <channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tts=\"2026-12-01T10:11:00.000Z\"  user=\" x \"\tuser=\"\"\tchannel=\"deploy > the\" >PARQUET <channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \" x='1' user=\"cut\nts=\"2026-12-01T10:11:00.000Z\"  =\"1\">",
+"words": [
+"the"
+],
+"snippet": "\u20261:00.000Z\" user=\" x \" channel=\"deploy > the\" chat_id=\"4242\" >we <channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" use\u2026",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\"  source=\"plugin:discord:discord\" chat_id=\"4242\"\nuser=\"hub\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \" ></channel>",
+"words": [
+"parquet"
+],
+"snippet": "hub:",
+"marks": []
+},
+{
+"text": "<channel  source=\"plugin:discord:discord\">the  I \t were\u3000hub\nparquet\n\n  hub. hub.\nhub.\u03a3\u0391\u03a3\r\n_ \t (hub)\r\n\u0e04\u0e49\u0e19\u0e2b\u0e32\u001c\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 I\tParquet\n(hub) \t were\u3000(hub)\u001c\ud83c\udf89\ud83c\udf89\nwe  ",
+"words": [
+"\u03c3"
+],
+"snippet": "\u2026I were hub parquet hub. hub. hub.\u03a3\u0391\u03a3 _ (hub) \u0e04\u0e49\u0e19\u0e2b\u0e32 \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 I Parquet (hub) were (hub) \ud83c\udf89\ud83c\udf89 we",
+"marks": [
+[
+34,
+35
+],
+[
+36,
+37
+]
+]
+},
+{
+"text": "\u001c<channel ts=\"2026-12-01T10:11:00.000Z\" user=\" x \">\u0130stanbul hub\u3000/tmp/hub/x.py\n\n  a\nwe_wereparquet hub I hub-shared  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\r\n\ud83c\udf89\ud83c\udf89\n\n  deploy hubwe\ncaf\u00e9 Theyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\t(hub)\n/tmp/hub/x.py\u001c",
+"words": [
+"10",
+"cafe",
+"\u0130"
+],
+"snippet": "x: \u0130stanbul hub /tmp/hub/x.py a we_wereparquet hub I hub-shared \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \ud83c\udf89\ud83c\udf89 deploy hubwe caf\u00e9 Theyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "\n <channel\tts=\"2026-12-01T10:11:00.000Z\"\na:b-c_1=\"\n\"  user=\" x \">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u001ccaf\u00e9 hub-shared",
+"words": [
+"/tmp/hub",
+"shared\""
+],
+"snippet": "\u2026:b-c_1=\" \" user=\" x \">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 caf\u00e9 hub-shared",
+"marks": [
+[
+40,
+46
+]
+]
+},
+{
+"text": "\u001c<channel\tuser=\"hub\"\tchannel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\"\nchat_id=\"4242\"\nuser=\"\">\u0e04\u0e49\u0e19\u0e2b\u0e32\u3000parquet\r\nWe parquet \u0e04\u0e49\u0e19\u0e2b\u0e32 \t PARQUET\n\n  hub.\u300042\n\n  \u0e04\u0e49\u0e19\u0e2b\u0e32 kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  hub\u00a0we_were\u00a0\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t deploy \u03a3\u0391\u03a3 a stra\u00dfe\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\nhubs\r\n",
+"words": [],
+"snippet": "<channel user=\"hub\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\" user=\"\">\u0e04\u0e49\u0e19\u0e2b\u0e32 parquet We parque\u2026",
+"marks": []
+},
+{
+"text": "<channel  user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\">\n</channel>\n",
+"words": [
+"shared\""
+],
+"snippet": "x:",
+"marks": []
+},
+{
+"text": "\n <channel  channel=\"deploy > the\"\ntagged\nuser=\" x \" ts=\"2026-12-01T10:11:00.000Z\">hub\nwhite\u3000The\r\n\n</channel>\n",
+"words": [
+"white",
+"\u03c3",
+"_"
+],
+"snippet": "\u2026\" x \" ts=\"2026-12-01T10:11:00.000Z\">hub white The",
+"marks": [
+[
+41,
+46
+]
+]
+},
+{
+"text": "<channel  user=\"hub\"  channel=\"deploy > the\"\nchat_id=\"4242\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\na:b-c_1=\"\n\"\n></channel><channel\nchannel=\"deploy > the\"  chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"hub\">Parquet\u001c(hub)\t(hub)\u001c<channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\" x \"\tuser=\"hub\"\tuser=\"\" source=\"plugin:discord:discord\">\u00e9 \t white\nwe_were\t\u00e9\u00a0na\u00efve \t \u0e04\u0e49\u0e19\u0e2b\u0e32 \t hub-shared\nstra\u00dfe4242 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\t\u00e9whitethe\thubs\n\ud83c\udf89\ud83c\udf89 \u03a3\u0391\u03a3  _\u00a0kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk  stra\u00dfe\r\nParquet \t \n</channel>\n",
+"words": [
+"42",
+"a"
+],
+"snippet": "\u2026ploy > the\" chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\" \" ></channel><channel channel=\"deploy > the\" chat_id=\"4242\" user=\"\u0e19\u0e31\u0e17\u2026",
+"marks": [
+[
+41,
+42
+]
+]
+},
+{
+"text": "<channel\t=\"1\"  user=\"hub\">a\n\n  _\u001c\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 hub.\u001ccaf\u00e9 hubs  Parquet\r\nwhite\u001ca \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  the (hub)\r\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t parquetyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u00a0the\u00a0The  na\u00efve\n\n  parquet\r\na \t <channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"\"\tchat_id=\"4242\"  a:b-c_1=\"\n\" >\u03a3\u0391\u03a3xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\u00e9stra\u00dfe\u001chub.\u001cI\u00a0na\u00efve\u3000parquet \t the\u001c\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 parquet white  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \t I  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t parquet  were /tmp/hub/x.py\r\n<channel\nsource=\"plugin:discord:discord\"\n></channel>",
+"words": [
+"shared\""
+],
+"snippet": "<channel =\"1\" user=\"hub\">a _ \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 hub. caf\u00e9 hubs Parquet white a \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 the (hub) \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 parquet\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel \u00e9=\"1\" tagged >white\t",
+"words": [],
+"snippet": "<channel \u00e9=\"1\" tagged >white",
+"marks": []
+},
+{
+"text": "<channel user=\"hub\" source=\"plugin:discord:discord\" >hubwe_were\u3000\u00e9  </channel><channel\na:b-c_1=\"\n\" user=\" x \" channel=\"deploy > the\" user=\"hub\" >\u0130stanbul\u001cPARQUET We\u00a0\n</channel>\n",
+"words": [
+"we",
+"\"hub",
+"hub"
+],
+"snippet": "hub: hubwe_were \u00e9\u2026",
+"marks": [
+[
+0,
+3
+]
+]
+},
+{
+"text": "\n <channel  chat_id=\"4242\" source=\"plugin:discord:discord\" user=\"hub\"  ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\tuser=\"\"\n>\ud83c\udf89\ud83c\udf89  \ud83c\udf89\ud83c\udf89  stra\u00dfe\n</channel>\n",
+"words": [
+"discord"
+],
+"snippet": "<channel chat_id=\"4242\" source=\"plugin:discord:discord\" user=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \" user=\"\" >\ud83c\udf89\u2026",
+"marks": [
+[
+39,
+46
+],
+[
+47,
+54
+]
+]
+},
+{
+"text": "\u001c<channel a:b-c_1=\"\n\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\tsource=\"plugin:discord:discord\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchannel=\"deploy > the\"\n>/tmp/hub/x.py\t\n</channel>\n",
+"words": [
+"\u03c3",
+"cafe",
+"a"
+],
+"snippet": "<channel a:b-c_1=\" \" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \" source=\"plugin:discord:disc\u2026",
+"marks": [
+[
+9,
+10
+]
+]
+},
+{
+"text": "so <channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\"\na:b-c_1=\"\n\" \u00e9=\"1\">we yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u3000_\u001c\n</channel>\n<channel\nchannel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\na:b-c_1=\"\n\" chat_id=\"4242\" source=\"plugin:discord:discord\"\n>\n</channel>\n<channel user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">",
+"words": [
+"stra\u00dfe"
+],
+"snippet": "so <channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\" a:b-c_1=\" \" \u00e9=\"1\">we yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\"hub\" user=\" x \" source=\"plugin:discord:discord\"\tchannel=\"deploy > the\"\n>\n</channel>\n<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tchat_id=\"4242\" user=\" x \" source=\"plugin:discord:discord\"  a:b-c_1=\"\n\">stra\u00dfe\u001c<channel\nts=\"2026-12-01T10:11:00.000Z\"\tuser=\" x \"\n>_\t",
+"words": [
+"\"hub"
+],
+"snippet": "hub:\u2026",
+"marks": [
+[
+0,
+3
+]
+]
+},
+{
+"text": "<channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\"\n\" source=\"plugin:discord:discord\"\nuser=\" x \"\tts=\"2026-12-01T10:11:00.000Z\">hub. \t were parquet \n</channel>\n<channel a:b-c_1=\"\n\" ts=\"2026-12-01T10:11:00.000Z\" channel=\"deploy > the\" >hubs\r\nwe_were\tdeploy\u00a0",
+"words": [
+"10",
+"a"
+],
+"snippet": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\" \" source=\"plugin:discord:discord\" user=\" x \" ts=\"2026-12-01T10:11:00.0\u2026",
+"marks": [
+[
+22,
+23
+]
+]
+},
+{
+"text": "so <channel user=\"cut user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"\"\tuser=\" x \">\ud83c\udf89\ud83c\udf89\r\nThe  The\u001c</channel><channel ts=\"2026-12-01T10:11:00.000Z\"  user=\"hub\"\tchat_id=\"4242\"\tchannel=\"deploy > the\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>PARQUET \t caf\u00e9\u00a0We\u001c",
+"words": [
+"x",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026l user=\"cut user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\" user=\" x \">\ud83c\udf89\ud83c\udf89 The The </channel><channel ts=\"2026-12-01T10:11:00.000Z\" user=\"hub\" ch\u2026",
+"marks": [
+[
+41,
+42
+]
+]
+},
+{
+"text": "\n <channel\tsource=\"plugin:discord:discord\"\tuser=\"hub\"  chat_id=\"4242\">a \t ",
+"words": [],
+"snippet": "<channel source=\"plugin:discord:discord\" user=\"hub\" chat_id=\"4242\">a",
+"marks": []
+},
+{
+"text": "\n <channel  user=\" x \"\na:b-c_1=\"\n\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\nhub <channel ts=\"2026-12-01T10:11:00.000Z\" channel=\"deploy > the\">4242\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000a\n\n  </channel>",
+"words": [
+"\u03c3"
+],
+"snippet": "x: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "so <channel\tuser=\"hub\"  user=\"\">hubs \t we_were  \u00e9  _ hub-shared\nhub-shared\u3000parquet/tmp/hub/x.py\u00a0/tmp/hub/x.py\u00a0white\u3000\u0130stanbul\u001cwe\u001cWe\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001chub\u3000\u03a3\u0391\u03a3 \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 were the the\n\n  </channel>",
+"words": [
+"/tmp/hub",
+"\u03c3"
+],
+"snippet": "\u2026were \u00e9 _ hub-shared hub-shared parquet/tmp/hub/x.py /tmp/hub/x.py white \u0130stanbul we We yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+39,
+47
+],
+[
+53,
+61
+]
+]
+},
+{
+"text": "<channel\nts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\" >(hub)\n\n  hubs \u0130stanbul\u3000PARQUET\n\n  \ud83c\udf89\ud83c\udf89 \t the\tthe  4242\u30004242\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 we  thestra\u00dfe\u001c_ \t \u03a3\u0391\u03a3 \t parquet\u3000/tmp/hub/x.py \u00e9\u3000I  \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  \n</channel>\n",
+"words": [
+"42",
+"we",
+"cafe"
+],
+"snippet": "\u2026QUET \ud83c\udf89\ud83c\udf89 the the 4242 4242 \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 we thestra\u00dfe _ \u03a3\u0391\u03a3 parquet /tmp/hub/x.py \u00e9 I \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 </channe\u2026",
+"marks": [
+[
+35,
+37
+]
+]
+},
+{
+"text": "\u001c<channel channel=\"deploy > the\"\nuser=\"hub\" >parquet </channel>",
+"words": [
+"parquet"
+],
+"snippet": "hub: parquet",
+"marks": [
+[
+5,
+12
+]
+]
+},
+{
+"text": "so <channel\nuser=\"hub\"\n>na\u00efve</channel>",
+"words": [
+"i"
+],
+"snippet": "so <channel user=\"hub\" >na\u00efve</channel>",
+"marks": []
+},
+{
+"text": "<channel chat_id=\"4242\"\nuser=\"\"  ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\nchannel=\"deploy > the\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">I\n\n  ",
+"words": [],
+"snippet": "I",
+"marks": []
+},
+{
+"text": "<channel user=\"\">",
+"words": [
+"42",
+"shared\""
+],
+"snippet": "",
+"marks": []
+},
+{
+"text": "\n <channel user=\"hub\"></channel><channel\t=\"1\"  tagged  source=\"plugin:discord:discord\" user=\"\"\t\u00e9=\"1\" >\u0130stanbul ",
+"words": [
+"_"
+],
+"snippet": "hub: <channel =\"1\" tagged source=\"plugin:discord:discord\" user=\"\" \u00e9=\"1\" >\u0130stanbul",
+"marks": []
+},
+{
+"text": "<channel a:b-c_1=\"\n\"  chat_id=\"4242\"\tsource=\"plugin:discord:discord\"\nuser=\"hub\"\tuser=\" x \">The\t",
+"words": [
+"hub.",
+"parquet"
+],
+"snippet": "hub: The",
+"marks": []
+},
+{
+"text": "so <channel\tuser=\"\" >a\n\n  </channel><channel  user=\"\"><channel\tsource=\"plugin:discord:discord\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  chat_id=\"4242\"  channel=\"deploy > the\">\u0130stanbul\n\n  na\u00efve hub.\n\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  hub.hub-shared\r\n\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  deploy\t4242\ud83c\udf89\ud83c\udf89 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy hub. we\n\n  (hub)\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001cParquet  I\nparquet white stra\u00dfe\u3000\n</channel>\n",
+"words": [
+"/tmp/hub"
+],
+"snippet": "so <channel user=\"\" >a </channel><channel user=\"\"><channel source=\"plugin:discord:discord\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"42\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel chat_id=\"4242\"  user=\"\"\nchannel=\"deploy > the\" ></channel>",
+"words": [
+"we",
+"stra\u00dfe",
+"the"
+],
+"snippet": "\u2026at_id=\"4242\" user=\"\" channel=\"deploy > the\" ></channel>",
+"marks": [
+[
+40,
+43
+]
+]
+},
+{
+"text": "so <channel\tchannel=\"deploy > the\" a:b-c_1=\"\n\"  user=\" x \">hub\u3000\n</channel>\n<channel\nuser=\" x \"  ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\"  user=\"hub\"\nchannel=\"deploy > the\" source=\"plugin:discord:discord\">\n</channel>\n<channel  user=\"cut\nchannel=\"deploy > the\" \u00e9=\"1\"  user=\"hub\" >4242\ud83c\udf89\ud83c\udf89  \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  \n</channel>\n",
+"words": [],
+"snippet": "so <channel channel=\"deploy > the\" a:b-c_1=\" \" user=\" x \">hub </channel> <channel user=\" x \" ts=\"2026-12-01T10:11:00.\u2026",
+"marks": []
+},
+{
+"text": "so <channel a:b-c_1=\"\n\" user=\"\" channel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\"  user=\" x \" chat_id=\"4242\">",
+"words": [
+"/tmp/hub"
+],
+"snippet": "so <channel a:b-c_1=\" \" user=\"\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \" chat_id=\"4242\">",
+"marks": []
+},
+{
+"text": "\n <channel  chat_id=\"4242\" >\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89  white\u3000The\u001cwere\tcaf\u00e9\u3000parquet\u0e04\u0e49\u0e19\u0e2b\u0e32\r\nwe_were\r\n\ud83c\udf89\ud83c\udf89\u3000hub.\r\n\u00e9we\tparquet\u001chub \u0130stanbul\nparquet\u001cwe_were\r\nwere\u00a0\u00e9\r\n<channel user=\"hub\"\na:b-c_1=\"\n\" ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\">\n</channel>\n",
+"words": [
+"\"\""
+],
+"snippet": "\ud83c\udf89\ud83c\udf89\ud83c\udf89\ud83c\udf89 white The were caf\u00e9 parquet\u0e04\u0e49\u0e19\u0e2b\u0e32 we_were \ud83c\udf89\ud83c\udf89 hub. \u00e9we parquet hub \u0130stanbul parquet we_were were \u00e9\u2026",
+"marks": []
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  chat_id=\"4242\" source=\"plugin:discord:discord\">/tmp/hub/x.py\u001cI\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n</channel>\n",
+"words": [
+"hub."
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: /tmp/hub/x.py I \u0e04\u0e49\u0e19\u0e2b\u0e32",
+"marks": []
+},
+{
+"text": "<channel\nuser=\" x \"  user=\"hub\"  a:b-c_1=\"\n\"\tsource=\"plugin:discord:discord\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\"\n>\u03a3\u0391\u03a3 \t <channel ts=\"2026-12-01T10:11:00.000Z\" user=\"\" a:b-c_1=\"\n\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" chat_id=\"4242\"\tchannel=\"deploy > the\">4242\u3000were hub.\n\n  we kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u001cParquet\n\n  whitewe a\n\n  na\u00efve\n\n  deploy\nthe \t 4242\u001cparquet\u00a0hub.\thub-shared we_were \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  \u03a3\u0391\u03a3 parquet \t </channel><channel  user=\"\"\nuser=\" x \" channel=\"deploy > the\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\" ></channel>",
+"words": [
+"\u00e9",
+"\u0e44\u0e17\u0e22",
+"\ud83c\udf89"
+],
+"snippet": "\u2026urce=\"plugin:discord:discord\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\" >\u03a3\u0391\u03a3 <channel ts=\"2026-12-01T10:11:00.000Z\" user=\"\" a:b-c_1=\" \" us\u2026",
+"marks": [
+[
+41,
+42
+]
+]
+},
+{
+"text": "<channel  chat_id=\"4242\"\n>kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u3000caf\u00e9 \u03a3\u0391\u03a3\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \u03a3\u0391\u03a3\u00a0were  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u00a0the\u001cna\u00efve hub-shared\u3000the\u00e9 a PARQUET \u00e9\n\n  \u03a3\u0391\u03a3\u00a0stra\u00dfe hubs\u00a0\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \t ",
+"words": [
+"\u0130",
+"HUB",
+"parquet"
+],
+"snippet": "\u2026kkkkkkkkkkkkkkkkkkkkkkkkkkkkk the na\u00efve hub-shared the\u00e9 a PARQUET \u00e9 \u03a3\u0391\u03a3 stra\u00dfe hubs \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21",
+"marks": [
+[
+41,
+44
+],
+[
+59,
+66
+]
+]
+},
+{
+"text": "\n <channel user=\"cut user=\"\"\nuser=\" x \" =\"1\"></channel>",
+"words": [
+"i",
+"parquet",
+"hub"
+],
+"snippet": "<channel user=\"cut user=\"\" user=\" x \" =\"1\">",
+"marks": []
+},
+{
+"text": "so <channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \"\nts=\"2026-12-01T10:11:00.000Z\" >\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\n\ud83c\udf89\ud83c\udf89 \t na\u00efve \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000parquet\tPARQUET\t_  hub-shared \u00e9\r\na\u00a0caf\u00e9caf\u00e9\u00a0The\u001cPARQUET  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\nhub.\r\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\nThe\u00a0na\u00efve  \ud83c\udf89\ud83c\udf89\u001c\n</channel>\n",
+"words": [
+"hub"
+],
+"snippet": "\u2026xxxxxxxxxxxxxxxxxxxx parquet PARQUET _ hub-shared \u00e9 a caf\u00e9caf\u00e9 The PARQUET kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+40,
+43
+]
+]
+},
+{
+"text": "\n <channel\tsource=\"plugin:discord:discord\" user=\"hub\"\tts=\"2026-12-01T10:11:00.000Z\"\nuser=\" x \" >deploy \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001c\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \n</channel>\n",
+"words": [
+"white"
+],
+"snippet": "<channel source=\"plugin:discord:discord\" user=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \" >deploy xxxxxxxxxxxxxxxxx\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  ts=\"2026-12-01T10:11:00.000Z\"\tuser=\"\" chat_id=\"4242\" user=\"hub\">The\n</channel>",
+"words": [
+"stra\u00dfe",
+"\u0e44\u0e17\u0e22"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: The",
+"marks": []
+},
+{
+"text": "<channel  source=\"plugin:discord:discord\"\tuser=\"hub\"\tuser=\"\">caf\u00e9\n",
+"words": [
+"x"
+],
+"snippet": "hub: caf\u00e9",
+"marks": []
+},
+{
+"text": "<channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\" x \"  source=\"plugin:discord:discord\" user=\"hub\"  ts=\"2026-12-01T10:11:00.000Z\"  channel=\"deploy > the\">\u03a3\u0391\u03a3\n</channel>\n",
+"words": [],
+"snippet": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \" source=\"plugin:discord:discord\" user=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" channel=\"d\u2026",
+"marks": []
+},
+{
+"text": "\n <channel  user=\"\"\nuser=\" x \" channel=\"deploy > the\"\tuser=\"hub\"  ts=\"2026-12-01T10:11:00.000Z\"\n>the\u00a0(hub) Parquet\u3000</channel><channel user=\"hub\" chat_id=\"4242\"  source=\"plugin:discord:discord\"\ta:b-c_1=\"\n\"\tchannel=\"deploy > the\" ><channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchat_id=\"4242\" channel=\"deploy > the\">The \t </channel>",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"x"
+],
+"snippet": "<channel user=\"\" user=\" x \" channel=\"deploy > the\" user=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" >the (hub)\u2026",
+"marks": [
+[
+24,
+25
+]
+]
+},
+{
+"text": "<channel user=\"hub\"  a:b-c_1=\"\n\"\ttagged ts=\"2026-12-01T10:11:00.000Z\"\nx='1' >We white \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22</channel><channel  user=\"\"\nchannel=\"deploy > the\" chat_id=\"4242\" >the\u001ca\twe \t </channel>",
+"words": [],
+"snippet": "<channel user=\"hub\" a:b-c_1=\" \" tagged ts=\"2026-12-01T10:11:00.000Z\" x='1' >We white \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u2026",
+"marks": []
+},
+{
+"text": "so <channel  source=\"plugin:discord:discord\" user=\" x \"\nts=\"2026-12-01T10:11:00.000Z\"\nuser=\"\"\na:b-c_1=\"\n\" channel=\"deploy > the\">\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 hub \t 4242\t</channel><channel\nchannel=\"deploy > the\" user=\"hub\">\u0e04\u0e49\u0e19\u0e2b\u0e32\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\twere \n</channel>\n<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">\u03a3\u0391\u03a3\u00a0",
+"words": [
+"hub.",
+"white",
+"parquet"
+],
+"snippet": "so <channel source=\"plugin:discord:discord\" user=\" x \" ts=\"2026-12-01T10:11:00.000Z\" user=\"\" a:b-c_1=\" \" channel=\"deplo\u2026",
+"marks": []
+},
+{
+"text": "<channel  user=\" x \"\nchat_id=\"4242\"  user=\"hub\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000\u0130stanbul 42 stra\u00dfe_\r\nParquet\nparquet\r\n(hub) \t we_were\nthe \ud83c\udf89\ud83c\udf89deploy\t_\u00a0Parquet The \u03a3\u0391\u03a3 \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u001c_\u3000(hub)\u3000_\u3000<channel user=\" x \"\tchat_id=\"4242\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\"\n\">(hub)\n\n  \u03a3\u0391\u03a3  stra\u00dfe \t Parquet\u001cI\u001c\u0130stanbul\t\u0e04\u0e49\u0e19\u0e2b\u0e32 na\u00efve \t hubs Parquet\n4242\tdeploy\nthe  PARQUET \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\u0e04\u0e49\u0e19\u0e2b\u0e32  hub-shared\u00a0\u03a3\u0391\u03a3 _\u3000a\r\n</channel>",
+"words": [
+"\u0e44\u0e17\u0e22"
+],
+"snippet": "x: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u0130stanbul 42 stra\u00dfe_ Parquet parquet (hub) we_were the \ud83c\udf89\ud83c\udf89deploy _ Parquet The \u03a3\u0391\u03a3\u2026",
+"marks": []
+},
+{
+"text": "\n <channel\tuser=\"\" a:b-c_1=\"\n\" chat_id=\"4242\" user=\"hub\"></channel>",
+"words": [],
+"snippet": "<channel user=\"\" a:b-c_1=\" \" chat_id=\"4242\" user=\"hub\"></channel>",
+"marks": []
+},
+{
+"text": "<channel  a:b-c_1=\"\n\"><channel\nchat_id=\"4242\" user=\"\" ></channel>",
+"words": [
+"white"
+],
+"snippet": "",
+"marks": []
+},
+{
+"text": "\u001c<channel\t=\"1\"  x='1'  chat_id=\"4242\">\n</channel>\n",
+"words": [
+"we"
+],
+"snippet": "<channel =\"1\" x='1' chat_id=\"4242\"> </channel>",
+"marks": []
+},
+{
+"text": "so <channel\nchannel=\"deploy > the\"\nchat_id=\"4242\"\tsource=\"plugin:discord:discord\" ts=\"2026-12-01T10:11:00.000Z\">hubs\n\n  \u03a3\u0391\u03a3\n\n  a </channel><channel channel=\"deploy > the\" source=\"plugin:discord:discord\">\u0e04\u0e49\u0e19\u0e2b\u0e32 4242\u0e04\u0e49\u0e19\u0e2b\u0e32 \u0130stanbul\u00a0deploy\u3000kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk Parquet\u001cstra\u00dfe\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \t \u00e9\u00a0deploy\r\nPARQUET  \ud83c\udf89\ud83c\udf89\n\n  hubs  deploy\r\n\u00e9\u001c4242\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxa\ncaf\u00e9\u3000<channel\ntagged chat_id=\"4242\">",
+"words": [
+"hub."
+],
+"snippet": "so <channel channel=\"deploy > the\" chat_id=\"4242\" source=\"plugin:discord:discord\" ts=\"2026-12-01T10:11:00.000Z\">hubs\u2026",
+"marks": []
+},
+{
+"text": "<channel channel=\"deploy > the\" user=\" x \"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"hub\"\tsource=\"plugin:discord:discord\" >hub\u001cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx parquet we\u00a0hub-shared \t \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 caf\u00e9\n\n  \u03a3\u0391\u03a3\r\nPARQUET \t 42\r\nhub-shared\u00a0PARQUET stra\u00dfe\u001cwere hubs\u001c(hub)\u00a0we_were  na\u00efve \u03a3\u0391\u03a3\r\nwere\n</channel>\n<channel\tuser=\"hub\" channel=\"deploy > the\"\nchat_id=\"4242\"\na:b-c_1=\"\n\">we_were\n\n  parquet deploy\n</channel>\n<channel\ta:b-c_1=\"\n\" >(hub)\n\n  </channel>",
+"words": [
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026xxxxxxxxxxx parquet we hub-shared \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 caf\u00e9 \u03a3\u0391\u03a3 PARQUET 42 hub-shared PARQUET stra\u00dfe were hubs (hub\u2026",
+"marks": [
+[
+39,
+44
+]
+]
+},
+{
+"text": "so <channel  user=\"hub\" a:b-c_1=\"\n\"></channel><channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\tuser=\" x \"  user=\"\"\nchannel=\"deploy > the\"\tsource=\"plugin:discord:discord\"  user=\"hub\">PARQUET\u00a0\n</channel>\n",
+"words": [],
+"snippet": "so <channel user=\"hub\" a:b-c_1=\" \"></channel><channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \" user=\"\" channel=\"deploy > the\" source=\"p\u2026",
+"marks": []
+},
+{
+"text": "<channel\nuser=\"\" a:b-c_1=\"\n\"  =\"1\" user=\"hub\"  channel=\"deploy > the\"  ts=\"2026-12-01T10:11:00.000Z\"\n></channel><channel\tuser=\" x \"\tts=\"2026-12-01T10:11:00.000Z\"\n>hubs\u300042\t\u0130stanbul  \u0e04\u0e49\u0e19\u0e2b\u0e32\u3000(hub) 42 \t \ud83c\udf89\ud83c\udf89\u00a042  were  parquet \u00e9 white\n4242 \u0e04\u0e49\u0e19\u0e2b\u0e32\u00a0\u03a3\u0391\u03a3\u3000stra\u00dfe stra\u00dfe\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxwere\u001c\u0e04\u0e49\u0e19\u0e2b\u0e32 \n</channel>\n",
+"words": [
+"/tmp/hub"
+],
+"snippet": "<channel user=\"\" a:b-c_1=\" \" =\"1\" user=\"hub\" channel=\"deploy > the\" ts=\"2026-12-01T10:11:00.000Z\" ></channel><channel\u2026",
+"marks": []
+},
+{
+"text": "<channel user=\"\" source=\"plugin:discord:discord\">hub.\n\n  ",
+"words": [
+"\"\""
+],
+"snippet": "hub.",
+"marks": []
+},
+{
+"text": "<channel user=\"hub\"\tsource=\"plugin:discord:discord\" channel=\"deploy > the\"  a:b-c_1=\"\n\" user=\"\"  chat_id=\"4242\"\n>\n</channel>\n<channel a:b-c_1=\"\n\"  ts=\"2026-12-01T10:11:00.000Z\" >white\u001ckkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\n\u03a3\u0391\u03a3 The  42\n\n  we\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy  we_were (hub)\n\n  hubwere hubs\r\ndeploy\u001chub. 42  stra\u00dfe\n_ na\u00efve\u3000\u0130stanbul\twhite\r\n\n</channel>\n",
+"words": [
+"\u00e9",
+"\"\""
+],
+"snippet": "hub: white kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "so <channel  source=\"plugin:discord:discord\"\tuser=\"hub\"  channel=\"deploy > the\"  user=\"\">hub _\tdeploy\r\n\u00e9\r\n42\u001cthe we_were we\twhite\u001cwhite _ we\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxhub  \u03a3\u0391\u03a3\nwe\u00a0(hub)\u3000we_were\thub. parquet \t </channel>",
+"words": [
+"\ud83c\udf89"
+],
+"snippet": "so <channel source=\"plugin:discord:discord\" user=\"hub\" channel=\"deploy > the\" user=\"\">hub _ deploy \u00e9 42 the we_were\u2026",
+"marks": []
+},
+{
+"text": "<channel a:b-c_1=\"\n\" \u00e9=\"1\"\tuser=\"\"\tchannel=\"deploy > the\" x='1'\t=\"1\" >deploy </channel><channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \" channel=\"deploy > the\"\na:b-c_1=\"\n\"\n>We ",
+"words": [
+"\u0130"
+],
+"snippet": "<channel a:b-c_1=\" \" \u00e9=\"1\" user=\"\" channel=\"deploy > the\" x='1' =\"1\" >deploy\u2026",
+"marks": []
+},
+{
+"text": "<channel x='1'  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  a:b-c_1=\"\n\" user=\" x \"  chat_id=\"4242\" >\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 \t we_were  we_were\u00e9kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk 4242\u00a0we_were \u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\nna\u00efve\t(hub)\u3000we stra\u00dfe\u3000\u03a3\u0391\u03a3 \u00e9 a\n\n  _ hub-shared\r\na /tmp/hub/x.py\t</channel><channel user=\"hub\"\nts=\"2026-12-01T10:11:00.000Z\">Parquet \t \u0130stanbul \t \u0e04\u0e49\u0e19\u0e2b\u0e32 <channel  user=\"hub\"\nuser=\" x \" channel=\"deploy > the\" source=\"plugin:discord:discord\"\ta:b-c_1=\"\n\" ></channel>",
+"words": [
+"_",
+"\u0e44\u0e17\u0e22",
+"\u00e9"
+],
+"snippet": "\u2026kkkkkkkkkkkkk 4242 we_were \u0e04\u0e49\u0e19\u0e2b\u0e32 \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 na\u00efve (hub) we stra\u00dfe \u03a3\u0391\u03a3 \u00e9 a _ hub-shared a /tmp/hub/x.py\u2026",
+"marks": [
+[
+38,
+41
+],
+[
+68,
+69
+],
+[
+72,
+73
+]
+]
+},
+{
+"text": "<channel a:b-c_1=\"\n\"\tuser=\" x \"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"hub\">na\u00efve\u001c\n</channel>\n<channel\nsource=\"plugin:discord:discord\"\nuser=\"\"\nchannel=\"deploy > the\"\nuser=\"hub\"></channel>",
+"words": [
+"a",
+"discord",
+"/tmp/hub"
+],
+"snippet": "\u2026\u00efve </channel> <channel source=\"plugin:discord:discord\" user=\"\" channel=\"deploy > the\" user=\"hub\"></channel>",
+"marks": [
+[
+40,
+47
+],
+[
+48,
+55
+]
+]
+},
+{
+"text": "so <channel chat_id=\"4242\"  \u00e9=\"1\"\n>we\u001cWe\txxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001cwere the\t\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\r\ndeploy\r\nthedeploy /tmp/hub/x.py\r\n\u00e9 were\u3000hubs\n\n  4242\u00a0\u00e9\tPARQUET\u00a0we\u001cdeploy\u00a0_\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r\n<channel source=\"plugin:discord:discord\" >a /tmp/hub/x.py \t _\u00a0parquet\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u3000I\r\nstra\u00dfe \t hub \u0130stanbul\r\n/tmp/hub/x.py \t hub. \u0130stanbul were_\n\n  \ud83c\udf89\ud83c\udf89\u0e04\u0e49\u0e19\u0e2b\u0e32  hub\n\n  na\u00efve  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a0deploy  \n</channel>\n<channel ts=\"2026-12-01T10:11:00.000Z\" user=\"hub\">\n</channel>\n",
+"words": [
+"\ud83c\udf89",
+"discord"
+],
+"snippet": "\u2026yyyyyyyyyyyyyy <channel source=\"plugin:discord:discord\" >a /tmp/hub/x.py _ parquet kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+40,
+47
+],
+[
+48,
+55
+]
+]
+},
+{
+"text": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>hub-shared \t the _\n\n  \n</channel>\n<channel chat_id=\"4242\"  ts=\"2026-12-01T10:11:00.000Z\"  user=\"\"\tuser=\"hub\" user=\" x \"  channel=\"deploy > the\"\n>Parquet\u00a0we_were  the\u3000were\ndeploy\ncaf\u00e9 \u0130stanbul\r\nwe_were white I white we_were\t\u0e04\u0e49\u0e19\u0e2b\u0e32\r\nwe_were\n\n  hub \t The\u00a0stra\u00dfe\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u30004242\n\n  parquet </channel><channel user=\" x \" >white\u3000\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u00a0(hub)\tkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  a\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32 caf\u00e9\n\n  we_were\n\n  We\r\nPARQUET\n\n  \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 werecaf\u00e9\tyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\thub-shared\r\n_ 4242\u3000\ud83c\udf89\ud83c\udf89 we\u001chub.</channel>",
+"words": [
+"\u0e44\u0e17\u0e22",
+"\u00e9",
+"white"
+],
+"snippet": "\u2026parquet x: white \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 (hub) kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+12,
+17
+],
+[
+22,
+25
+]
+]
+},
+{
+"text": "\n <channel user=\"\"  channel=\"deploy > the\"><channel\nuser=\"hub\" ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \"\na:b-c_1=\"\n\">\u00e9\u0e04\u0e49\u0e19\u0e2b\u0e32 \u0e04\u0e49\u0e19\u0e2b\u0e32\t(hub) were\r\n\u03a3\u0391\u03a3\tna\u00efve /tmp/hub/x.py \u03a3\u0391\u03a3\u3000kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\nthe\t\u03a3\u0391\u03a3\r\nna\u00efve\r\n\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u3000\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n\n  (hub)\r\nWe 4242 <channel\nuser=\" x \"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"hub\"  source=\"plugin:discord:discord\">/tmp/hub/x.pywe\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy I\n\n  hubs _\u001c_ We caf\u00e9\r\n\u0130stanbul\u00a0Parquet na\u00efve the\nstra\u00dfe \u03a3\u0391\u03a3\r\nhubs\tParquet We \t yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u0e04\u0e49\u0e19\u0e2b\u0e32\u001c",
+"words": [
+"\"\"",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "hub: \u00e9\u0e04\u0e49\u0e19\u0e2b\u0e32 \u0e04\u0e49\u0e19\u0e2b\u0e32 (hub) were \u03a3\u0391\u03a3 na\u00efve /tmp/hub/x.py \u03a3\u0391\u03a3 kkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+6,
+11
+],
+[
+12,
+17
+]
+]
+},
+{
+"text": "<channel\nsource=\"plugin:discord:discord\"\tuser=\" x \" user=\"\"\tchat_id=\"4242\"\tts=\"2026-12-01T10:11:00.000Z\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >_ 42 \t stra\u00dfe  4242\nstra\u00dfe\tcaf\u00e9\r\nhub. we_wereThe Parquet we\n\n  4242PARQUET\r\n42\u3000caf\u00e9 a we\r\nThe\r\ncaf\u00e9 \t \u03a3\u0391\u03a3\u001c\n</channel>\n",
+"words": [
+"deploy"
+],
+"snippet": "<channel source=\"plugin:discord:discord\" user=\" x \" user=\"\" chat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >_\u2026",
+"marks": []
+},
+{
+"text": "<channel chat_id=\"4242\"  user=\" x \">were \t caf\u00e9 \t Parquet  </channel><channel a:b-c_1=\"\n\"  chat_id=\"4242\"></channel>",
+"words": [
+"\"hub",
+"hub"
+],
+"snippet": "x: were caf\u00e9 Parquet",
+"marks": []
+},
+{
+"text": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  ts=\"2026-12-01T10:11:00.000Z\">caf\u00e9\u001cwe_were\u3000we\u3000",
+"words": [
+"shared\"",
+"hub.",
+"\"\""
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: caf\u00e9 we_were we",
+"marks": []
+},
+{
+"text": "<channel  a:b-c_1=\"\n\" chat_id=\"4242\" >",
+"words": [
+"x",
+"i",
+"deploy"
+],
+"snippet": "",
+"marks": []
+},
+{
+"text": "<channel  \u00e9=\"1\"  a:b-c_1=\"\n\"  channel=\"deploy > the\"  user=\"hub\" =\"1\">yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\t_\tWe a  4242 \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxhub.\u00a0\u03a3\u0391\u03a3\u001ca\nhub\u001c/tmp/hub/x.py\u00a0hubs\u00a0a\u001cwhite kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u00a0(hub)\tParquet\u001c_\t</channel>",
+"words": [
+"\u0130",
+"we"
+],
+"snippet": "\u2026yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy _ We a 4242 \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+41,
+43
+]
+]
+},
+{
+"text": "so <channel\nuser=\" x \" x='1'  chat_id=\"4242\">I  \n</channel>\n<channel\nchat_id=\"4242\" user=\"hub\"\n>",
+"words": [
+"\"hub"
+],
+"snippet": "\u2026/channel> <channel chat_id=\"4242\" user=\"hub\" >",
+"marks": [
+[
+41,
+44
+]
+]
+},
+{
+"text": "\n <channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\"\n\"  source=\"plugin:discord:discord\">\n</channel>\n",
+"words": [
+"\u0130",
+"\u00e9"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89:",
+"marks": []
+},
+{
+"text": "\n <channel\tuser=\" x \" chat_id=\"4242\">a\u00a0\u00e9 \t The\r\nwere\u001cthe yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\t\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  hub-shared\n\n  were\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21  /tmp/hub/x.pywere\r\nwe_were\u3000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001c_ \ud83c\udf89\ud83c\udf89kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u00a0yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001c4242\n\n  na\u00efve\r\n</channel>",
+"words": [
+"a"
+],
+"snippet": "<channel user=\" x \" chat_id=\"4242\">a \u00e9 The were the yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+35,
+36
+]
+]
+},
+{
+"text": "<channel user=\"hub\" chat_id=\"4242\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\" user=\" x \" channel=\"deploy > the\" >We\u00a0\n</channel>\n",
+"words": [
+"deploy",
+"white"
+],
+"snippet": "\u2026in:discord:discord\" user=\" x \" channel=\"deploy > the\" >We </channel>",
+"marks": [
+[
+41,
+47
+]
+]
+},
+{
+"text": "so <channel  channel=\"deploy > the\" user=\"\" ><channel  channel=\"deploy > the\" chat_id=\"4242\"  a:b-c_1=\"\n\"\n>we </channel><channel ts=\"2026-12-01T10:11:00.000Z\">The\n\n  I \t we_were\r\n\n</channel>\n",
+"words": [
+"\ud83c\udf89"
+],
+"snippet": "so <channel channel=\"deploy > the\" user=\"\" ><channel channel=\"deploy > the\" chat_id=\"4242\" a:b-c_1=\" \" >we </channel>\u2026",
+"marks": []
+},
+{
+"text": "so <channel user=\"\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \"\nsource=\"plugin:discord:discord\" >\u00e9\n\n  ",
+"words": [
+"the",
+"\u03c3",
+"/tmp/hub"
+],
+"snippet": "so <channel user=\"\" ts=\"2026-12-01T10:11:00.000Z\" user=\" x \" source=\"plugin:discord:discord\" >\u00e9",
+"marks": []
+},
+{
+"text": "so <channel ts=\"2026-12-01T10:11:00.000Z\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">hub-shared\u00a0\u0130stanbul the</channel><channel\nts=\"2026-12-01T10:11:00.000Z\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">_ I _\tIPARQUET \t I we_were \t hubs\r\n\u03a3\u0391\u03a3  parquet\u00a0PARQUET\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  \u03a3\u0391\u03a3\n\n  deploy \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \t hub.\n_\n\n  caf\u00e9 hub\n\n  caf\u00e9\t\n</channel>\n",
+"words": [
+"\"\"",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "so <channel ts=\"2026-12-01T10:11:00.000Z\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">hub-shared \u0130stanbul the</channel><channel ts=\"2026-12-01T10:11:00\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>\n</channel>\n",
+"words": [
+"cafe"
+],
+"snippet": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" > </channel>",
+"marks": []
+},
+{
+"text": "\u001c<channel ts=\"2026-12-01T10:11:00.000Z\"\nchannel=\"deploy > the\">\n</channel>\n<channel\tuser=\"hub\"\nuser=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\" chat_id=\"4242\" a:b-c_1=\"\n\" >white\u001c_ We\t\n</channel>\n",
+"words": [
+"deploy",
+"/tmp/hub"
+],
+"snippet": "\u2026ts=\"2026-12-01T10:11:00.000Z\" channel=\"deploy > the\"> </channel> <channel user=\"hub\" user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-0\u2026",
+"marks": [
+[
+40,
+46
+]
+]
+},
+{
+"text": "\u001c<channel =\"1\" user=\"cut x='1' source=\"plugin:discord:discord\"\t\u00e9=\"1\" user=\" x \" >PARQUET  \u00e9\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \t axxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\u0130stanbul \t _\u3000hubsa We I  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u3000\u03a3\u0391\u03a3 4242\u001c(hub)\u00a0we_were\t_ \t were (hub)\tparquet\u001c</channel>",
+"words": [
+"HUB"
+],
+"snippet": "\u2026xxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u03a3\u0391\u03a3 4242 (hub) we_were _ were (hub) parquet",
+"marks": [
+[
+41,
+44
+],
+[
+62,
+65
+]
+]
+},
+{
+"text": "so <channel user=\"hub\"  user=\"\" user=\" x \" a:b-c_1=\"\n\"\tchat_id=\"4242\"\n></channel><channel\nuser=\" x \"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\"\nchannel=\"deploy > the\">caf\u00e9\u001c",
+"words": [
+"42",
+"/tmp/hub"
+],
+"snippet": "so <channel user=\"hub\" user=\"\" user=\" x \" a:b-c_1=\" \" chat_id=\"4242\" ></channel><channel user=\" x \" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\"\u2026",
+"marks": []
+},
+{
+"text": "\n <channel  chat_id=\"4242\" user=\"hub\"\tuser=\" x \"\nsource=\"plugin:discord:discord\"></channel>",
+"words": [
+"the",
+"deploy"
+],
+"snippet": "hub:",
+"marks": []
+},
+{
+"text": "<channel channel=\"deploy > the\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  user=\"\"\tts=\"2026-12-01T10:11:00.000Z\" a:b-c_1=\"\n\">hubs\n\n  \ud83c\udf89\ud83c\udf89we\r\nWe\u001c\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u001c\ud83c\udf89\ud83c\udf89\r\n(hub)caf\u00e9 \t We  the stra\u00dfe \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 _\u00a0na\u00efve\u00a0kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  The\u001cstra\u00dfe deployhub.\tdeploy\n\n  </channel><channel\nchannel=\"deploy > the\"\tuser=\"hub\"\nchat_id=\"4242\"\ta:b-c_1=\"\n\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \t <channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\">4242\u3000\u03a3\u0391\u03a3 \t deploy stra\u00dfe we_were a\u3000were\u001cthe  we \ud83c\udf89\ud83c\udf89\u00a0Parquet\u300042\ud83c\udf89\ud83c\udf89\nstra\u00dfe  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx PARQUET\nparquet\u00e9\r\n\u00e9  parquet\n",
+"words": [
+"\"\"",
+"we"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: hubs \ud83c\udf89\ud83c\udf89we We \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 \ud83c\udf89\ud83c\udf89 (hub)caf\u00e9 We the stra\u00dfe \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 _ na\u00efve kkkkkkkkk\u2026",
+"marks": [
+[
+14,
+16
+],
+[
+17,
+19
+],
+[
+50,
+52
+]
+]
+},
+{
+"text": "<channel a:b-c_1=\"\n\"\tuser=\"hub\" chat_id=\"4242\" channel=\"deploy > the\"\nts=\"2026-12-01T10:11:00.000Z\">hub\r\nWe\n\n  \ud83c\udf89\ud83c\udf89\u3000\n</channel>\n",
+"words": [
+"HUB",
+"_",
+"a"
+],
+"snippet": "hub: hub We \ud83c\udf89\ud83c\udf89",
+"marks": [
+[
+0,
+3
+],
+[
+5,
+8
+]
+]
+},
+{
+"text": "<channel\nuser=\" x \"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" source=\"plugin:discord:discord\">white \t the\n\n  hubs\u00a0caf\u00e9\u001cWe\u00a0the\u001c\u00e9 \t PARQUET\nhub.  \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\n/tmp/hub/x.py \t kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkwe_were\nThe\u00a0were\ndeploy stra\u00dfe\u3000the\u3000PARQUET We\t\n</channel>\n<channel  channel=\"deploy > the\" >hub</channel>",
+"words": [
+"HUB"
+],
+"snippet": "\u2026e the hubs caf\u00e9 We the \u00e9 PARQUET hub. \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 /tmp/hub/x.py kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+34,
+37
+],
+[
+61,
+64
+]
+]
+},
+{
+"text": "\u001c<channel\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\" x \" chat_id=\"4242\"\tts=\"2026-12-01T10:11:00.000Z\"\nuser=\"hub\" source=\"plugin:discord:discord\"\n>hub-shared\n\n  were\t4242\n\u00e9\n\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 _ I  \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u001ccaf\u00e9\u3000caf\u00e9 hub-shared\r\nhub\u00a0/tmp/hub/x.py yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u001c\u00e9\r\n\u0e04\u0e49\u0e19\u0e2b\u0e32\r\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \t xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \t PARQUET\r\n</channel>",
+"words": [
+"we"
+],
+"snippet": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \" chat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\" user=\"hub\" source=\"plugin:discord:discord\"\u2026",
+"marks": []
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\" user=\"\" user=\" x \" chat_id=\"4242\"  a:b-c_1=\"\n\"\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\">we\u3000</channel><channel  a:b-c_1=\"\n\" channel=\"deploy > the\" source=\"plugin:discord:discord\" tagged\nuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-12-01T10:11:00.000Z\">caf\u00e9\n\n  \n</channel>\n",
+"words": [
+"cafe"
+],
+"snippet": "we <channel a:b-c_1=\" \" channel=\"deploy > the\" source=\"plugin:discord:discord\" tagged user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" ts=\"2026-1\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel\nuser=\"hub\" a:b-c_1=\"\n\" user=\"\" ts=\"2026-12-01T10:11:00.000Z\" >",
+"words": [
+"x",
+"discord",
+"/tmp/hub"
+],
+"snippet": "<channel user=\"hub\" a:b-c_1=\" \" user=\"\" ts=\"2026-12-01T10:11:00.000Z\" >",
+"marks": []
+},
+{
+"text": "\u001c<channel user=\"\"\nchannel=\"deploy > the\"\n>\u0130stanbulhub.\nhub-shared\u00a0</channel>",
+"words": [],
+"snippet": "\u0130stanbulhub. hub-shared",
+"marks": []
+},
+{
+"text": "so <channel  channel=\"deploy > the\" source=\"plugin:discord:discord\"\na:b-c_1=\"\n\"\n>/tmp/hub/x.py \t stra\u00dfea\u001c<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"><channel\nuser=\" x \"\n>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\ud83c\udf89\ud83c\udf89\n\n  _ \t </channel>",
+"words": [],
+"snippet": "so <channel channel=\"deploy > the\" source=\"plugin:discord:discord\" a:b-c_1=\" \" >/tmp/hub/x.py stra\u00dfea <channel user=\"\u2026",
+"marks": []
+},
+{
+"text": "\u001c<channel  user=\"hub\">stra\u00dfe \t \ud83c\udf89\ud83c\udf89 \t yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \n</channel>\n",
+"words": [
+"\"hub",
+"_",
+"the"
+],
+"snippet": "hub: stra\u00dfe \ud83c\udf89\ud83c\udf89 yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+0,
+3
+]
+]
+},
+{
+"text": "\n <channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n></channel><channel channel=\"deploy > the\"\tts=\"2026-12-01T10:11:00.000Z\"\na:b-c_1=\"\n\"\tuser=\"hub\">\n</channel>\n<channel  user=\" x \"\nsource=\"plugin:discord:discord\"\na:b-c_1=\"\n\" user=\"hub\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" channel=\"deploy > the\">\ud83c\udf89\ud83c\udf89\n\n  \n</channel>\n",
+"words": [
+"stra\u00dfe",
+"cafe"
+],
+"snippet": "\u0e19\u0e31\u0e17 \ud83c\udf89: hub:\u2026",
+"marks": []
+},
+{
+"text": "<channel\na:b-c_1=\"\n\" chat_id=\"4242\" user=\"\"\n>",
+"words": [
+"i"
+],
+"snippet": "<channel a:b-c_1=\" \" chat_id=\"4242\" user=\"\" >",
+"marks": []
+},
+{
+"text": "so <channel  chat_id=\"4242\"  user=\"\"\tuser=\" x \" channel=\"deploy > the\"\n></channel><channel\tuser=\"hub\"\nts=\"2026-12-01T10:11:00.000Z\" channel=\"deploy > the\">stra\u00dfe\n_\n\n  I\nThe\n\n  /tmp/hub/x.py \t _\nthe\u3000were  hub-shared\r\nPARQUET\u3000\u0e04\u0e49\u0e19\u0e2b\u0e32\u0130stanbul were\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n\n  \ud83c\udf89\ud83c\udf89  the\r\nhub\u00a0a\t\u00e9 Parquet\u001c</channel><channel\na:b-c_1=\"\n\"  user=\"\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nchannel=\"deploy > the\">white\n\n</channel>\n",
+"words": [
+"hub",
+"\ud83c\udf89"
+],
+"snippet": "\u2026kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \ud83c\udf89\ud83c\udf89 the hub a \u00e9 Parquet </channel><channel a:b-c_1=\" \" user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" c\u2026",
+"marks": [
+[
+38,
+40
+],
+[
+45,
+48
+],
+[
+110,
+111
+]
+]
+},
+{
+"text": "\n <channel  a:b-c_1=\"\n\"\tts=\"2026-12-01T10:11:00.000Z\"  channel=\"deploy > the\"\nuser=\" x \" user=\"\" >\u03a3\u0391\u03a3\n</channel>\n<channel chat_id=\"4242\"\nuser=\"\"  user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\nuser=\"hub\"\tsource=\"plugin:discord:discord\"><channel\nuser=\"hub\" channel=\"deploy > the\"  a:b-c_1=\"\n\">PARQUET caf\u00e9\r\nParquet\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy /tmp/hub/x.py \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u0130stanbulThe stra\u00dfe\r\nhub.\u001cwere parquet The we\u001cwere\nparquet\u3000hub-shared\n/tmp/hub/x.pyWe we_were</channel>",
+"words": [
+"stra\u00dfe"
+],
+"snippet": "\u2026yyyyyy /tmp/hub/x.py \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u0130stanbulThe stra\u00dfe hub. were parquet The we were parquet hub-shared /tmp/hub/x.pyWe we_were",
+"marks": [
+[
+41,
+47
+]
+]
+},
+{
+"text": "<channel  a:b-c_1=\"\n\"  source=\"plugin:discord:discord\" >we  <channel  source=\"plugin:discord:discord\"  user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \"\na:b-c_1=\"\n\">\u03a3\u0391\u03a3\t\n</channel>\n<channel\tuser=\"hub\" a:b-c_1=\"\n\"\nsource=\"plugin:discord:discord\" chat_id=\"4242\"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" >hub. \u03a3\u0391\u03a3\n\u00e9\u3000\n</channel>\n",
+"words": [
+"10",
+"x"
+],
+"snippet": "\u2026d:discord\" user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" user=\" x \" a:b-c_1=\" \">\u03a3\u0391\u03a3 </channel> <channel user=\"hub\" a:b-c_1=\" \" source=\"plugin:d\u2026",
+"marks": [
+[
+40,
+41
+]
+]
+},
+{
+"text": "<channel user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  ts=\"2026-12-01T10:11:00.000Z\"\nsource=\"plugin:discord:discord\"\nchannel=\"deploy > the\">PARQUET kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \ud83c\udf89\ud83c\udf89 \n</channel>\n",
+"words": [
+"discord",
+"a"
+],
+"snippet": "\u2026026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\" channel=\"deploy > the\">PARQUET kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\u2026",
+"marks": [
+[
+41,
+48
+],
+[
+49,
+56
+]
+]
+},
+{
+"text": "<channel a:b-c_1=\"\n\" user=\"\"\tuser=\" x \"\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"  source=\"plugin:discord:discord\"\nts=\"2026-12-01T10:11:00.000Z\" >hub  We\nkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk Parquet\u00a0We  \u0e04\u0e49\u0e19\u0e2b\u0e32xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  white\n\n  I \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21parquet yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u3000hub-shared \u03a3\u0391\u03a3parquet\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy hubs\r\nstra\u00dfe I we_were\u001c<channel  user=\"hub\" >na\u00efve</channel><channel\t=\"1\"\tsource=\"plugin:discord:discord\" >\ud83c\udf89\ud83c\udf89 deploy \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u00a0\u00e9\r\nParquet\u00a0\u0130stanbul \t The\n\n  hub.  parquet\n\n  hub-shared\u3000yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u3000\u0130stanbul \t hub-shared\u3000caf\u00e9\n\n  yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 4242\u0130stanbul\u00a0caf\u00e9\nhub </channel>",
+"words": [
+"10",
+"/tmp/hub",
+"\u0e04\u0e49\u0e19\u0e2b\u0e32"
+],
+"snippet": "\u2026kkkkkkkkkkkkkkkkkkkkkkkkkkk Parquet We \u0e04\u0e49\u0e19\u0e2b\u0e32xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx white I \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21parquet yyyyyy\u2026",
+"marks": [
+[
+40,
+45
+],
+[
+88,
+93
+]
+]
+},
+{
+"text": "\n <channel  chat_id=\"4242\" user=\"hub\" user=\" x \"\n>hub-shared\n</channel>\n",
+"words": [
+"discord"
+],
+"snippet": "hub: hub-shared",
+"marks": []
+},
+{
+"text": "so <channel\nchannel=\"deploy > the\"\ta:b-c_1=\"\n\"\tuser=\"hub\"  user=\"\" >hub-shared\u00a0I I deploy\tthe\u3000a\u001cna\u00efve  The\u001ca\n\n  \u03a3\u0391\u03a3\u001cyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n\n  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk \ud83c\udf89\ud83c\udf89 \t /tmp/hub/x.py \u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 I deploy \t I\u00a0parquet \t hub. ",
+"words": [
+"discord",
+"hub."
+],
+"snippet": "\u2026\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 I deploy I parquet hub.",
+"marks": [
+[
+37,
+41
+]
+]
+},
+{
+"text": "<channel  user=\"\" user=\" x \"\n>\n</channel>\n",
+"words": [
+"\"hub",
+"deploy"
+],
+"snippet": "",
+"marks": []
+},
+{
+"text": "so <channel  user=\" x \" source=\"plugin:discord:discord\" user=\"\" >We  \ud83c\udf89\ud83c\udf89  (hub)\thub. (hub)\n\n  /tmp/hub/x.py were\nwe yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u3000\u03a3\u0391\u03a3hub-shared\u00a0\u0e23\u0e30\u0e1a\u0e1a\u0e04\u0e49\u0e19\u0e2b\u0e32\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21 42 a\u00a0hubs\r\n\u0130stanbul  /tmp/hub/x.py \ud83c\udf89\ud83c\udf89\u3000/tmp/hub/x.py\u3000\u03a3\u0391\u03a3\n\n  \n</channel>\n",
+"words": [
+"\u00e9"
+],
+"snippet": "so <channel user=\" x \" source=\"plugin:discord:discord\" user=\"\" >We \ud83c\udf89\ud83c\udf89 (hub) hub. (hub) /tmp/hub/x.py were we yyyyy\u2026",
+"marks": []
+},
+{
+"text": "<channel ts=\"2026-12-01T10:11:00.000Z\">\n</channel>\n",
+"words": [
+"\"\"",
+"_",
+"10"
+],
+"snippet": "",
+"marks": []
+},
+{
+"text": "<channel\nchat_id=\"4242\"\nuser=\"\" user=\" x \" channel=\"deploy > the\"\nsource=\"plugin:discord:discord\">caf\u00e9\u001c\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\nhub\nwere\u001cI (hub) hub\tI\n\n  na\u00efve\u001ca caf\u00e9 hubs \t I\u00a042hubs\n\n  hub  stra\u00dfe \t stra\u00dfe yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u00a0\n</channel>\n<channel\tchannel=\"deploy > the\"\nuser=\"\" >hubs",
+"words": [],
+"snippet": "<channel chat_id=\"4242\" user=\"\" user=\" x \" channel=\"deploy > the\" source=\"plugin:discord:discord\">caf\u00e9 \u0e04\u0e49\u0e19\u0e2b\u0e32 kkkkkkkk\u2026",
+"marks": []
+},
+{
+"text": "so <channel\n=\"1\" ts=\"2026-12-01T10:11:00.000Z\"\n>\u0e04\u0e49\u0e19\u0e2b\u0e32\u001c",
+"words": [
+"_",
+"white",
+"\"\""
+],
+"snippet": "so <channel =\"1\" ts=\"2026-12-01T10:11:00.000Z\" >\u0e04\u0e49\u0e19\u0e2b\u0e32",
+"marks": []
+},
+{
+"text": "so <channel user=\"\" >\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\r\n",
+"words": [],
+"snippet": "so <channel user=\"\" >\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk k\u2026",
+"marks": []
+},
+{
+"text": "<channel\nuser=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\ta:b-c_1=\"\n\" ts=\"2026-12-01T10:11:00.000Z\"\tuser=\"hub\" channel=\"deploy > the\">_\t\u0130stanbul \u03a3\u0391\u03a3</channel>",
+"words": [
+"we"
+],
+"snippet": "<channel user=\"\" user=\"\u0e19\u0e31\u0e17 \ud83c\udf89\" a:b-c_1=\" \" ts=\"2026-12-01T10:11:00.000Z\" user=\"hub\" channel=\"deploy > the\">_ \u0130stanbul \u03a3\u0391\u03a3\u2026",
+"marks": []
+},
+{
+"text": "\n <channel \u00e9=\"1\" ts=\"2026-12-01T10:11:00.000Z\">\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 I we\n\n  \n</channel>\n<channel  user=\" x \"\nuser=\"\">PARQUET\u3000deploy \t PARQUET</channel>",
+"words": [
+"parquet",
+"shared\"",
+"white"
+],
+"snippet": "\u2026x: PARQUET deploy PARQUET",
+"marks": [
+[
+4,
+11
+],
+[
+19,
+26
+]
+]
+},
+{
+"text": "<channel user=\" x \"  channel=\"deploy > the\" chat_id=\"4242\" ts=\"2026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\"\tuser=\"hub\">the\n\n  na\u00efve \t yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy  deploy \t we_were\tthe 4242 \t we \ud83c\udf89\ud83c\udf89\u001cPARQUET \t 4242\u3000_ \u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\n42 \t We \t Parquet\u0130stanbul we the  hubs \n</channel>\n<channel\tuser=\"\u0e19\u0e31\u0e17 \ud83c\udf89\"\n>The\u001c<channel\tuser=\"hub\" x='1' =\"1\" user=\"\" ts=\"2026-12-01T10:11:00.000Z\"\n>\u0e04\u0e49\u0e19\u0e2b\u0e32\n\n  ",
+"words": [
+"discord"
+],
+"snippet": "\u2026026-12-01T10:11:00.000Z\" source=\"plugin:discord:discord\" user=\"hub\">the na\u00efve yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\u2026",
+"marks": [
+[
+41,
+48
+],
+[
+49,
+56
+]
+]
 }
 ]

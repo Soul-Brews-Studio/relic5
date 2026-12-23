@@ -32,6 +32,16 @@ export function imagesIn(text: string, origin = ""): { shown: { url: string; alt
 export const withoutImages = (text: string) =>
   text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, "").replace(/^\[Image: source: [^\]]*\]$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 
+/** A channel message (Discord, …) as a person reads it: `**nat:** words`, not the tag of eight ids it stands in. The rule
+ *  is src/relic5/channel.py said(): only a text that begins with the tag, a paragraph per message. */
+export const channelWords = (text: string) =>
+  !text.trimStart().startsWith("<channel ") ? text
+    : text.replace(/(<channel(?:[ \t\r\n]+[A-Za-z0-9_:-]+="[^"]*")*[ \t\r\n]*>)\s*|<\/channel>\s*/g, (_, tag?: string) => {
+      if (!tag) return "\n\n";
+      const who = /[ \t\r\n]user="([^"]*)"/.exec(tag)?.[1].trim();
+      return who ? `**${who}:** ` : "";
+    }).trim();
+
 /** How a turn is drawn: a bubble for the people, a fold for what the agent did on the way. */
 export const turnShape = (t: Pick<Turn, "role" | "kind">): "user" | "assistant" | "thinking" | "tool" =>
   t.kind === "thinking" ? "thinking" : t.kind === "call" ? "tool" : t.role === "user" ? "user" : "assistant";

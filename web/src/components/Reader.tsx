@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { get, usePoll } from "../api";
 import { bkk, copyLater } from "../format";
-import { download, imagesIn, turnShape, withoutImages, type Conversation, type Turn } from "../reader";
+import { channelWords, download, imagesIn, turnShape, withoutImages, type Conversation, type Turn } from "../reader";
 import { Markdown } from "./Markdown";
 import { Btn, cx, Loading, State } from "./ui";
 
@@ -34,8 +34,9 @@ function Bubble({ t, origin }: { t: Turn; origin: string }) {
       </details>
     );
   const { shown, skipped } = imagesIn(t.text, origin);
-  const body = shown.length || skipped ? withoutImages(t.text) : t.text;
   const mine = shape === "user";
+  const said = mine ? channelWords(t.text) : t.text;
+  const body = shown.length || skipped ? withoutImages(said) : said;
   return (
     <div data-role={shape} className={cx("flex max-w-[88%] flex-col gap-1.5 rounded-2xl px-4 py-2.5", mine ? "self-end bg-accent-wash" : "self-start border border-line bg-panel")}>
       <div className="flex gap-3 text-xs text-muted">{when}<span className={cx("font-semibold", mine ? "text-user" : "text-assistant")}>{mine ? "human" : "assistant"}</span></div>

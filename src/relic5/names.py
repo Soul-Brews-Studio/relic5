@@ -3,13 +3,13 @@ v2.1 src/query.ts:1557-1586), applied at `relic5 index` time to each session's f
 
 relic-extract has already cleaned the text (slash commands are "/cmd args", envelope tags dropped), so of nameOf's steps
 these remain: the host's title wins (rule 1, from relic-scan's meta `title` when present), a host boot directive is "(untitled)" (rule 3), a caveat block and <image> tags go, then any tag of up to
-40 chars, whitespace collapses (rule 5), 70 chars (rule 6).
+40 chars, whitespace collapses (rule 5), 70 chars (rule 6). The tag of a channel message is longer: channel.py reads it.
 
   index/_search/names.parquet    sid, name, first_ts
 """
 import os, re
 from typing import TYPE_CHECKING
-from . import store as rfs
+from . import channel, store as rfs
 
 if TYPE_CHECKING:
     import duckdb
@@ -23,6 +23,7 @@ def name_of(text: str | None) -> str:
     d = str(text or "")
     if PREAMBLE.match(d):
         return "(untitled)"
+    d = channel.said(d, who=False)
     d = re.sub(r"<local-command-caveat>[\s\S]*$", "", d)
     d = re.sub(r"^\s*Caveat: The messages below were generated[\s\S]*$", "", d)
     d = re.sub(r"<image\b[^>]*>", " ", d, flags=re.I)
