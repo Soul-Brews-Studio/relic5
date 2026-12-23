@@ -10,6 +10,7 @@ import json, re, statistics
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from . import channel
 from .types_ import Json
 
 if TYPE_CHECKING:
@@ -106,7 +107,8 @@ def handoff(relic: "Relic5", ident: str, user_only: bool = False) -> Json:
             p = " ".join((prev["text"] or "").split())
             lines.append("  agent: " + (p[: max(80, len(p) // 2)] + ("…" if len(p) > max(80, len(p) // 2) else "")))
         stamp = f"[{turns[i]['ts_th'][:16].replace('T', ' ')}] " if n in (0, len(user) - 1) else ""
-        lines.append(f"{stamp}me: {turns[i]['text'].strip()}")
+        text = turns[i]["text"].strip()   # a channel message names who wrote it
+        lines.append(f"{stamp}{channel.said(text) if channel.is_channel(text) else 'me: ' + text}")
     gaps = [b - a for a, b in zip(times, times[1:]) if a and b]
     span = (times[-1] - times[0]) if times[0] and times[-1] else 0
     head = (f"Handoff from session {sid} ({s.get('name') or ''}), {len(user)} turns over {span / 3600:.1f} h; "

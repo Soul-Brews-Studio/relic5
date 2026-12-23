@@ -132,6 +132,8 @@ them on a terminal and prints plain text when piped. `--recency W` (0-10, defaul
 and leaves known-item search where it was, so it stays opt-in (#354). It re-ranks the best 600 hits whatever the page, so paging stays stable (and, as with `--sort newest`, ends at 600); a substring match
 (no index) cannot be re-ranked and answers `recency_applied: false`. Offsets count code points; Latin terms mark whole
 words only, Thai matches inside text, and the snippet is anchored on the window holding the most (then longest) terms.
+A channel message (Discord, …) is shown as `name: words` in names, asks, snippets and handoffs, without the tag of ids it is
+stored in (`src/relic5/channel.py`); a search for one of the ids still finds it, and its snippet then shows the tag.
 The Rust `relic5` takes `--recency` and bolds the marks the same way; its `--local` search (native.rs) still cuts a plain 240-character snippet with no marks.
 A command called without what it needs
 (`relic5 show`, `relic5 recap`, an empty `search`) prints its usage line, exit 2.

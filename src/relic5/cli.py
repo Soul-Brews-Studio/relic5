@@ -73,7 +73,7 @@ import json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.requ
 from typing import overload
 
 from .types_ import Json
-from . import store as rfs
+from . import channel, store as rfs
 
 ROOT = os.environ.get("RELIC5_ROOT", "~/relic5")
 TOKENS = os.environ.get("RELIC5_TOKENS", "~/.config/relic5/tokens")
@@ -671,7 +671,7 @@ def _main(argv: list[str] | None = None) -> None:
             print(f"{r['uuid']}  {r.get('name') or ''}\n{r.get('repo') or ''}  {_th(r['startedAt'])} .. {_th(r['endedAt'])} +07  "
                   f"{r['turns']['user']} turns asked, {r['turns']['shown']} shown")
             for t in r["asked"]:
-                print(f"  {_th(t['ts'])}  {' '.join(t['text'].split())[:160]}")
+                print(f"  {_th(t['ts'])}  {' '.join(channel.plain(t['text']).split())[:160]}")
             print("tools: " + ", ".join(f"{k} {v}" for k, v in list(r["tools"].items())[:12]))
             print("files edited: " + (", ".join(list(r["files_edited"])[:12]) or "none"))
             if r["ended"]:

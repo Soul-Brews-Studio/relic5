@@ -375,7 +375,7 @@ pub fn recap(mut a: Args, json: bool) -> Result<(), Fail> {
         gs(turns, "shown")?
     );
     for t in arr(r.get("asked")) {
-        println!("  {}  {}", py::th(&gs(&t, "ts")?), head(&squash(&gs(&t, "text")?), 160));
+        println!("  {}  {}", py::th(&gs(&t, "ts")?), head(&squash(&crate::snip::plain(&gs(&t, "text")?)), 160));
     }
     let tools = g(&r, "tools")?.as_object().cloned().unwrap_or_default();
     println!("tools: {}", tools.iter().take(12).map(|(k, v)| format!("{k} {}", s(v))).collect::<Vec<_>>().join(", "));

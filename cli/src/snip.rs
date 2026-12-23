@@ -84,14 +84,79 @@ fn anchor(hits: &[(usize, usize, Vec<char>)], before: usize, after: usize) -> Op
     Some(at)
 }
 
+/// channel.py OPEN: the end of the `<channel name="value" …>` tag that begins at `i`, and the `user` it names
+fn channel_tag(c: &[char], i: usize) -> Option<(usize, Option<&[char]>)> {
+    let ws = |c: &char| matches!(c, ' ' | '\t' | '\r' | '\n');
+    let at = |i: usize, s: &str| s.chars().enumerate().all(|(k, x)| c.get(i + k) == Some(&x));
+    let mut i = if at(i, "<channel") { i + 8 } else { return None };
+    let mut user = None;
+    loop {
+        let from = i;
+        i += c[i..].iter().take_while(|c| ws(c)).count();
+        if c.get(i) == Some(&'>') {
+            return Some((i + 1, user));
+        }
+        let name = i;
+        i += c[i..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-')).count();
+        if name == from || i == name || !at(i, "=\"") {
+            return None;
+        }
+        let value = i + 2;
+        let end = value + c[value..].iter().position(|c| *c == '"')?;
+        if user.is_none() && c[name..i].iter().collect::<String>() == "user" {
+            user = Some(&c[value..end]);
+        }
+        i = end + 1;
+    }
+}
+
+/// channel.py plain(): a channel message with its tag read as `name: `, which stands at the end of the tag's place; the
+/// rest of the tag is spaces, so every offset stays where it was. A text that only quotes the tag is left alone.
+pub fn plain(text: &str) -> String {
+    if !text.trim_start_matches(py_space).starts_with("<channel ") {
+        return text.to_string();
+    }
+    let c: Vec<char> = text.chars().collect();
+    let close: Vec<char> = "</channel>".chars().collect();
+    let (mut out, mut i) = (String::with_capacity(text.len()), 0);
+    while i < c.len() {
+        if let Some((end, user)) = channel_tag(&c, i) {
+            let who: String = user.unwrap_or_default().iter().collect();
+            let who = who.trim_matches(py_space);
+            let who = if who.is_empty() { String::new() } else { format!("{who}: ") };
+            out.extend(std::iter::repeat_n(' ', end - i - who.chars().count()));
+            out.push_str(&who);
+            i = end;
+        } else if c[i..].starts_with(&close) {
+            out.extend(std::iter::repeat_n(' ', close.len()));
+            i += close.len();
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// search.py snippet_marks(text, words): (snippet, marks). Terms are found in the whole text, then cut to the window;
-/// white space runs become one space and the marks are offsets into the returned string.
+/// white space runs become one space and the marks are offsets into the returned string. A channel message is shown
+/// without its tag, unless only the tag holds the query (an id).
 pub fn snippet_marks(text: &str, words: &[String]) -> (String, Vec<[usize; 2]>) {
-    let chars: Vec<char> = text.chars().collect();
-    let hits = term_hits(&fold(text), words);
+    let mut shown = plain(text);
+    let mut hits = term_hits(&fold(&shown), words);
+    if hits.is_empty() && shown != text {
+        hits = term_hits(&fold(text), words);
+        if !hits.is_empty() {
+            shown = text.to_string();
+        }
+    }
+    let chars: Vec<char> = shown.chars().collect();
+    let blank = |c: &[char]| c.iter().all(|c| py_space(*c));
     let at = anchor(&hits, BEFORE, AFTER);
     let s = at.map_or(0, |a| a.saturating_sub(BEFORE));
-    let e = at.map_or(BEFORE + AFTER, |a| a + AFTER);
+    let lead = chars.iter().take_while(|c| py_space(**c)).count();
+    let e = at.map_or(lead + BEFORE + AFTER, |a| a + AFTER);
+    let s = if blank(&chars[..s.min(chars.len())]) { 0 } else { s };   // no "…" for white space
     let window = &chars[s.min(chars.len())..e.min(chars.len())];
     let mut flat: Vec<char> = Vec::new();
     let mut new = vec![0usize; e - s + 1];   // window offset -> offset in the collapsed snippet
@@ -128,7 +193,7 @@ pub fn snippet_marks(text: &str, words: &[String]) -> (String, Vec<[usize; 2]>) 
         out.push('…');
     }
     out.extend(flat);
-    if e < chars.len() {
+    if !blank(&chars[e.min(chars.len())..]) {
         out.push('…');
     }
     (out, spans.into_iter().map(|[a, b]| [a + pre, b + pre]).collect())

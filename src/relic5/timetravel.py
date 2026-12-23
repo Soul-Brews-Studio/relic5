@@ -14,6 +14,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
+from . import channel
 from .types_ import Json
 
 if TYPE_CHECKING:
@@ -53,8 +54,8 @@ def _th_of(iso: str | None) -> str | None:
 
 
 def one_line(text: str | None, width: int = 200) -> str:
-    """A turn as one readable line: no mid-turn wrapper, no paste tags, whitespace collapsed."""
-    t = " ".join(PASTE.sub(" ", WRAPPER.sub(" ", text or "")).split())
+    """A turn as one readable line: no mid-turn wrapper, no paste tags, `name:` for a channel's tag, whitespace collapsed."""
+    t = " ".join(PASTE.sub(" ", channel.said(WRAPPER.sub(" ", text or ""))).split())
     return t if len(t) <= width else t[: width - 1] + "…"
 
 

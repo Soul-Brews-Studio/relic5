@@ -1,7 +1,7 @@
 // #373: the session reader. Bubbles by role, thinking and tool calls folded, images only when the page may show them.
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { imagesIn, safeImage, turnShape, withoutImages, type Turn } from "../src/reader";
+import { channelWords, imagesIn, safeImage, turnShape, withoutImages, type Turn } from "../src/reader";
 
 (globalThis as unknown as { document?: unknown }).document ??= { querySelector: () => null };
 const { Turns } = await import("../src/components/Reader");
@@ -57,4 +57,16 @@ test("a turn with no images is shown as it is", () => {
   const html = renderToStaticMarkup(<Turns turns={[T("assistant", "text", "plain **words**")]} />);
   expect(html).not.toContain("<img");
   expect(html).toContain("<strong");
+});
+
+test("a channel message shows who wrote it and the words, not the tag", () => {
+  const tag = (user: string) => `<channel source="plugin:discord:discord" chat_id="42" message_id="43"${user} ts="2026-12-01T10:11:00.000Z">`;
+  expect(channelWords(`${tag(' user="somebody"')}\nplease deploy\n\nthe hub\n</channel>`)).toBe("**somebody:** please deploy\n\nthe hub");
+  expect(channelWords(`${tag(' user="a"')}one</channel>\n${tag(' user="b"')}two</channel>`)).toBe("**a:** one\n\n**b:** two");
+  expect(channelWords(`${tag("")}\nno name\n</channel>`)).toBe("no name");
+  const quoted = `what does ${tag(' user="x"')} mean?`;
+  expect(channelWords(quoted)).toBe(quoted);
+  const html = renderToStaticMarkup(<Turns turns={[T("user", "text", `${tag(' user="somebody"')}\nplease **deploy**\n</channel>`), T("assistant", "text", `${tag(' user="x"')} quoted`)]} />);
+  expect(html).toMatch(/<strong[^>]*>somebody:<\/strong> please <strong[^>]*>deploy<\/strong>/);
+  expect(html.match(/chat_id/g)?.length).toBe(1);   // the assistant's own text stays as it wrote it
 });
