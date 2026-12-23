@@ -79,6 +79,14 @@ def this_machine() -> str:
     return (m or os.uname().nodename.split(".")[0]).lower()
 
 
+def elsewhere(url: str) -> bool:
+    """Does a hub url name a machine other than this one?"""
+    host = (urllib.parse.urlsplit(url if "://" in url else "http://" + url).hostname or "").lower()
+    if not host or host in ("localhost", "::1") or host.startswith("127."):
+        return False
+    return host.split(".")[0] not in {this_machine(), os.uname().nodename.split(".")[0].lower()}
+
+
 def hub_elsewhere() -> bool:
     """#386: the hub-url file names a hub on another machine (and RELIC5_URL does not overrule it). Then a store on this
     machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub."""
@@ -87,13 +95,9 @@ def hub_elsewhere() -> bool:
         return False
     try:
         with open(client.hub_url_file()) as f:
-            line = f.readline().strip()
+            return elsewhere(f.readline().strip())
     except OSError:
         return False
-    host = (urllib.parse.urlsplit(line if "://" in line else "http://" + line).hostname or "").lower()
-    if not host or host in ("localhost", "::1") or host.startswith("127."):
-        return False
-    return host.split(".")[0] not in {this_machine(), os.uname().nodename.split(".")[0].lower()}
 
 
 def hub_connects(url: str, timeout: float | None = None) -> str | None:

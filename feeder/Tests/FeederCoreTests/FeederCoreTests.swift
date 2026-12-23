@@ -110,6 +110,18 @@ final class FeederCoreTests: XCTestCase {
         XCTAssertEqual(s.diskFreePct, 22.0)
     }
 
+    func testTheOthersLineSaysWhatTheHubMakesOfAMachine() throws {
+        let line = "2026-12-10 02:26:28 SYNC MISMATCH  mba: text|3  hub: text|2"
+        let json = """
+        {"freshness": {"machines": {"attic": {"state": "late", "push_age_s": 2592000},
+           "box": {"sync": "\(line)", "state": "mismatch", "push_age_s": 60},
+           "mba": {"sync": "\(line)", "state": "away", "push_age_s": 1178687, "occasional": true, "sync_stale": true},
+           "white": {"sync": "\(line)", "state": "stale", "push_age_s": 60, "sync_stale": true}}}}
+        """
+        let s = try HubStatus.decode(Data(json.utf8))
+        XCTAssertEqual(s.othersLine("m5"), "attic no push for 30 d · box MISMATCH 02:26 · mba away 13 d · white check stale")
+    }
+
     // relic-scan ops --json (relic4-scan src/ops.rs chain_view), a pass in its push stage
     static let running = #"{"at":"x","chain":{"state":"running","machine":"m5","started":"2026-10-24 15:18:15","ended":null,"stages":[{"name":"scan","state":"done","secs":147.3,"typical_s":140.0,"detail":"scan 98.6s"},{"name":"extract","state":"done","secs":14.2,"typical_s":14.2,"detail":null},{"name":"push to the hub","state":"running","secs":null,"typical_s":16.0,"detail":null},{"name":"hub index + embed","state":"waiting","secs":null,"typical_s":null,"detail":null},{"name":"sync check","state":"waiting","secs":null,"typical_s":null,"detail":null}],"sync":null,"elapsed_s":180,"typical_total_s":300.0,"eta_s":120.0}}"#
     static let idle = #"{"chain":{"state":"idle","machine":"m5","stages":[],"sync":"SYNC OK  text|1075420","elapsed_s":null,"typical_total_s":299.0,"eta_s":null,"took_s":285,"next_in_s":217}}"#

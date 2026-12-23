@@ -6,8 +6,8 @@ So the hub judges every machine once, here (`freshness.machines[m].state` of /ap
 doctor, the TUI and the hub's warnings only word it:
 
   mismatch   the last check found a difference, within a week, and no push came after it: the only red one
-  away       an occasional machine with no push for a week. Never a problem: no warning, its older tools are not held
-             against the other machines, and the seal-day warning does not name it
+  away       an occasional machine with no push for a week. Never a problem: no warning about what only that machine could
+             put right, its older tools are not held against the others, and the seal-day warning does not name it
   late       any other machine with no push for a week
   stale      the last check found a difference, but it is older than a week, or a push came after it: what it compared is
              not what the hub holds now, and the machine's next import compares again
@@ -19,7 +19,7 @@ hub, kept in hub.json ({"occasional": ["mba", "white"]}, hubmem.py). docs/MACHIN
 """
 import os, re
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Literal
 
 from . import hubmem
@@ -32,38 +32,51 @@ STAMP = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?")
 State = Literal["mismatch", "away", "late", "stale", "ok", "unknown"]
 
 
-def occasional() -> list[str]:
-    """The machines hub.json calls occasional."""
-    v = hubmem.read().get("occasional")
+def _names(v: object) -> list[str]:
     v = [v] if isinstance(v, str) else v
     return sorted({str(m) for m in v}) if isinstance(v, list) else []
 
 
+def occasional(strict: bool = False) -> list[str]:
+    """The machines hub.json calls occasional. strict: a file that cannot be read is a ValueError, not "none"."""
+    return _names(hubmem.read(strict).get("occasional"))
+
+
 def mark(names: Iterable[str], on: bool = True) -> list[str]:
     """Call machines occasional, or take the mark away. -> every occasional machine, as saved."""
-    have = set(occasional())
-    have = have | set(names) if on else have - set(names)
-    hubmem.put("occasional", sorted(have))
-    return sorted(have)
+    these = set(names)
+    saved: list[str] = []
+    def change(v: object) -> list[str]:
+        saved[:] = sorted(set(_names(v)) | these if on else set(_names(v)) - these)
+        return saved
+    hubmem.change_saved("occasional", change)
+    return saved
 
 
-def _at(iso: str | None) -> datetime | None:
+def said(line: str) -> tuple[str, str]:
+    """A check's line in two parts: when ("12-18 15:50") and what it counted ("mba: text|2  hub: text|1"); "" for a part
+    it does not have."""
+    stamp = STAMP.match(line)
+    return stamp[0][5:16] if stamp else "", re.split(r"\bSYNC (?:OK|MISMATCH)\b", line, maxsplit=1)[-1].strip()
+
+
+def _at(iso: str | None, zone: tzinfo = BKK) -> datetime | None:
+    """A time as written, in `zone` when it names none; None when it is no time (also "2026-02-30")."""
     try:
         t = datetime.fromisoformat(iso or "")
     except ValueError:
         return None
-    return t if t.tzinfo else t.replace(tzinfo=BKK)
+    return t if t.tzinfo else t.replace(tzinfo=zone)
 
 
 def judge(f: Json, now: float, marked: bool = False) -> tuple[State, bool]:
     """One machine from its freshness (sync, pushed_at, push_age_s) -> (state, its line is an old MISMATCH). marked: it is an
     occasional one. A MISMATCH whose time cannot be read counts as a fresh one."""
     line, age, pushed = f.get("sync") or "", f.get("push_age_s"), _at(f.get("pushed_at"))
-    old, bad, stamp = False, "MISMATCH" in line, STAMP.match(line)
-    if bad and stamp:
-        # the line is in the machine's own clock and names no zone; its last push names it
-        ran = datetime.fromisoformat(stamp[0]).replace(tzinfo=pushed.tzinfo if pushed else BKK)
-        old = now - ran.timestamp() > WEEK or (pushed is not None and ran < pushed)
+    bad, stamp = "MISMATCH" in line, STAMP.match(line)
+    # the line is in the machine's own clock and names no zone; its last push names it
+    ran = _at(stamp[0], (pushed.tzinfo if pushed else None) or BKK) if stamp else None
+    old = bad and ran is not None and (now - ran.timestamp() > WEEK or (pushed is not None and ran < pushed))
     if bad and not old:
         return "mismatch", False
     if age is None:

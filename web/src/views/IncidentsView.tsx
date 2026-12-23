@@ -1,10 +1,9 @@
 // Every open incident on its own page, the text in full (Nat, 2026-10-25: "22 open incidents, needs a look: should
 // click and open full page?"). The floating card hides on this page; the list is the same one.
-import { IncidentRow, useIncidents } from "../components/Incidents";
+import { IncidentRow, type Incident } from "../components/Incidents";
 import { usePoll } from "../api";
 import { ago, bkk, num } from "../format";
 import { Chip, Hint, PageHead, SectionHead } from "../components/ui";
-import type { Status } from "../types";
 import { build } from "../report";
 
 interface PageError { kind: string; message: string; count: number; first: string; last: string; views: string[]; builds?: string[]; stack: string; url: string }
@@ -39,8 +38,7 @@ function PageErrors() {
   );
 }
 
-export function IncidentsView({ s, error }: { s: Status | null; error: string | null }) {
-  const items = useIncidents(s, error);
+export function IncidentsView({ items }: { items: Incident[] }) {
   const failed = items.filter(i => i.level === "failed"), warn = items.filter(i => i.level !== "failed");
   const group = (title: string, sub: string, xs: typeof items) => xs.length > 0 && (
     <section className="mb-8">

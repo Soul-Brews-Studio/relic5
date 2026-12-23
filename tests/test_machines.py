@@ -1,5 +1,5 @@
 """machines.py (#405): what a machine's last push and last sync check say today, and the machines that come and go."""
-import json, os, sys, time
+import json, os, subprocess, sys, time
 from datetime import datetime, timezone
 
 import pytest
@@ -43,8 +43,9 @@ def judge(sync, pushed, marked=False, zone="+0700"):
     (f"2026-12-10 02:26:28 {OK}", "2026-12-10T02:39:25", ("late", False), ("away", False)),
     ("", "2026-12-22T21:17:52", ("ok", False), ("ok", False)),
     ("", None, ("unknown", False), ("away", False)),
-    # a line that names no time cannot be called old
+    # a line that names no time, or one that no calendar has, cannot be called old
     (f"no clock {BAD}", "2026-12-01T00:00:00", ("mismatch", False), ("mismatch", False)),
+    (f"2026-02-30 25:61:00 {BAD}", "2026-12-01T00:00:00", ("mismatch", False), ("mismatch", False)),
 ])
 def test_the_verdict(sync, pushed, plain, marked):
     assert (judge(sync, pushed), judge(sync, pushed, marked=True)) == (plain, marked)
@@ -56,6 +57,12 @@ def test_the_line_is_read_in_the_machines_own_clock():
     assert judge(f"2026-12-23 08:30:00 {BAD}", "2026-12-23T09:00:00", zone="+0000") == ("stale", True)
 
 
+def test_a_line_in_words():
+    assert machines.said("2026-12-10 02:26:28 SYNC MISMATCH  mba: text|2  hub: text|1") == ("12-10 02:26", "mba: text|2  hub: text|1")
+    assert machines.said("2026-12-10 02:26:28 SYNC OK  text|1") == ("12-10 02:26", "text|1")
+    assert machines.said("") == ("", "")
+
+
 def hub(root, **machine):
     """Give the test hub's machines a push and a check: {name: (pushed_at, sync line, relic-scan)}."""
     for m, (at, line, scan) in machine.items():
@@ -65,8 +72,7 @@ def hub(root, **machine):
 
 
 def about(s, m):
-    """The warnings that name a machine, but for the one about this test hub's own data (no meta/ from mba)."""
-    return [w for w in s["warnings"] if m in w and "no meta/" not in w]
+    return [w for w in s["warnings"] if m in w]
 
 
 def test_an_away_machine_is_in_no_warning(root, cfg):
@@ -76,6 +82,7 @@ def test_an_away_machine_is_in_no_warning(root, cfg):
     assert (f["state"], f["sync_stale"], "occasional" in f) == ("late", True, False)   # not marked: late, and its old MISMATCH is no failure
     assert not [w for w in s["warnings"] if "MISMATCH" in w]
     assert [w for w in s["warnings"] if w.startswith("relic-scan differs between machines: m5 2.0, mba 1.0")]
+    assert [w for w in s["warnings"] if w.startswith("machine mba: no meta/sessions.parquet")]   # its next push brings it
 
     machines.mark(["mba"])
     s = status(root, now=NOW)
@@ -88,7 +95,15 @@ def test_an_away_machine_is_in_no_warning(root, cfg):
     hub(root, mba=("2026-12-23T16:00:00+0700", f"2026-12-23 16:05:00 {BAD}", "1.0"))
     s = status(root, now=NOW)
     assert s["freshness"]["machines"]["mba"]["state"] == "mismatch"
-    assert [w[:12] for w in about(s, "mba")] == ["relic-scan d", "machine mba:"]
+    assert [w[:16] for w in about(s, "mba")] == ["machine mba: no ", "relic-scan diffe", "machine mba: 202"]
+
+
+def test_damage_on_the_hub_is_said_also_for_an_away_machine(root, cfg):
+    machines.mark(["mba"])
+    with open(os.path.join(root, "parts/mba/_versions.json"), "w") as f:
+        f.write('{"machine": ')
+    s = status(root, now=NOW)
+    assert s["freshness"]["machines"]["mba"]["state"] == "away" and about(s, "mba") == ["machine mba: unreadable _versions.json"]
 
 
 def test_a_one_time_import_is_not_judged(root, cfg):
@@ -131,6 +146,11 @@ def test_the_command_marks_and_unmarks(root, cfg, capsys, monkeypatch):
     code, out, err = run(capsys, "occasional", "mbaa")
     assert code == 2 and "no machine mbaa; it has m5, mba" in err and machines.occasional() == ["mba"]
     assert run(capsys, "occasional", "--not")[0] == run(capsys, "occasional", "--nope", "m5")[0] == 2
+    code, out, err = run(capsys, "occasional", "--not", "mbaa")   # a slip of the finger is not silent
+    assert (code, err) == (0, "mbaa: not marked before either") and out.startswith("occasional: mba ")
+    os.rename(os.path.join(root, "parts/mba"), os.path.join(root, "gone"))
+    code, out, err = run(capsys, "occasional")
+    assert code == 0 and out.startswith("occasional: mba ") and "no machine mba (any more): relic5 occasional --not mba" in err
 
 
 def test_the_command_is_the_hubs(root, cfg, capsys, monkeypatch, tmp_path):
@@ -141,26 +161,54 @@ def test_the_command_is_the_hubs(root, cfg, capsys, monkeypatch, tmp_path):
     monkeypatch.setenv("RELIC5_ROOT", root)
     code, _, err = run(capsys, "occasional", "mba")
     assert code == 2 and "run it there" in err and not cfg.exists()
+    url.unlink()
+    monkeypatch.setenv("RELIC5_URL", "http://m6.example.ts.net:8795")   # the same, named for this shell only
+    code, _, err = run(capsys, "occasional", "mba")
+    assert code == 2 and "run it there" in err and not cfg.exists()
+    monkeypatch.setenv("RELIC5_URL", "http://127.0.0.1:8795")
+    assert run(capsys, "occasional", "mba")[0] == 0 and machines.occasional() == ["mba"]
 
 
-def test_a_broken_settings_file_is_not_written_over(cfg):
+def test_a_broken_settings_file_is_not_written_over(root, cfg, capsys, monkeypatch):
+    monkeypatch.setenv("RELIC5_ROOT", root)
     cfg.parent.mkdir()
     cfg.write_text('{"duck_mem": "8GB",}')
     assert machines.occasional() == []
     with pytest.raises(ValueError, match="put it right first"):
         machines.mark(["mba"])
-    assert cfg.read_text() == '{"duck_mem": "8GB",}'
+    assert cfg.read_text() == '{"duck_mem": "8GB",}' and os.listdir(cfg.parent) == ["hub.json"]
+    code, out, err = run(capsys, "occasional")   # not "none"
+    assert code == 1 and out == "" and "put it right first" in err
     cfg.write_text('{"occasional": "mba"}')   # one name written by hand without the list
     assert machines.occasional() == ["mba"]
 
 
-def test_a_retired_machine_is_no_longer_occasional(root, cfg, capsys):
+def test_two_commands_at_once_lose_nothing(cfg):
+    """Each write is made from the file as it is at that moment, one writer at a time."""
+    code = ("import sys; from relic5 import hubmem, machines\n"
+            "for i in range(15): hubmem.put('duck_mem', '8GB') if sys.argv[1] == 'mem' else machines.mark([f'{sys.argv[1]}{i}'])")
+    ps = [subprocess.Popen([sys.executable, "-c", code, who], env=os.environ | {"RELIC5_HUB_CONFIG": str(cfg)}) for who in ("a", "b", "c", "mem")]
+    assert [p.wait() for p in ps] == [0] * 4
+    c = json.loads(cfg.read_text())
+    assert c["duck_mem"] == "8GB" and len(c["occasional"]) == 45
+    assert os.listdir(cfg.parent) == ["hub.json"] and cfg.stat().st_mode & 0o777 == 0o600   # nothing left behind
+
+
+def test_a_retired_machine_is_no_longer_occasional(root, cfg, capsys, monkeypatch, tmp_path):
     os.makedirs(os.path.join(root, "index/_seals"), exist_ok=True)
     json.dump({"mba": {"2026-09": {"sealed_keys": "k", "sealed_rows": 1, "sealed_at": None, "resealed": 0, "held": {}, "recorded_at": "x"}}},
               open(os.path.join(root, "index/_seals/seals.json"), "w"))
     machines.mark(["mba", "m5"])
+    monkeypatch.setenv("RELIC5_ROOT", str(tmp_path / "live"))   # another store than this hub's own: its marks are not that one's
     code, out, _ = run(capsys, "seals", "--root", root, "--retire", "mba", "--succeeded-by", "m5")
-    assert code == 0 and "1 sealed months moved" in out and machines.occasional() == ["m5"]
+    assert code == 0 and "1 sealed months moved" in out and machines.occasional() == ["m5", "mba"]
+    monkeypatch.setenv("RELIC5_ROOT", root)
+    code, _, err = run(capsys, "seals", "--root", root, "--retire", "mba", "--succeeded-by", "m5")   # nothing retired, nothing changed
+    assert code == 1 and "no seal records" in err and machines.occasional() == ["m5", "mba"]
+    json.dump({"mba": {"2026-09": {"sealed_keys": "k", "sealed_rows": 1, "sealed_at": None, "resealed": 0, "held": {}, "recorded_at": "x"}}},
+              open(os.path.join(root, "index/_seals/seals.json"), "w"))
+    code, out, _ = run(capsys, "seals", "--root", root, "--retire", "mba", "--succeeded-by", "m5")
+    assert code == 0 and "mba: no longer marked as occasional" in out and machines.occasional() == ["m5"]
 
 
 def test_the_terminal_view_says_why(root, cfg):

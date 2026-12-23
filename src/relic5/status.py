@@ -99,9 +99,6 @@ def status(root: str, now: _datetime | None = None) -> Json:
     for name, rel in current(p.root).items():   # a table the index names but lacks (a copy caught mid-publish)
         if not rfs.isdir(os.path.join(search_dir(p.root), rel)):
             warnings.append(f"index table {name} is missing ({rel}): run relic5 index")
-    for m in p.machines():
-        if not rfs.isfile(os.path.join(p.dir, m, "meta", "sessions.parquet")):
-            warnings.append(f"machine {m}: no meta/sessions.parquet (sessions and repo filters miss it)")
     versions: dict[str, Json] = {}
     for m in p.machines():
         vp = os.path.join(p.dir, m, "_versions.json")
@@ -115,6 +112,9 @@ def status(root: str, now: _datetime | None = None) -> Json:
     fresh_machines = MC.freshness(p, {m: x.get("text", {}).get("newest_ts") for m, x in machines.items()}, versions,
                                   now.timestamp() if now else time.time())
     away = {m for m, f in fresh_machines.items() if f.get("state") == "away"}
+    for m in p.machines():
+        if m not in away and not rfs.isfile(os.path.join(p.dir, m, "meta", "sessions.parquet")):   # only its push brings it
+            warnings.append(f"machine {m}: no meta/sessions.parquet (sessions and repo filters miss it)")
     # an import is a one-off push, not a machine with a chain; a machine that is away cannot be updated now
     chained = {m: v for m, v in versions.items() if not m.endswith("-import") and m not in away}
     # relic5-push is compared by its behaviour version (push-format), not its git hash; an old push without the field

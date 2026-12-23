@@ -4,38 +4,41 @@ import { usePoll } from "../api";
 import { ago, bkk, bytes, clock, compact, num, secs, sum, copyText } from "../format";
 import { Badge, HealthCard, levelText, levelWord, type Level } from "../components/HealthCard";
 import { Arrow, Disk, Lock, Machine, Pulse, Search, Shield, Vector } from "../components/Icons";
-import { machineAge, machineLevel, syncText } from "../components/sync";
+import { apart, lastCheck, machineAge, machineLevel, syncText } from "../components/sync";
 import { Resources } from "../components/Resources";
 import { HourBars, Latency } from "../components/AskedCharts";
 import { cx, Stat as Kpi } from "../components/ui";
-import type { AskedStats, HomeRow, JobEvent, Queries, Status } from "../types";
+import type { AskedStats, HomeRow, JobEvent, MachineFresh, Queries, Status } from "../types";
 
 /* Home: the glance page inside the hub's shell. The direction contract for the whole hub is in web/index.html. */
 
 export interface Check { key: string; title: string; level: Level; text: string; command?: string; big?: ReactNode; icon: ComponentType<{ size?: number }> }
 
-// one manual pass per machine (relic4-scan docs/MANUAL.md)
-const IMPORT: Record<string, string> = {
-  m5: "relic5 import",
+// one manual pass on a machine (docs/IMPORT.md). mba and white run relic-chain, which sends its check only with the push
+// after: that could make a red one stale, never green, so there it is `relic5 import`
+const CHAIN: Record<string, string> = {
   white: "ssh white systemctl --user start relic-chain.service",
   mba: "ssh mba 'RELIC5_MACHINE=mba ~/.local/bin/relic-chain'",
 };
+const importOn = (m: string, { state }: MachineFresh) => m === "m5" ? "relic5 import" :
+  (state !== "mismatch" && CHAIN[m]) || `ssh ${m} '~/.local/bin/relic5 import'`;
 
 export function checks(s: Status, evs: JobEvent[]): Check[] {
   const out: Check[] = [];
   // a copy (COPY.json) gets no pushes, backups or seals: those checks belong to the live hub, not to it
   for (const m of s.copy ? [] : Object.keys({ ...s.machines, ...s.versions }).filter(m => !m.endsWith("-import")).sort()) {
-    // imports are manual since 2026-10-26 (relic4-scan docs/MANUAL.md): a quiet machine is normal, so only a push older
+    // imports are manual since 2026-10-26 (docs/IMPORT.md): a quiet machine is normal, so only a push older
     // than a week is worth a look, and the hint is that machine's one-pass command, not a 10-minute loop's log. An
     // occasional machine may stay away as long as it likes, and an old MISMATCH is no failure (#405): the hub decides
-    const f = s.freshness.machines[m] ?? {}, level = machineLevel(f), last = syncText(f);
+    const f = s.freshness.machines[m] ?? {}, level = machineLevel(f), last = syncText(f), { at, counts } = lastCheck(f);
     out.push({ key: "m-" + m, title: m, level, icon: Machine, big: machineAge(f),
-      text: f.state === "mismatch" ? `Its last import reports ${last}: what it holds and what the hub holds differ.` :
+      text: f.state === "mismatch" ? `Its last check${at && ` (${at})`} found other counts on the hub than on the machine: ${counts}` :
         f.state === "late" ? `No push for ${secs(f.push_age_s)}. Imports are manual: run one to make its newest history searchable.` :
         f.state === "away" ? `Pushed ${ago(f.pushed_at)}. It is not there all the time, so that is no problem: it imports when it is back.` :
         f.state === "stale" ? `Pushed ${ago(f.pushed_at)}; ${last}: its next import compares again.` :
+        !f.pushed_at ? "No push seen: the hub has a folder of it, without the file that every push writes." :
           `Pushed ${ago(f.pushed_at)} (manual imports); ${last}.`,
-      command: level === "ok" || level === "away" ? undefined : IMPORT[m] ?? `ssh ${m} relic-chain   # one pass, see docs/MANUAL.md` });
+      command: level === "ok" || level === "away" ? undefined : importOn(m, f) });
   }
   const fts = s.freshness.fts?.age_s;
   out.push({ key: "index", title: "Search index", icon: Search, level: fts == null ? "failed" : fts > 3600 ? "warning" : "ok", big: fts == null ? "none" : secs(fts),
@@ -57,7 +60,8 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
   const sv = s.seals?.verify, sealedN = Object.values(s.seals?.machines ?? {}).reduce((a, x) => a + x.sealed, 0);
   out.push({ key: "seals", title: "Sealed months", icon: Shield, level: !sv ? "unknown" : sv.problems.length ? "failed" : "ok",
     big: sv ? `${sv.checked - sv.problems.length}/${sv.checked}` : "none",
-    text: !sv ? "No machine has sent a seal yet." : sv.problems.length ? `${sv.problems.length} sealed month(s) changed on the hub: ${sv.problems[0]}` :
+    text: !sv ? "No machine has sent a seal yet." :
+      sv.problems.length ? `${sv.problems.length} sealed month(s) changed on the hub: ${sv.problems.slice(0, 3).join("; ")}${sv.problems.length > 3 ? " …" : ""}` :
       `${sealedN} machine-months sealed; each one's parts still hold the rows they were sealed with.`,
     command: sv?.problems.length ? "relic5 seals --verify" : undefined });
   const day = evs.filter(e => Date.now() - Date.parse(e.at) < 86400e3), failed = day.filter(e => e.state === "error");
@@ -80,12 +84,17 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
 
 export const rank: Record<Level, number> = { failed: 0, warning: 1, unknown: 2, ok: 3, away: 4 };
 
-/** The hub's warnings that no failing check already tells: a machine's MISMATCH, the backup's age, the disk, a failed job.
- *  Home's sentence, the floating card and the Incidents page all count from here, so one thing is one thing. */
+/** The hub's warning that a bad check already tells (doctor.py `SAID`). Exact: "last backup failed at …" is another thing
+ *  than an old backup. */
+const SAID: Record<string, RegExp> = {
+  backup: /^(last backup \d+ h ago|no backup yet)/, jobs: /^last \S+ failed/, disk: /^disk: /, seals: /^seal: /, index: /^no BM25 index published/,
+};
+/** The hub's warnings that no bad check tells. Home's sentence, the shell, the floating card and the Incidents page all count
+ *  from here, so one thing is one thing. */
 export function untold(warnings: string[], bad: { key: string }[]): string[] {
-  const has = (k: string) => bad.some(c => c.key === k);
-  return warnings.filter(w => !((/backup/i.test(w) && has("backup")) || (/^last \S+ failed/.test(w) && has("jobs")) || (/^disk: /.test(w) && has("disk"))
-    || has("m-" + (w.match(/^machine (\S+): .*SYNC MISMATCH/)?.[1] ?? ""))));
+  const keys = new Set(bad.map(c => c.key));
+  return warnings.filter(w => !Object.entries(SAID).some(([k, said]) => keys.has(k) && said.test(w))
+    && !keys.has("m-" + (w.match(/^machine (\S+): .*SYNC MISMATCH/)?.[1] ?? "")));
 }
 
 const chipTone: Record<Level, string> = {
@@ -124,7 +133,7 @@ function MachineRows({ s, machines }: { s: Status; machines: string[] }) {
           const level: Level = imported ? "ok" : machineLevel(f);   // the same as its chip above
           return (
             <tr key={m} className={cx(level === "failed" && "bg-danger-wash", imported && "text-muted")}>
-              <td className={cell}><div className="flex items-center gap-3"><Badge level={level} />
+              <td className={cell}><div className="flex items-center gap-3"><Badge level={level} label />
                 <div className="min-w-0"><div className="font-bold text-text">{m}</div>
                   <div className="truncate text-xs text-muted" title={v.os}>{imported ? "one-time import" : `relic-scan ${(v["relic-scan"] ?? "unknown").replace(/^26\./, "")}${f.occasional ? " · occasional" : ""}`}</div></div></div></td>
               <td className={cell}><span className={cx("text-xs font-semibold whitespace-nowrap", imported ? "text-muted" : levelText(level))}>{imported ? "no chain" : syncText(f)}</span></td>
@@ -331,8 +340,8 @@ export function GlancePage({ s, error, at, openHub, search }: { s: Status | null
   const text = s.rows.text ?? 0, indexed = s.watermarks.index.rows ?? 0, vectors = sum(s.watermarks.vectors.tables);
   const months = s.months.list.filter(m => m.rows.text > 0);
   const machines = Object.keys({ ...s.machines, ...s.versions }).sort((a, b) => Number(a.endsWith("-import")) - Number(b.endsWith("-import")) || (s.machines[b]?.text?.rows ?? 0) - (s.machines[a]?.text?.rows ?? 0));
-  const chips = list.filter(c => c.key.startsWith("m-")), away = chips.filter(c => c.level === "away").length;
-  const synced = `${chips.filter(c => c.level === "ok").length} of ${chips.length - away} machines synced${away ? ` (${away} away)` : ""}`;
+  const chips = list.filter(c => c.key.startsWith("m-")), ok = chips.filter(c => c.level === "ok").length, but = apart(chips.map(c => s.freshness.machines[c.title] ?? {}));
+  const synced = !ok && but ? `Machines: ${but}` : `${ok} of ${ok} machines synced${but && ` (${but})`}`;   // "All in" = none is late or red
   const verdict = s.copy ? `A copy of ${s.copy.of}'s hub, as of ${bkk(s.copy.at)} Bangkok (${ago(s.copy.at)}). Search works; nothing new arrives here.`
     : level === "ok"
     ? `All in. ${synced}, searchable to ${secs(s.freshness.fts?.age_s)} ago, backed up ${secs(s.backup?.age_s)} ago.`

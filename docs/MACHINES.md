@@ -15,16 +15,25 @@ page, `relic5 doctor` and the hub's own warnings all follow that one word.
 | `late` | no push for a week | amber | yes: import there |
 | `away` | no push for a week, and it is an occasional machine | grey, "away 13 d" | no |
 | `stale` | its last check said MISMATCH, but that is older than a week, or a push came after it | grey, "check stale" | no: its next import compares again |
-| `unknown` | no push seen | grey | look why |
+| `unknown` | no push seen: a folder without the file every push writes | grey | not counted; look why |
 
 - `relic5 import` sends its check at once. `relic-chain` checks after its push, and the result reaches the hub with the
   *next* push. A MISMATCH from relic-chain is therefore always older than the last push, and shows as stale: read the
   machine's own log (`relic-chain.log`), or run `relic5 import` there.
+- "Pushed" is the last push that brought every part file. One that lost some does not count, so it makes no MISMATCH
+  stale; the hub says "last push failed" until the next good one.
 - A push to the hub is manual (docs/IMPORT.md), so a push some days old is normal for every machine.
 
 ## Add one
 
-On the new machine, with `relic-scan`, `relic-extract` and `relic5` installed (docs/CLI.md, "Install"):
+It needs four programs in `~/.local/bin`:
+
+- `relic-scan`, `relic-extract` and `relic5-push`: from a machine that has them, with the same system and CPU, in one go:
+  `bin/relic5-install you@mini` in a relic5 checkout there. For another system build the first two on the new machine;
+  `bin/relic5-push` is a script, copy it.
+- `relic5`: `just cli` in a relic5 checkout on the new machine (docs/CLI.md, "Install").
+
+Then, on the new machine:
 
 ```sh
 mkdir -p ~/.config/relic5
@@ -36,7 +45,8 @@ RELIC5_NEW_MACHINE=1 relic5 import                       # the first time only
 
 Without `RELIC5_NEW_MACHINE=1` the push of a name the hub has never seen is refused. That is on purpose: once a push by
 hand took the computer's own name and opened a second folder beside the real one. From the second time on it is just
-`relic5 import`. Outside the owner's tailnet the machine also needs a token (`relic5 token new mini` on the hub).
+`relic5 import`. Outside the owner's tailnet the machine also needs a token: `relic5 token new mini` on the hub makes it,
+and on the machine it is the line `http://your-hub:8795 <token>` in `~/.config/relic5/token` (mode 0600; docs/CLI.md).
 
 ## One that comes and goes
 
@@ -49,11 +59,14 @@ relic5 occasional --not white      # white is always there again
 ```
 
 It is one line in the hub's own settings, `~/.config/relic5/hub.json` (`{"occasional": ["mba", "white"]}`,
-`RELIC5_HUB_CONFIG`). Nothing changes on the machine, the hub needs no restart, and a backup of the hub carries it.
+`RELIC5_HUB_CONFIG`). Nothing changes on the machine, the hub needs no restart, and a backup of the hub carries it. A
+mirror hub (docs/SELF-HOSTING.md) has settings of its own: mark them there too.
 
 An occasional machine that has not pushed for a week is `away`. While it is away:
 
-- it is no problem on Home and in `relic5 doctor`, and it is in no warning, whatever its last check said;
+- it is no problem on Home and in `relic5 doctor`, whatever its last check said, and the hub warns about nothing that only
+  an import there could put right. Damage to what the hub itself holds of it is still said: an unreadable file, a sealed
+  month that lost rows;
 - its older `relic-scan`, `relic-extract` and `relic5-push` are not held against the other machines;
 - a month that waits only for its seal is no warning. The month itself stays "sealing" until the machine is back.
 
@@ -71,15 +84,20 @@ The three steps of docs/RETIRED.md, on the hub, with `old` as the machine:
 ```sh
 # 1. stop it: on the machine, remove whatever starts an import there (launchctl bootout …, systemctl --user disable --now …)
 # 2. keep it: move the folder, never delete it
-mkdir -p ~/relic5/attic && mv ~/relic5/parts/old ~/relic5/attic/old-$(date +%Y%m%d)
+a=~/relic5/attic/old-$(date +%Y%m%d); mkdir -p "$a"
+mv ~/relic5/parts/old "$a/parts"
+[ -e ~/relic5/readings/old.jsonl ] && mv ~/relic5/readings/old.jsonl "$a/readings.jsonl"                      # if it sent any
+[ -e ~/relic5/readings/sessions/old.jsonl ] && mv ~/relic5/readings/sessions/old.jsonl "$a/session-readings.jsonl"
 # 3. name what took its place: another machine, or 'nothing: <reason>'
 relic5 seals --retire old --succeeded-by m5 --why "its homes moved to m5"
 relic5 index --wait                # the months are built again without it
+relic5 index --vectors --wait      # and the vectors: without this its rows are still found by meaning
 relic5 seals --verify              # nothing misses its parts
 ```
 
 Before step 2, check that the successor holds its rows. Step 3 keeps its seals in `index/_seals/retired.json` and takes
-the occasional mark away. Then add one row to the ledger in docs/RETIRED.md.
+the occasional mark away; a machine that never sealed a month says "no seal records" there, then it is
+`relic5 occasional --not old`. Then add one row to the ledger in docs/RETIRED.md.
 
-The way back: `mv ~/relic5/attic/old-<date> ~/relic5/parts/old`, then `relic5 index --wait`. A push from a retired machine
-is refused like that of a new one.
+The way back: move the same files back, then both `relic5 index` commands. A push from a retired machine is refused like
+that of a new one.

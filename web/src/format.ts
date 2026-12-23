@@ -7,8 +7,9 @@ export const num = (v: number | null | undefined) => (v == null ? UNKNOWN : Numb
 export const bytes = (b: number | null | undefined) =>
   b == null ? UNKNOWN : b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : (b / 1e3).toFixed(0) + " kB";
 
+/** An age, never rounded up: the hub's warnings and `relic5 doctor` (doctor.py `_age`) say the same figure. */
 export const secs = (v: number | null | undefined) =>
-  v == null ? UNKNOWN : v < 120 ? `${Math.round(v)} s` : v < 7200 ? `${Math.round(v / 60)} min` : v < 172800 ? `${Math.round(v / 3600)} h` : `${Math.round(v / 86400)} d`;
+  v == null ? UNKNOWN : v < 120 ? `${Math.round(v)} s` : v < 7200 ? `${Math.floor(v / 60)} min` : v < 172800 ? `${Math.floor(v / 3600)} h` : `${Math.floor(v / 86400)} d`;
 
 export const ago = (iso: string | null | undefined) => {
   if (!iso) return UNKNOWN;

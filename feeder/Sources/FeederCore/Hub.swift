@@ -8,9 +8,18 @@ public struct MachineRow: Equatable {
     public var pushedAt: String?
     public var sync: String?        // the machine's own relic-chain verdict: "2026-10-23 23:28:07 SYNC OK  text|…"
     public var vectorsPending: Int?
+    public var pushAgeSeconds: Int? // since its last push
+    public var state: String?       // the hub's judgement of it: ok, away, late, stale, mismatch, unknown (none from a hub before relic5 #405)
 
-    /// "OK 23:28" / "MISMATCH 23:40" / "no chain log", for the one-line view of the other machines.
+    /// "OK 23:28" / "MISMATCH 23:40" / "away 13 d" / "check stale" / "no chain log", for the one-line view of the other machines.
     public var syncShort: String {
+        let days = "\((pushAgeSeconds ?? 0) / 86_400) d"
+        switch state {
+        case "away": return "away \(days)"
+        case "late": return "no push for \(days)"
+        case "stale": return "check stale"
+        default: break
+        }
         guard let s = sync else { return "no chain log" }
         let verdict = s.contains("MISMATCH") ? "MISMATCH" : "OK"
         let time = s.split(separator: " ").dropFirst().first.map { String($0.prefix(5)) } ?? ""
@@ -32,7 +41,7 @@ public struct HubStatus: Equatable {
             let f = fresh[m] ?? [:]
             return MachineRow(name: m, newest: f["newest_ts"] as? String, behindSeconds: f["lag_s"] as? Int,
                               pushedAt: f["pushed_at"] as? String, sync: f["sync"] as? String,
-                              vectorsPending: pending[m]?["pending"] as? Int)
+                              vectorsPending: pending[m]?["pending"] as? Int, pushAgeSeconds: f["push_age_s"] as? Int, state: f["state"] as? String)
         }
         let disk = ((o["store"] as? [String: Any])?["disk"] as? [String: Any])?["free_pct"] as? Double
         return HubStatus(machines: rows, warnings: (o["warnings"] as? [String]) ?? [], diskFreePct: disk)

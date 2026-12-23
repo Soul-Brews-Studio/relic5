@@ -1,14 +1,24 @@
-// #405: a machine that comes and goes is grey "away", an old MISMATCH is stale, only a fresh one is red; and Home counts
-// one thing once.
+// #405: a machine that comes and goes is grey "away", an old MISMATCH is stale, only a fresh one is red; and Home, the
+// shell and the floating card count the same things, each once.
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { MachineFresh, Status } from "../src/types";
+import type { JobEvent, MachineFresh, Status } from "../src/types";
 
-(globalThis as unknown as { document?: unknown }).document ??= { querySelector: () => null };
+const g = globalThis as unknown as Record<string, unknown>;
+g.document ??= { querySelector: () => null };
+g.localStorage ??= { getItem: () => null, setItem: () => {} };
+g.location ??= { hash: "", pathname: "/" };
 const { GlancePage, checks, untold } = await import("../src/views/GlancePage");
+const { shellWords } = await import("../src/components/Incidents");
+const { secs } = await import("../src/format");
+const { machineLevel } = await import("../src/components/sync");
+const { prefetch } = await import("../src/api");
+const { App } = await import("../src/App");
 
 const DAY = 86400;
 const ago = (days: number) => new Date(Date.now() - days * DAY * 1000).toISOString();
+/** A machine's own clock (Bangkok) so many days ago, as its check's line carries it. */
+const stamp = (days: number) => new Date(Date.now() - days * DAY * 1000 + 7 * 3600e3).toISOString().slice(0, 19).replace("T", " ");
 const m = (f: MachineFresh, days: number): MachineFresh => ({ push_age_s: days * DAY, pushed_at: ago(days), ...f });
 const OLD = "2026-12-10 02:26:28 SYNC MISMATCH  mba: text|2  hub: text|1";
 const AWAY = m({ state: "away", occasional: true, sync: OLD, sync_stale: true }, 13);
@@ -28,20 +38,34 @@ const page = (s: Status) => renderToStaticMarkup(<GlancePage s={s} error={null} 
 test("each state has its colour, its figure and its command", () => {
   const away = chip(AWAY);
   expect([away.level, away.big, away.command]).toEqual(["away", "away 13 d", undefined]);
-  const red = chip(m({ state: "mismatch", sync: "2026-12-23 11:24:08 SYNC MISMATCH  x" }, 0));
-  expect(red.level).toBe("failed");
-  expect(red.text).toContain("MISMATCH 11:24");
-  expect(chip(m({ state: "late", sync: OLD, sync_stale: true }, 13)).level).toBe("warning");
+  // red: the word, the day of the check, what it counted, and a command that can make it green again (relic-chain's own
+  // check arrives with the push after, so it could only make it stale)
+  const line = stamp(5), red = chip(m({ state: "mismatch", sync: `${line} SYNC MISMATCH  mba: text|2  hub: text|1` }, 5));
+  expect([red.level, red.big, red.command]).toEqual(["failed", "MISMATCH 5 d", "ssh mba '~/.local/bin/relic5 import'"]);
+  expect(red.text).toBe(`Its last check (${line.slice(5, 16)}) found other counts on the hub than on the machine: mba: text|2  hub: text|1`);
+  const late = chip(m({ state: "late", sync: OLD, sync_stale: true }, 13));
+  expect([late.level, late.big]).toEqual(["warning", "late 13 d"]);
+  expect(late.command).toContain("relic-chain");
   const stale = chip(m({ state: "stale", sync: OLD, sync_stale: true }, 3));
   expect([stale.level, stale.big]).toEqual(["unknown", "3 d, check stale"]);
   expect(stale.text).toContain("MISMATCH 12-10, stale");
-  expect(chip(m({ state: "ok", sync: "2026-12-23 11:24:08 SYNC OK  x" }, 1)).level).toBe("ok");
+  expect(chip(m({ state: "ok", sync: `${stamp(0)} SYNC OK  x` }, 0)).text).toContain(`SYNC ${stamp(0).slice(11, 16)}.`);
+  expect(chip(m({ state: "ok", sync: `${stamp(3)} SYNC OK  x` }, 3)).text).toContain(`SYNC ${stamp(3).slice(5, 16)}.`);   // not today's
   expect(chip({}).level).toBe("unknown");   // a hub that says nothing: never a guess
+  expect(chip({ state: "unknown" }).text).toStartWith("No push seen");
+  expect(machineLevel({ state: "asleep" as never })).toBe("unknown");   // a word of a later hub
+});
+
+test("an age is never rounded up, as relic5 doctor says it", () => {   // tests/test_doctor.py has the same figures
+  expect([45, 3599, 7199, 7200, 36.9 * 3600, 47.9 * 3600, 2 * DAY, 13.9 * DAY].map(secs)).toEqual(["45 s", "59 min", "119 min", "2 h", "36 h", "47 h", "2 d", "13 d"]);
 });
 
 test("away machines are not in the sentence's count, and nothing on the page is red for them", () => {
   const html = page(hub({ m5: m({ state: "ok", sync: "2026-12-23 11:24:08 SYNC OK  x" }, 0), mba: AWAY }));
   expect(html).toContain("All in. 1 of 1 machines synced (1 away)");
+  expect(page(hub({ mba: AWAY }))).toContain("All in. Machines: 1 away, searchable to");
+  const stale = m({ state: "stale", sync: OLD, sync_stale: true }, 3);
+  expect(page(hub({ m5: m({ state: "ok" }, 0), white: stale, mba: AWAY }))).toContain("All in. 1 of 1 machines synced (1 check stale, 1 away)");
   expect(html).toContain("away 13 d");
   expect(html).toContain("· occasional");
   expect(html).toContain("MISMATCH 12-10, stale");
@@ -55,4 +79,40 @@ test("one thing is counted once", () => {
   s.store.disk = { total: 228e9, used: 199e9, free: 29e9, free_pct: 11.9 };
   expect(page(s)).toContain("4 things need you: mba, Backup, Disk on m6.");   // and the recap
   expect(untold(warnings, [])).toEqual(warnings);   // no check says it: the hub's warning stands
+  // an old backup is one thing, one that failed or a month without its backup's recap is another
+  const others = ["last backup failed at 2026-12-23T01:00:00Z: no space left", "config: 1 file(s) refused as key-shaped, not indexed: x@m5:backup.sh"];
+  expect(untold(others, [{ key: "backup" }])).toEqual(others);
+  expect(untold(["seal: mba 2026-09 text: gone", "seal day 2026-12: still sealing", "no BM25 index published: search answers by substring"], [{ key: "seals" }, { key: "index" }]))
+    .toEqual(["seal day 2026-12: still sealing"]);
+});
+
+test("the shell says what Home says", async () => {
+  const answers: Record<string, unknown> = {
+    "/api/log?n=300": [] as JobEvent[],
+    // a late machine and an old index: no warning of the hub's, and the shell said "All in" beside Home's "2 things need you"
+    "/api/status": hub({ m5: m({ state: "late" }, 9), mba: AWAY }, { freshness: { machines: { m5: m({ state: "late" }, 9), mba: AWAY }, fts: { at: "x", age_s: 2 * DAY } } }),
+  };
+  const real = g.fetch;
+  g.fetch = async (path: string) => new Response(JSON.stringify(answers[path]));
+  try {
+    for (const p of Object.keys(answers)) prefetch(p);
+    await Bun.sleep(20);
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain("2 things need you: m5, Search index.");
+    expect(html).toContain("2 need you ·");             // the phone's top bar
+    expect(html).toContain("2 things need you, see Home.");
+    expect(html).toContain("2 open incidents");         // the floating card
+    expect(html).not.toMatch(/All in|Every machine is in/);
+  } finally { g.fetch = real; }
+});
+
+test("the shell with nothing to do, on a copy, and without a hub", () => {
+  const well = (over: Partial<Status> = {}) => hub({ m5: m({ state: "ok" }, 0), "old-import": {} }, over);
+  expect(shellWords(well(), null, [])).toEqual({ state: "ok", short: "All in", long: "Every machine is in." });
+  expect(shellWords(hub({ m5: m({ state: "ok" }, 0), mba: AWAY }), null, []).long).toBe("All in (1 away).");
+  expect(shellWords(well({ copy: { of: "m5", snapshot: "x", at: "2026-12-23T03:00:00Z" } }), null, [])).toMatchObject({ state: "ok", short: "A copy" });
+  expect(shellWords(null, null, []).state).toBe("unknown");
+  expect(shellWords(well(), "refused", []).short).toBe("Hub unreachable");
+  const one = [{ key: "disk", title: "Disk", level: "failed" as const, text: "" }];
+  expect(shellWords(well(), null, one)).toEqual({ state: "failed", short: "1 needs you", long: "1 thing needs you, see Home." });
 });

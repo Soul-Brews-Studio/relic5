@@ -90,6 +90,47 @@ def test_one_thing_is_said_once():
     assert k["backup"]["level"] == k["disk"]["level"] == "warning" and "(29 GB)" in k["disk"]["text"]
     s = status(backup={"at": "x", "age_s": 60}, store={"disk": {"free": 900e9, "free_pct": 50}}, warnings=[late, full])
     assert len([c for c in doctor.checks(s, "m5") if c["key"] == "warn"]) == 2   # no check is bad: the warning stands
+    # an old backup and a backup that failed are two things
+    failed = "last backup failed at 2026-12-23T01:00:00Z: no space left on device"
+    s = status(backup={"at": "x", "age_s": 37 * 3600, "host": "m5"}, warnings=[late, failed])
+    assert [c["text"] for c in doctor.checks(s, "m5") if c["key"] == "warn"] == [failed]
+    # a sealed month and a missing index are checks too
+    probs = [f"mba 2026-0{n}: text.parquet is gone" for n in range(1, 6)]
+    s = status(backup={"at": "x", "age_s": 60}, seals={"verify": {"checked": 44, "problems": probs}},
+               warnings=[f"seal: {p}" for p in probs[:3]] + ["no BM25 index published: search answers by substring (run relic5 index)"])
+    s["freshness"]["fts"]["age_s"] = None
+    cs = doctor.checks(s, "m5")
+    assert not [c for c in cs if c["key"] == "warn"]
+    assert by_key(cs)["seals"]["text"] == f"5 sealed month(s) changed on the hub: {'; '.join(probs[:3])} …"
+
+
+def test_a_check_that_cannot_tell_is_named_but_not_counted():
+    """As on Home: a machine with no push seen is grey there."""
+    s = status(backup={"at": "x", "age_s": 60}, warnings=[], freshness={"machines": {"mba": {"state": "unknown"}}, "fts": {"age_s": 60}}, machines={"mba": {}})
+    cs = doctor.checks(s, "m5")
+    assert by_key(cs)["m-mba"]["level"] == "unknown" and doctor.problems(cs) == []
+    out = doctor.render(cs, "m5")
+    assert "nothing needs you" in out and "cannot tell: mba (no push seen)" in out
+    me = by_key(doctor.checks(s, "mba"))["m-mba"]   # the machine that asks can do something about it
+    assert (me["level"], me["fix"], me["where"]) == ("warning", "relic5 import", "here")
+
+
+def test_a_red_machine_says_the_day_and_what_differs():
+    s = status()
+    line = f"{stamp(4)} SYNC MISMATCH  mba: text|12  hub: text|11"
+    s["freshness"]["machines"]["mba"] = {"push_age_s": 4 * DAY, "sync": line, "state": "mismatch"}
+    mba = by_key(doctor.checks(s, "m5"))["m-mba"]
+    assert mba["text"] == f"its last check ({line[5:16]}) found other counts on the hub than on the machine: mba: text|12  hub: text|11"
+    # relic-chain would only make it stale: its own check reaches the hub with the push after
+    assert mba["fix"] == "ssh mba '~/.local/bin/relic5 import'"
+    s["freshness"]["machines"]["mba"] = {"push_age_s": 9 * DAY, "state": "late"}
+    assert "relic-chain" in by_key(doctor.checks(s, "m5"))["m-mba"]["fix"]
+
+
+def test_an_age_is_said_as_on_the_page():
+    """web/src/format.ts `secs`, tested with the same figures in web/test/machines.test.tsx."""
+    assert [doctor._age(x) for x in (45, 3599, 7199, 7200, 36.9 * 3600, 47.9 * 3600, 2 * DAY, 13.9 * DAY)] == \
+        ["45 s", "59 min", "119 min", "2 h", "36 h", "47 h", "2 d", "13 d"]
 
 
 def test_a_machine_that_does_not_push_indexes_on_the_hub():

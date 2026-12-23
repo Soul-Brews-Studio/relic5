@@ -13,9 +13,12 @@ memory_limit, no restart) and saves it in hub.json so the next start keeps it; M
 Reading is open to every door; a change only from a tokenless door (the hub's own loopback or Nat's tailnet), as token
 admin: a client token never resizes the hub.
 """
+import fcntl
 import json
 import os
 import re
+import tempfile
+from collections.abc import Callable
 from typing import Any
 
 from .types_ import Json
@@ -64,16 +67,30 @@ def saved() -> str | None:
     return v if isinstance(v, str) else None
 
 
+def change_saved(key: str, change: Callable[[Any], str | list[str]]) -> None:
+    """Save one setting in hub.json, made from the one saved now (None without one); the others stay as they are. One
+    writer at a time, from the read to the rename: two commands at once lost one of the two changes, or the whole file."""
+    folder = os.path.dirname(os.path.abspath(CONFIG))
+    os.makedirs(folder, exist_ok=True)
+    lock = os.open(folder, os.O_RDONLY)   # the folder itself, so no lock file stays behind; it goes with the process
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        c = read(strict=True)
+        c[key] = change(c.get(key))
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix="hub.json.")   # 0600
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(c, f, indent=1)
+            os.replace(tmp, CONFIG)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+    finally:
+        os.close(lock)
+
+
 def put(key: str, value: str | list[str]) -> None:
-    """Save one setting in hub.json; the others stay as they are."""
-    c = read(strict=True)
-    c[key] = value
-    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
-    tmp = CONFIG + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(c, f, indent=1)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, CONFIG)
+    change_saved(key, lambda _: value)
 
 
 def at_start(flag: str | None = None) -> tuple[str, str]:
