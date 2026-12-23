@@ -1,0 +1,63 @@
+#!/bin/sh
+# relic5 install-cli: build the Rust `relic5`, and only then put it at ~/.local/bin/relic5, in one mv (#408). While it
+# builds (minutes; ~25 for the rs engine) the old one is there and works, and when a step fails it stays.
+#
+#   bin/relic5-install-cli [--engine py|rs]           # the Rust binary only (`just cli-bin`; the hub has its core in a venv)
+#   bin/relic5-install-cli --core [--engine py|rs]    # and the Python core as relic5-core, a uv tool (`just cli`)
+#
+# The replaced file is kept as ~/.local/bin/relic5.bak-<its version>.
+set -eu
+usage() { echo "usage: $0 [--core] [--engine py|rs]" >&2; exit 2; }
+engine=py core=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --core) core=1; shift ;;
+    --engine) [ $# -gt 1 ] || usage; engine=$2; shift 2 ;;
+    *) usage ;;
+  esac
+done
+case $engine in
+  py) ;;
+  rs) set -- --profile native --features native ;;
+  *) usage ;;
+esac
+PATH="$HOME/.cargo/bin:$PATH"
+for t in cargo ${core:+uv}; do
+  command -v "$t" >/dev/null || { echo "$t not found (not in ~/.cargo/bin nor on PATH): nothing was changed" >&2; exit 1; }
+done
+cd "$(dirname "$0")/.."
+bin=$HOME/.local/bin
+f=$bin/relic5
+mkdir -p "$bin"
+new=$(mktemp -d "$bin/.relic5-new.XXXXXX") # beside the old one: a mv within a disk is one step
+trap 'rm -r "$new"' EXIT
+trap 'exit 130' INT HUP TERM
+
+# cargo install, not a copy of cli/target: a machine may build elsewhere (white sets build.target-dir in ~/.cargo/config.toml)
+cargo install --quiet --locked --force --path cli "$@" --root "$new"
+
+bak=""
+if [ -e "$f" ]; then
+  v=$("$f" --version 2>/dev/null | awk 'NR == 1 { print $2 }') || v=""
+  bak=$f.bak-${v:-unknown}
+  cp -p "$f" "$new/old"
+  mv -f "$new/old" "$bak"
+fi
+if [ -n "$core" ]; then
+  # A Mac gets the `embed` extra (torch): without it `relic5 embed` dies at `import torch` (m5, 2026-10-29).
+  what=$(pwd)
+  [ "$(uname)" != Darwin ] || what="$what[embed,ane2]"
+  # An installed tool is changed in place: with --force uv deletes `relic5` and `relic5-core` first and makes them again at
+  # its end. Where the tool is new, uv writes over a relic5 that is not its own only with --force, and deletes nothing.
+  force=--force
+  [ ! -e "$(uv tool dir)/relic5/uv-receipt.toml" ] || force=""
+  # it writes a Python `relic5` there too, which goes with the mv below
+  uv tool install $force --reinstall "$what" || {
+    rc=$?
+    [ -z "$bak" ] || cmp -s "$bak" "$f" || { cp -p "$bak" "$new/old"; mv -f "$new/old" "$f"; }
+    exit $rc
+  }
+fi
+mv -f "$new/bin/relic5" "$f"
+"$f" --version
+[ -z "$core" ] || PATH="$bin:$PATH" relic5-core --version
