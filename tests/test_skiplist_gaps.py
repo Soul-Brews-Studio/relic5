@@ -276,13 +276,15 @@ def test_a_session_that_only_a_path_ties_to_the_list_stays_whole(world, entry, m
     assert nothing_of_it(hub) == [] and sid not in str(everything(hub))
 
 
-def test_an_id_with_many_sessions_in_its_scratchpad_is_still_an_id(world):
+@pytest.mark.parametrize("sid", [MAIN, "a9c4830000000001", "3b3b3b3b-1111-4222-8333-444455556666"])      # (of the last one nothing is left but the paths)
+def test_an_id_with_many_sessions_in_its_scratchpad_is_still_an_id(world, sid):
     e, src, scan, hub = world
-    pq(f"{src}/tools/2026-10.parquet", COLS, [row(f"{WORD} {i}", f"5{i:07d}-x", D + "10:00:00.000Z", f"/x/-tmp-{MAIN}-scratchpad/{i}.jsonl") for i in range(30)])
+    pq(f"{src}/tools/2026-10.parquet", COLS, [row(f"{WORD} {i}", f"5{i:07d}-x", D + "10:00:00.000Z", f"/x/-tmp-{sid}-scratchpad/{i}.jsonl") for i in range(30)])
     scanned_as_cut(src, scan)
-    listed(e, MAIN + "\n")
+    listed(e, sid + "\n")
     r = push(e)
-    assert r.returncode == 0 and "tools=30" in r.stdout and nothing_of_it(hub) == [], r.stderr
+    assert r.returncode == 0 and "tools=30" in r.stdout and texts(hub / "relic5/parts/m5/tools/2026-10.parquet") == [], r.stderr
+    assert sid != MAIN or nothing_of_it(hub) == []
 
 
 def test_a_note_that_is_written_while_the_push_runs(world, tmp_path):
@@ -471,7 +473,7 @@ def test_the_hub_keeps_all_or_the_push_stops(world, monkeypatch):
     had, real = kept.read_bytes(), skiplist.write_parquet
     monkeypatch.setattr(skiplist, "write_parquet", lambda con, sql, dst, sure=None: real(con, f"SELECT * FROM ({sql}) WHERE text <> '{WORD} one'", dst, sure))
     ask = {"ids": ["4c1d0e5f", "77cc88dd"], "kids": [MAIN, OTHER, CHILD, "a9c4830000000001", "0b0b0b0b-1111-4222-8333-444455556666"], "copies": [], "keys": [], "forks": [], "units": [],
-           "files": {"text/2026-10.parquet": [1, 1]}}
+           "notes": [], "seen": [], "lost": ["2026-10"], "files": {"text/2026-10.parquet": [1, 1]}}
     with pytest.raises(skiplist.Stop, match="rows would be missing in m5-kept-import"):
         skiplist.keep(ask, str(hub / "relic5/parts/m5"), str(hub / "relic5/readings"), False)
     assert kept.read_bytes() == had

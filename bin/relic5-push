@@ -134,7 +134,7 @@ if [ -n "$SKIP" ]; then
 else
   echo "skip list      none ($SKIPLIST)"
   # the view of an earlier list: its links would keep the space of every part that is cut again from now on
-  [ -n "$DRY" ] || [ ! -d "$SRC/.push" ] || rm -r "$SRC/.push"
+  [ -n "$DRY" ] || [ ! -d "$SRC/.push" ] || rm -rf "$SRC/.push"     # (-f: it asks about a note that nobody may write to)
 fi
 
 # One line per stream from rsync --stats: GNU rsync says "Number of regular files transferred" / "Total bytes sent",

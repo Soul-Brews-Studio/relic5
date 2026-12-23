@@ -57,8 +57,8 @@ def parts(src, month="2026-10", more=()):
 
 def scanned(scan, rows, month="2026-10"):
     """relic-scan's month: a row for each session that has the message, and every file that it stands in."""
-    pq(f"{scan}/{month}.parquet", "s, h BIGINT, idx BIGINT, sid, ts, text, body, sources VARCHAR[]",
-       [{"s": "text", "h": i, "idx": 0, **{k: r.get(k) for k in ("sid", "ts", "text")}, "sources": r.get("sources") or [f"t@x:{r['src_path']}:{r['src_line']}"] if r.get("src_path") else []}
+    pq(f"{scan}/{month}.parquet", "s, h BIGINT, idx BIGINT, engine, sid, ts, text, body, sources VARCHAR[]",
+       [{"s": "text", "h": i, "idx": 0, **{k: r.get(k) for k in ("engine", "sid", "ts", "text")}, "sources": r.get("sources") or [f"t@x:{r['src_path']}:{r['src_line']}"] if r.get("src_path") else []}
         for i, r in enumerate(rows)])
 
 
@@ -67,7 +67,7 @@ def scanned_as_cut(src, scan, *more):
     months = {"2026-10": list(more)}
     for d in ("text", "thinking", "tools"):
         for f in sorted(os.listdir(f"{src}/{d}")) if os.path.isdir(f"{src}/{d}") else []:
-            months.setdefault(f[:-8], []).extend(dict(zip(("sid", "ts", "text", "src_path", "src_line"), r)) for r in duckdb.sql(f"SELECT sid, ts, text, src_path, src_line FROM '{src}/{d}/{f}'").fetchall())
+            months.setdefault(f[:-8], []).extend(dict(zip(("engine", "sid", "ts", "text", "src_path", "src_line"), r)) for r in duckdb.sql(f"SELECT engine, sid, ts, text, src_path, src_line FROM '{src}/{d}/{f}'").fetchall())
     for m, rows in months.items():
         scanned(scan, rows, m)
 
