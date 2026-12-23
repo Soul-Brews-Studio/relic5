@@ -413,7 +413,7 @@ def search(relic: "Relic5", index: "Index", query: str, since: str | None = None
         snip, marks = snippet_marks(r["text"] or "", words)
         htok = set(tokens((r["text"] or "")[:20000])) if qtok else set()
         n = seqs.get((r["sid"] or "", r.get("msgkey") or "")) if r["layer"] == "prose" else None
-        vlt = vaults_.of(vs, r["sid"], r["machines"])
+        vlt = vaults_.of(vs, r["sid"], r["machines"], r.get("cat"))
         out.append({"uid": r["uid"], "partition": r["month"], "session_uuid": r["sid"], "role": r["role"], "ts": r["ts"],
                     "day": (r["ts_th"] or "")[:10] or None, "repo_key": vlt["repo_key"] if vlt else r["sid"][4:] if (r["sid"] or "").startswith("git:") else repos.get(r["sid"]),
                     "session_name": vlt["name"] if vlt else names.get(r["sid"]), "text_snippet": snip, "snippet_marks": marks, "score": round(float(r["_score"]), 4),

@@ -9,6 +9,10 @@ with the session table:
 
 and a vault hit gets its repo_key (the vault's repo folder, encoded the way Claude Code names a project folder, so it
 reads like every other hit's) and its session_name (the oracle's name), looked up on the first machine that holds it.
+
+Until relic4-scan #153 an id was the vault's place in a list sorted by size: it moved whenever notes were added, and the
+notes kept the number of the day they were cut. A note also carries its vault's name (`cat`), which stays right, so an id
+counts only for a vault of that name.
 """
 import json, os, re
 from typing import TypedDict
@@ -18,7 +22,7 @@ from . import store as rfs
 class Vault(TypedDict):
     name: str
     path: str
-    repo_key: str
+    repo_key: str | None
 
 
 def repo_key(path: str) -> str:
@@ -44,8 +48,14 @@ def load(root: str) -> dict[tuple[str, str], Vault]:
     return out
 
 
-def of(vaults: dict[tuple[str, str], Vault], sid: str | None, machines: list[str] | None) -> Vault | None:
-    """The vault of one hit: its sid on the first of its machines that knows it."""
+def of(vaults: dict[tuple[str, str], Vault], sid: str | None, machines: list[str] | None, name: str | None = None) -> Vault | None:
+    """The vault of one hit: its sid on the first of its machines that knows it. When the note's own `name` says that this is
+    another vault, the only vault of that name on those machines; when there is none, or more than one, just the name."""
     if not sid or not sid.startswith("vault:"):
         return None
-    return next((vaults[(m, sid)] for m in machines or [] if (m, sid) in vaults), None)
+    ms = machines or []
+    v = next((v for m in ms if (v := vaults.get((m, sid))) and (not name or v["name"] == name)), None)
+    if v or not name:
+        return v
+    named = {v["path"]: v for (m, _), v in vaults.items() if m in ms and v["name"] == name}
+    return next(iter(named.values())) if len(named) == 1 else {"name": name, "path": "", "repo_key": None}
