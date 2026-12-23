@@ -501,10 +501,10 @@ class View:
             con.execute(f"INSERT INTO wrote SELECT DISTINCT h.id, '', m FROM (SELECT sid, unnest(months) AS m FROM {_pq(table)}) JOIN held h USING (sid) WHERE m <> ''")
 
         def missed(rows: list[Any]) -> list[Any]:
-            """Those that nobody has given up."""
-            for i, m, _ in rows:
+            """Those that nobody has given up. What was said to a dry run is not kept."""
+            for i, m, _ in () if self.dry else rows:
                 self.lost_months[i] |= {m} & self.word
-            return [r for r in rows if r[1] not in self.lost_months[r[0]]]
+            return [r for r in rows if r[1] not in self.word | self.lost_months[r[0]]]
         only = "and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md)"
         if not there:
             raise Stop(f"relic-scan has no month at all in {scan}, {only}. Move that folder away and run relic-scan again: it reads what is still there")
@@ -596,7 +596,8 @@ class View:
     def whole(self, there: dict[str, str], files: str) -> None:
         """Which sessions relic-scan has read to their end, as far as anybody can know: every transcript of theirs that it ever read, or that a push saw,
         is still there, and no shorter. (One that was moved in its home has its name still; relic-scan goes on naming the old place.) When one is gone, a
-        copy of it in another place does not help, how new it may be: nobody knows what came into the first one after the last scan."""
+        copy of it does not help, how new it may be: nobody knows what came into the first one after the last scan. A copy is a file in another home, or
+        one that a push saw beside the first."""
         con = self.con
         if not os.path.isfile(files) or not {"path", "lines", "file_sid", "engine"} <= set(columns(con, files)):
             con.execute("CREATE TEMP TABLE whole AS SELECT sid FROM living")
@@ -604,15 +605,18 @@ class View:
         # a subagent's file has the id of its session, and an older Claude Code began a resumed session's file with the lines of the old one
         its = (f"NOT contains(path, '/subagents/') AND NOT regexp_matches(path, '/agent-[^/]*$') AND "
                f"(engine <> 'claude' OR contains(lower(parse_filename(path)), lower(sid)) OR NOT regexp_matches(lower(parse_filename(path)), '{UUID.pattern}'))")
+        con.execute("CREATE TEMP TABLE before AS SELECT DISTINCT sid, path FROM places")
         con.execute(f"INSERT INTO places SELECT sid, path, lines FROM (SELECT file_sid AS sid, path, lines, engine FROM {_pq(files)}) WHERE sid IN (SELECT sid FROM held) AND {its}")
         for p in there.values():
             if "sources" in columns(con, p):
                 con.execute("INSERT INTO places SELECT sid, path, max(line) FROM (SELECT sid, engine, regexp_extract(file, '^[^:]*:(.*):[0-9]+$', 1) AS path, try_cast(regexp_extract(file, '[0-9]+$') AS BIGINT) AS line "
-                            f"FROM (SELECT sid, engine, unnest(sources) AS file FROM {_pq(p)} WHERE sid IN (SELECT sid FROM held))) WHERE path <> '' AND {its} GROUP BY ALL")
+                            f"FROM (SELECT sid, engine, unnest(sources) AS file FROM {_pq(p)} WHERE sid IN (SELECT sid FROM held))) WHERE {its} GROUP BY ALL")
         con.execute("CREATE OR REPLACE TEMP TABLE places AS SELECT sid, path, max(lines) AS lines FROM places GROUP BY ALL")
         home = "regexp_extract({}.path, '^(.*)/(projects|sessions|archived_sessions)/', 1)"
         con.execute(f"CREATE TEMP TABLE whole AS SELECT sid FROM places EXCEPT SELECT sid FROM places WHERE (sid, path) NOT IN (SELECT (p.sid, p.path) FROM places p JOIN {_pq(files)} f "
-                    f"ON parse_filename(p.path) = parse_filename(f.path) WHERE f.lines >= p.lines AND (f.path = p.path OR {home.format('f')} <> '' AND {home.format('f')} = {home.format('p')}))")
+                    f"ON parse_filename(p.path) = parse_filename(f.path) WHERE f.lines >= p.lines AND (f.path = p.path OR {home.format('f')} <> '' AND {home.format('f')} = {home.format('p')} "
+                    "AND ((p.sid, p.path) NOT IN (SELECT (sid, path) FROM before) OR (p.sid, f.path) NOT IN (SELECT (sid, path) FROM before))))")
+        con.execute(f"DELETE FROM places WHERE sid IN (SELECT sid FROM whole) AND path NOT IN (SELECT path FROM {_pq(files)})")      # it was moved: from now on the new place counts
 
     def sure_of(self, new: set[tuple[str, str]], old: set[tuple[str, str]], months: list[str]) -> set[tuple[str, str]]:
         """About which of these new forks there is nothing to ask. One in which nobody went on: all that it has is marked, and stays here.
