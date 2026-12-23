@@ -23,7 +23,8 @@ gui/<uid>` / `systemctl --user list-timers --all` that it is gone. Add one row b
 change that retires the thing.
 
 On the hub, `relic5 seals --retire <machine> --why W --succeeded-by S` records step 3 for a machine's seals, next to
-its seal records in `index/_seals/retired.json`, and logs a `retire` event in `logs/jobs.jsonl`.
+its seal records in `index/_seals/retired.json`, and logs a `retire` event in `logs/jobs.jsonl`. All the steps for a machine
+are in docs/MACHINES.md. A machine that is only off for a while is not retired: mark it as occasional there.
 
 ## Ledger
 

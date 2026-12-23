@@ -5,32 +5,48 @@
 import { copyText } from "../format";
 import { useEffect, useMemo, useState } from "react";
 import { usePoll } from "../api";
-import { checks, rank } from "../views/GlancePage";
+import { bkk } from "../format";
+import { checks, rank, untold } from "../views/GlancePage";
 import type { JobEvent, Status } from "../types";
 import { Badge, type Level } from "./HealthCard";
 import { Close } from "./Icons";
+import type { HubState } from "./Shell";
+import { allIn, apart, unclear } from "./sync";
 import { cx } from "./ui";
 
 export interface Incident { key: string; title: string; level: Level; text: string; command?: string }
 
-/** A hub warning that a failing check already tells (the backup, a failed job) is not said twice. */
-function said(w: string, bad: { key: string }[]) {
-  const has = (k: string) => bad.some(c => c.key === k);
-  return (/backup/i.test(w) && has("backup")) || (/^last \S+ failed/.test(w) && has("jobs"));
+/** The open incidents, each once: a poll without an answer, the failing and late checks, then the hub's warnings that none of
+ *  them says. Of a copy only its index and its disk count: its other checks speak of the live hub. */
+export function openItems(s: Status | null, evs: JobEvent[], error: string | null): Incident[] {
+  const out: Incident[] = [];
+  if (error) out.push({ key: "poll", title: "The hub did not answer", level: "failed", text: error });
+  if (!s) return out;
+  const bad = checks(s, evs).filter(c => (c.level === "failed" || c.level === "warning") && (!s.copy || c.key === "index" || c.key === "disk"))
+    .sort((a, b) => rank[a.level] - rank[b.level]);
+  for (const c of bad) out.push({ key: c.key, title: c.title, level: c.level, text: c.text, command: c.command });
+  for (const w of untold(s.warnings, bad)) out.push({ key: "w:" + w, title: "The hub warns", level: "warning", text: w });
+  return out;
 }
 
-/** The open incidents: the floating card and the Incidents page read the same list. */
+/** The one list that Home's sentence, the shell, the floating card and the Incidents page read. */
 export function useIncidents(s: Status | null, error: string | null): Incident[] {
   const log = usePoll<JobEvent[]>("/api/log?n=300", 30000);
-  return useMemo<Incident[]>(() => {
-    const out: Incident[] = [];
-    if (error) out.push({ key: "poll", title: "The hub did not answer", level: "failed", text: error });
-    if (!s || s.copy) return out;
-    const bad = checks(s, log.data ?? []).filter(c => c.level === "failed" || c.level === "warning").sort((a, b) => rank[a.level] - rank[b.level]);
-    for (const c of bad) out.push({ key: c.key, title: c.title, level: c.level, text: c.text, command: c.command });
-    for (const w of s.warnings) if (!said(w, bad)) out.push({ key: "w:" + w, title: "The hub warns", level: "warning", text: w });
-    return out;
-  }, [s, error, log.data]);
+  return useMemo(() => openItems(s, log.data ?? [], error), [s, error, log.data]);
+}
+
+/** What the shell says of the hub on every page: its dot, `short` in the phone's top bar, `long` in the menus. From the open
+ *  incidents, not from the hub's warnings: a late machine or an old index is no warning, and the shell said "All in". */
+export function shellWords(s: Status | null, error: string | null, items: Incident[]): { state: HubState; short: string; long: string } {
+  if (error) return { state: "failed", short: "Hub unreachable", long: "The hub did not answer." };
+  if (!s) return { state: "unknown", short: "Reading", long: "Reading the hub…" };
+  const n = items.length, copy = s.copy ? `A copy of ${s.copy.of}'s hub, as of ${bkk(s.copy.at)}.` : "";
+  if (n) return { state: items.some(i => i.level === "failed") ? "failed" : "warning", short: `${n} need${n === 1 ? "s" : ""} you`,
+    long: `${n} ${n === 1 ? "thing needs" : "things need"} you, see Home.${copy && " " + copy}` };
+  if (copy) return { state: "ok", short: "A copy", long: copy };
+  const all = Object.entries(s.freshness.machines).filter(([m]) => !m.endsWith("-import")).map(([, f]) => f), but = apart(all);
+  const lost = all.filter(unclear).length;   // no all-clear for a machine nobody can judge
+  return { state: lost ? "unknown" : "ok", short: lost ? `${lost} unknown` : allIn(all), long: but ? `${allIn(all)} (${but}).` : all.length ? "Every machine is in." : "Nothing needs you." };
 }
 
 /** One incident: its severity dot, title, the whole text (the card clamps it to three lines), the fixing command. */
@@ -54,8 +70,7 @@ export function IncidentRow({ i, full }: { i: Incident; full?: boolean }) {
   );
 }
 
-export function Incidents({ s, error, open, hidden }: { s: Status | null; error: string | null; open: () => void; hidden?: boolean }) {
-  const items = useIncidents(s, error);
+export function Incidents({ items, open, hidden }: { items: Incident[]; open: () => void; hidden?: boolean }) {
   const sig = items.map(i => i.key + i.level).join("|");
   const [folded, setFolded] = useState(() => localStorage.getItem("relic5-incidents") === sig && sig !== "");
   useEffect(() => { setFolded(localStorage.getItem("relic5-incidents") === sig); }, [sig]);   // a new set opens again

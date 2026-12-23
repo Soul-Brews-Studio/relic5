@@ -1,5 +1,5 @@
 """bin/relic5-push against a fake hub: ssh runs the command here with HOME = the hub's home; rsync is real."""
-import os, subprocess
+import os, shutil, subprocess
 
 import pytest
 
@@ -136,6 +136,46 @@ def test_a_target_that_names_this_machine_is_local(env, tmp_path):
     r = push(dict(e, RELIC5_HUB_SSH_FILE=str(f), HOME=str(home), PATH="/usr/bin:/bin:/opt/homebrew/bin"))   # no fake ssh
     assert r.returncode == 0, r.stderr
     assert (home / "relic5/parts/m5/text/2026-10.parquet").exists()
+
+
+def test_a_push_that_lost_part_files_is_no_new_push_time(env, tmp_path):
+    """#405: the hub calls an old MISMATCH stale once a push came after it, so only a whole push may say it came."""
+    src, hub, e = env
+    assert push(e).returncode == 0
+    versions = hub / "relic5/parts/m5/_versions.json"
+    versions.write_text('{"at": "before"}')
+    lossy = tmp_path / "fakebin/rsync"   # the line drops while the text parts go up
+    lossy.write_text(f'#!/bin/sh\ncase "$*" in *extract/text/*) echo "connection lost" >&2; exit 12;; esac\nexec {shutil.which("rsync")} "$@"\n')
+    lossy.chmod(0o755)
+    r = push(e)
+    assert r.returncode == 1 and "connection lost" in r.stderr and versions.read_text() == '{"at": "before"}'
+    evs = [__import__("json").loads(l) for l in open(hub / "relic5/logs/jobs.jsonl")]
+    assert evs[-1]["state"] == "error"   # and the hub says so
+    lossy.unlink()
+    assert push(e).returncode == 0 and "before" not in versions.read_text()
+
+
+def test_a_push_to_a_bucket_sends_its_time_last_and_only_when_all_arrived(env, tmp_path):
+    src, hub, e = env
+    bucket, sent, key = tmp_path / "bucket", tmp_path / "sent", tmp_path / "s3-push"
+    bucket.mkdir()
+    key.write_text("key\nsecret\n")
+    aws = tmp_path / "fakebin/aws"   # aws --endpoint-url X s3 cp <file or -> s3://hub/<name>; FAKE_LOSE names one it cannot store
+    aws.write_text(f"""#!/bin/sh
+shift 3
+[ "$1" = ls ] && exit 0
+to={bucket}/${{3#s3://hub/}}
+case "$3" in *"${{FAKE_LOSE:-nothing}}"*) exit 1;; esac
+mkdir -p "$(dirname "$to")" && cat "$2" > "$to" && echo "${{3#s3://hub/}}" >> {sent}
+""")
+    aws.chmod(0o755)
+    e = dict(e, RELIC5_HUB="s3://hub", RELIC5_S3_KEY=str(key), RELIC5_STAGE=str(tmp_path / "stage"))
+    r = push(dict(e, FAKE_LOSE="tools/2026-10.parquet"))
+    assert r.returncode == 1, r.stderr
+    assert (bucket / "parts/m5/text/2026-10.parquet").exists() and not (bucket / "parts/m5/_versions.json").exists()
+    assert push(e).returncode == 0
+    parts = [x for x in sent.read_text().split() if x.startswith("parts/")]
+    assert parts[-2:] == ["parts/m5/tools/2026-10.parquet", "parts/m5/_versions.json"]
 
 
 def test_push_sends_the_chain_sync_line(env, tmp_path):

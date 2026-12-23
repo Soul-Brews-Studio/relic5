@@ -1,8 +1,10 @@
 """doctor.py: `relic5 doctor [--fix] [--json]`, the hub's "N things need you" list in a terminal (Nat, 2026-12-22:
 "can we fix use relic5 cli?").
 
-The checks are the Home page's (web/src/views/GlancePage.tsx `checks`) plus the hub's own warnings, read from one
-GET /api/status. Each problem names the command that fixes it and WHERE that command runs:
+The checks are the Home page's (web/src/views/GlancePage.tsx `checks`) plus the hub's own warnings that no check already
+says, read from one GET /api/status. What a machine's last push and sync check mean today is the hub's verdict
+(machines.py, #405): an occasional machine that is away, or an old MISMATCH, is named under "fine", never a problem.
+Each problem names the command that fixes it and WHERE that command runs:
 
   here   this machine can run it itself: its own import, an index or embed, a backup of the hub
   hub    on the hub over ssh (~/.config/relic5/hub-ssh): an index
@@ -12,19 +14,23 @@ GET /api/status. Each problem names the command that fixes it and WHERE that com
 `--fix` runs the `here` and `hub` fixes in order (import first: it pushes, indexes and embeds), then asks the hub
 again and prints what is left. Nothing on another machine is touched.
 """
-import json, os, shlex, subprocess, sys, time
+import json, os, re, shlex, subprocess, sys, time
 from typing import Callable
 
+from . import machines as MC
 from .types_ import Json
 
-WEEK = 7 * 24 * 3600
 HOUR = 3600
 LEVELS = {"failed": 0, "warning": 1, "unknown": 2, "ok": 3}
-# one manual pass per machine (the Home page's IMPORT; relic4-scan docs/MANUAL.md)
+# one manual pass per machine (the Home page's IMPORT; docs/IMPORT.md); any other machine: `relic5 import` there
 IMPORT = {
     "white": "ssh white systemctl --user start relic-chain.service",
     "mba": "ssh mba 'RELIC5_MACHINE=mba ~/.local/bin/relic-chain'",
 }
+
+
+# the hub's warning that a bad check already says; "last backup failed at ..." is another thing than an old backup
+SAID = {"backup": r"last backup \d+ h ago|no backup yet", "disk": r"disk: ", "seals": r"seal: ", "index": r"no BM25 index published"}
 
 
 def _first(path: str) -> str:
@@ -58,10 +64,11 @@ def repo_dir() -> str | None:
 
 
 def _age(s: float | None) -> str:
+    """The page's rule (web/src/format.ts `secs`): never rounded up, and in days only from two days on."""
     if s is None:
         return "unknown"
     s = int(s)
-    return f"{s // 86400} d" if s >= 86400 else f"{s // 3600} h" if s >= 3600 else f"{s // 60} min"
+    return f"{s // 86400} d" if s >= 2 * 86400 else f"{s // 3600} h" if s >= 2 * 3600 else f"{s // 60} min" if s >= 120 else f"{s} s"
 
 
 def check(key: str, title: str, level: str, text: str, fix: str | None = None, where: str | None = None) -> Json:
@@ -105,23 +112,34 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
         out.append(store_check(s, me, store))
     copy = bool(s.get("copy"))
     fr = (s.get("freshness") or {}).get("machines") or {}
-    names = sorted(m for m in {**(s.get("machines") or {}), **(s.get("versions") or {})} if not m.endswith("-import"))
+    # `fr` has every folder of the hub; the others only those with indexed rows, or with a push that arrived whole
+    names = sorted(m for m in {**(s.get("machines") or {}), **(s.get("versions") or {}), **fr} if not m.endswith("-import"))
     for m in [] if copy else names:
-        f = fr.get(m) or {}
+        f, mine = fr.get(m) or {}, m == me
         sync, age = f.get("sync") or "", f.get("push_age_s")
-        bad = "MISMATCH" in sync
-        level = "failed" if bad else "unknown" if age is None else "warning" if age > WEEK else "ok"
-        text = (f"its last import reports MISMATCH {sync[11:16]}: what it holds and what the hub holds differ" if bad else
-                f"no push for {_age(age)}: imports are manual, run one" if level == "warning" else
-                f"pushed {_age(age)} ago" if age is not None else "no push seen")
-        mine = m == me
+        state = f.get("state") or MC.judge(f, time.time())[0]   # an older hub does not say: the same rule here
+        if state == "away" and mine:   # this machine asks: it is here, and its newest history is not on the hub
+            state = "unknown" if age is None else "late"
+        level = {"mismatch": "failed", "late": "warning", "unknown": "warning" if mine else "unknown",
+                 "away": "ok", "stale": "ok", "ok": "ok"}.get(state, "unknown")   # a word of a later hub is no all-clear
+        when, counts = MC.said(sync)
+        # relic-chain sends its check with the next push, so a run of it could only make the red one stale
+        run = IMPORT.get(m) if state != "mismatch" else None
+        text = {"mismatch": f"its last check{f' ({when})' if when else ''} found other counts on the hub than on the machine: {counts}",
+                "late": f"no push for {_age(age)}: imports are manual, run one" if not f.get("partial") else
+                        f"it is there, and no push arrived whole for {_age(age)}: its import says what fails",
+                "away": f"away {_age(age)}" if age is not None else "away",
+                "stale": f"pushed {_age(age)} ago; its MISMATCH of {sync[:10]} is stale, the next import compares again",
+                "unknown": "no push arrived whole yet: its import says what fails" if f.get("partial") else "no push seen",
+                "ok": f"pushed {_age(age)} ago"}.get(state, f"the hub calls it {state}, and this relic5 does not know that word")
         out.append(check("m-" + m, m, level, text, None if level == "ok" else "relic5 import" if mine else
-                         IMPORT.get(m, f"ssh {m} relic-chain"), "here" if mine else m))
+                         run or f"ssh {m} 'RELIC5_MACHINE={m} ~/.local/bin/relic5 import'", "here" if mine else m) | {"state": state})
     fts = ((s.get("freshness") or {}).get("fts") or {}).get("age_s")
     pusher = me in names   # this machine pushes: its import pushes its newest history first, then indexes
-    out.append(check("index", "Search index", "failed" if fts is None else "warning" if fts > HOUR else "ok",
+    late = fts is not None and fts > HOUR and not copy   # a copy's index is as old as the copy
+    out.append(check("index", "Search index", "failed" if fts is None else "warning" if late else "ok",
                      "no BM25 index is published" if fts is None else f"rebuilt {_age(fts)} ago; every push before that is searchable",
-                     None if fts is not None and fts <= HOUR else "relic5 import" if pusher else "relic5 index --wait",
+                     None if fts is not None and not late else "relic5 import" if pusher else "relic5 index --wait",
                      "here" if pusher else "hub"))
     pend = ((s.get("watermarks") or {}).get("vectors") or {}).get("pending")
     out.append(check("vectors", "Vectors", "unknown" if pend is None else "warning" if pend else "ok",
@@ -138,16 +156,21 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
     if pct is not None:
         out.append(check("disk", f"Disk on {s.get('hub_machine') or 'the hub'}",
                          "failed" if few and pct < 10 else "warning" if few and pct < 20 else "ok",
-                         f"{pct}% free", "relic5 gc" if few and pct < 20 else None, "hub"))
+                         f"{pct}% ({(d.get('free') or 0) / 1e9:.0f} GB) free", "relic5 gc" if few and pct < 20 else None, "hub"))
     sv = (s.get("seals") or {}).get("verify")
     if sv:
         probs = sv.get("problems") or []
         out.append(check("seals", "Sealed months", "failed" if probs else "ok",
-                         f"{len(probs)} sealed month(s) changed on the hub: {probs[0]}" if probs else f"{sv.get('checked')} machine-months checked",
+                         f"{len(probs)} sealed month(s) changed on the hub: {'; '.join(probs[:3])}{' …' if len(probs) > 3 else ''}"
+                         if probs else f"{sv.get('checked')} machine-months checked",
                          "relic5 seals --verify" if probs else None, "hub"))
-    # the hub's own warnings that no check above already says (machines' MISMATCH lines, the backup line)
+    # the hub's own warnings that no check above already says: a check that is bad says its own (GlancePage.tsx `untold`). An
+    # index that is only old says nothing of one that is missing here (a hub on a bucket has its own copy of it)
+    bad = {c["key"] for c in problems(out) if c["key"] != "index" or fts is None}
+    said = {c["key"] for c in out}
     for w in s.get("warnings") or []:
-        if w.startswith(("machine ", "no backup yet")):
+        of = re.match(r"machine (\S+): .*SYNC MISMATCH", w)
+        if of and f"m-{of[1]}" in said or any(k in bad and re.match(r, w) for k, r in SAID.items()):
             continue
         fix, where = None, None
         if w.startswith("month recap missing for "):
@@ -162,7 +185,8 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
 
 
 def problems(cs: list[Json]) -> list[Json]:
-    return [c for c in cs if c["level"] != "ok"]
+    """What needs you. As on Home, a check that cannot tell ("unknown") is named but not counted."""
+    return [c for c in cs if c["level"] in ("failed", "warning")]
 
 
 def render(cs: list[Json], me: str) -> str:
@@ -174,7 +198,9 @@ def render(cs: list[Json], me: str) -> str:
         if c["fix"]:
             who = {"here": "run here", "hub": "on the hub", "agent": "by hand / an agent"}.get(c["where"], f"on {c['where']}")
             lines.append(f"           fix ({who}): {c['fix']}")
-    ok = [c["title"] for c in cs if c["level"] == "ok"]
+    ok = [c["title"] + (f" ({c['text']})" if c.get("state") in ("away", "stale") else "") for c in cs if c["level"] == "ok"]
+    if unknown := [f"{c['title']} ({c['text']})" for c in cs if c["level"] == "unknown"]:
+        lines += ["", "  cannot tell: " + ", ".join(unknown)]
     if ok:
         lines += ["", "  fine: " + ", ".join(ok)]
     if any(c["where"] in ("here", "hub") for c in bad):

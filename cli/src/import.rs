@@ -137,6 +137,26 @@ fn fmt(c: &[Option<i64>]) -> String {
     STREAMS.iter().zip(c).map(|(s, n)| format!("{s}|{}", n.map(|n| n.to_string()).unwrap_or("?".into()))).collect::<Vec<_>>().join(" ")
 }
 
+/// Put a check's verdict beside this machine's parts on the hub, in relic5-push's folder: over ssh, or as a plain file
+/// when the hub is this machine (`here` = its home; its hub-ssh is `local`, a host ssh does not know).
+fn send_verdict(here: Option<&str>, hub_ssh: &str, machine: &str, body: &str) -> Result<(), String> {
+    let rel = format!("relic5/parts/{machine}/_sync.json");
+    if let Some(home) = here {
+        return std::fs::write(std::path::Path::new(home).join(rel), body).map_err(|e| e.to_string());
+    }
+    let sent = Command::new("ssh")
+        .args(["-o", "BatchMode=yes", hub_ssh, &format!("cat > {rel}")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .and_then(|mut ch| {
+            ch.stdin.take().map(|mut i| i.write_all(body.as_bytes()));
+            ch.wait()
+        });
+    if matches!(sent, Ok(st) if st.success()) { Ok(()) } else { Err("ssh failed".into()) }
+}
+
 pub fn main(args: &[String]) -> i32 {
     let home = std::env::var("HOME").unwrap_or_default();
     let machine_file = format!("{home}/.config/relic5/machine");
@@ -281,18 +301,8 @@ pub fn main(args: &[String]) -> i32 {
     // showed an 08:09 MISMATCH after the 08:17 OK), so send it now, in relic5-push's shape.
     let line: String = verdict.chars().filter(|ch| *ch != '"' && *ch != '\\').collect();
     let body = format!("{{\"line\": \"{line}\", \"log\": \"{}\"}}\n", c.log.replace(['"', '\\'], ""));
-    let sent = Command::new("ssh")
-        .args(["-o", "BatchMode=yes", &hub_ssh, &format!("cat > relic5/parts/{machine}/_sync.json")])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .and_then(|mut ch| {
-            ch.stdin.take().map(|mut i| i.write_all(body.as_bytes()));
-            ch.wait()
-        });
-    if !matches!(sent, Ok(st) if st.success()) {
-        c.log("sync verdict not sent to the hub (ssh failed); the next push carries it");
+    if let Err(why) = send_verdict(hub_here.then_some(home.as_str()), &hub_ssh, &machine, &body) {
+        c.log(&format!("sync verdict not sent to the hub ({why}); the next push carries it"));
     }
 
     // the box
@@ -347,6 +357,17 @@ mod tests {
         assert_eq!(index_plan(None, None, "m5", None, Some("/x/core")), ssh);                                // hub did not answer
         assert_eq!(index_plan(None, Some("m5"), "m5", Some("/r"), None), ssh);                               // no core here
         assert_eq!(index_plan(None, Some("m5"), "m5", Some("s3://bucket/relic5"), Some("/x/core")), ssh);    // a store this path cannot name
+    }
+
+    #[test]
+    fn on_the_hub_itself_the_verdict_is_written_not_sent_over_ssh() {
+        let home = std::env::temp_dir().join(format!("relic5-verdict-{}", std::process::id())).to_string_lossy().to_string();
+        let dir = std::path::Path::new(&home).join("relic5/parts/m5");
+        assert!(send_verdict(Some(&home), "local", "m5", "x").is_err());   // no push made the folder: said, not hidden
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(send_verdict(Some(&home), "local", "m5", "{\"line\": \"SYNC OK\"}\n"), Ok(()));
+        assert_eq!(std::fs::read_to_string(dir.join("_sync.json")).unwrap(), "{\"line\": \"SYNC OK\"}\n");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

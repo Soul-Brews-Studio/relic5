@@ -16,6 +16,7 @@ it appends an amendment {at, machine, from, to, delta rows, fingerprint} and log
 blocked three days after it ended is a relic_status warning.
 """
 import hashlib, json, os, socket, time
+from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
 from typing import Literal, TypedDict
 
@@ -234,19 +235,21 @@ def recap_path(root: str, month: str) -> str:
     return os.path.join(root, "recaps", f"{month}.md")
 
 
-def overdue(states: list[MonthState], now: datetime | None = None) -> list[str]:
+def overdue(states: list[MonthState], now: datetime | None = None, away: Collection[str] = ()) -> list[str]:
     """Warnings: closed months still sealing or blocked GRACE_DAYS after they ended (Bangkok). Months stuck for the
     same reason are one line ("13 months still sealing (2025-09 .. 2026-09): m5, mba have not sealed them"), so a
-    machine that has not sealed anything yet does not bury every other warning."""
+    machine that has not sealed anything yet does not bury every other warning. A month that waits only for machines
+    that are away (machines.py, #405) is no warning: it seals when they are back."""
     now = now or datetime.now(timezone.utc)
     groups: dict[tuple[str, str], list[str]] = {}
     for s in states:
-        if s["state"] not in ("sealing", "blocked"):
+        waiting = [w for w in s["waiting"] if w.split(":")[0] not in away]
+        if s["state"] not in ("sealing", "blocked") or not (waiting or s["problems"]):
             continue
         y, mo = int(s["month"][:4]), int(s["month"][5:7])
         end = datetime(y + mo // 12, mo % 12 + 1, 1, tzinfo=BKK)
         if now - end > timedelta(days=GRACE_DAYS):
-            why = "; ".join(w.replace(s["month"], "the month") for w in (s["problems"] or s["waiting"])[:3])
+            why = "; ".join(w.replace(s["month"], "the month") for w in (s["problems"] or waiting)[:3])
             groups.setdefault((s["state"], why), []).append(s["month"])
     out = []
     for (state, why), ms in groups.items():

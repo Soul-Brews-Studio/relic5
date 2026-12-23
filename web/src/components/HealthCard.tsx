@@ -1,23 +1,25 @@
 import type { ComponentType, ReactNode } from "react";
-import { Alert, Check, Cross, Question } from "./Icons";
+import { Alert, Check, Cross, Moon, Question } from "./Icons";
 import { cx } from "./ui";
 
-export type Level = "ok" | "warning" | "failed" | "unknown";
+/** away = an occasional machine that is not there now: grey, and never a problem (components/sync.ts). */
+export type Level = "ok" | "warning" | "failed" | "unknown" | "away";
 
 const tone: Record<Level, { ring: string; text: string; word: string; Icon: ComponentType<{ size?: number }> }> = {
   ok: { ring: "bg-ok-wash text-ok", text: "text-ok", word: "OK", Icon: Check },
   warning: { ring: "bg-[color-mix(in_srgb,var(--warning)_16%,transparent)] text-warning", text: "text-warning", word: "Needs a look", Icon: Alert },
   failed: { ring: "bg-danger-wash text-danger", text: "text-danger", word: "Failing", Icon: Cross },
   unknown: { ring: "bg-raised text-muted", text: "text-muted", word: "Unknown", Icon: Question },
+  away: { ring: "bg-raised text-muted", text: "text-muted", word: "Away", Icon: Moon },
 };
 export const levelText = (l: Level) => tone[l].text;
 export const levelWord = (l: Level) => tone[l].word;
 
-/** A round status badge with a drawn icon (Relic Scanner's Health page). */
-export function Badge({ level, size = "md" }: { level: Level; size?: "md" | "lg" }) {
-  const { ring, Icon } = tone[level];
+/** A round status badge with a drawn icon (Relic Scanner's Health page). label: its word, or another one, where none stands beside it. */
+export function Badge({ level, size = "md", label }: { level: Level; size?: "md" | "lg"; label?: boolean | string }) {
+  const { ring, word, Icon } = tone[level], said = label === true ? word : label;
   return (
-    <span className={cx("grid flex-none place-items-center rounded-full", ring, size === "lg" ? "size-16" : "size-11")}>
+    <span {...(said ? { role: "img", title: said, "aria-label": said } : {})} className={cx("grid flex-none place-items-center rounded-full", ring, size === "lg" ? "size-16" : "size-11")}>
       <Icon size={size === "lg" ? 30 : 20} />
     </span>
   );

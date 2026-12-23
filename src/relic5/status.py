@@ -99,9 +99,6 @@ def status(root: str, now: _datetime | None = None) -> Json:
     for name, rel in current(p.root).items():   # a table the index names but lacks (a copy caught mid-publish)
         if not rfs.isdir(os.path.join(search_dir(p.root), rel)):
             warnings.append(f"index table {name} is missing ({rel}): run relic5 index")
-    for m in p.machines():
-        if not rfs.isfile(os.path.join(p.dir, m, "meta", "sessions.parquet")):
-            warnings.append(f"machine {m}: no meta/sessions.parquet (sessions and repo filters miss it)")
     versions: dict[str, Json] = {}
     for m in p.machines():
         vp = os.path.join(p.dir, m, "_versions.json")
@@ -110,7 +107,16 @@ def status(root: str, now: _datetime | None = None) -> Json:
                 versions[m] = rfs.read_json(vp)
             except ValueError:
                 warnings.append(f"machine {m}: unreadable _versions.json")
-    chained = {m: v for m, v in versions.items() if not m.endswith("-import")}   # an import is a one-off push, not a machine with a chain
+    # what each machine's last push and last check say today (machines.py, #405); the other ages are under "freshness"
+    from . import machines as MC
+    fresh_machines = MC.freshness(p, {m: x.get("text", {}).get("newest_ts") for m, x in machines.items()}, versions,
+                                  now.timestamp() if now else time.time())
+    away = {m for m, f in fresh_machines.items() if f.get("state") == "away"}
+    for m in p.machines():
+        if m not in away and not rfs.isfile(os.path.join(p.dir, m, "meta", "sessions.parquet")):   # only its push brings it
+            warnings.append(f"machine {m}: no meta/sessions.parquet (sessions and repo filters miss it)")
+    # an import is a one-off push, not a machine with a chain; a machine that is away cannot be updated now
+    chained = {m: v for m, v in versions.items() if not m.endswith("-import") and m not in away}
     # relic5-push is compared by its behaviour version (push-format), not its git hash; an old push without the field
     # counts as format 0, so a machine that never got the new script still shows
     for tool, key in (("relic-scan", "relic-scan"), ("relic-extract", "relic-extract"), ("relic5-push", "push-format")):
@@ -135,9 +141,20 @@ def status(root: str, now: _datetime | None = None) -> Json:
         warnings.append("no BM25 index published: search answers by substring (run relic5 index)")
     from .jobs import read as read_jobs
     evs, running = read_jobs(p.root)
-    last_error = next((e for e in evs if e.get("state") == "error"), None)
-    if last_error and not any(e["verb"] == last_error["verb"] and e.get("state") == "done" and e["at"] > last_error["at"] for e in evs):
-        warnings.append(f"last {last_error['verb']} failed at {last_error['at']}: {(last_error.get('message') or '')[:200]}")
+    errors = [e for e in evs if e.get("state") == "error"]   # the newest first
+    last_error = errors[0] if errors else None
+    # the newest failure of each machine's push, and of all else, until the same goes well: another machine's push says nothing
+    # about this one's. One that is away cannot push now. A name without a folder (retired, or never arrived) counts as "else"
+    names = {f"machine {m}": m for m in p.machines()}
+    told: set[str | None] = set()
+    for bad in errors:
+        whose = names.get(bad.get("message") or "") if bad["verb"] == "push" else None
+        if whose in told or whose in away:
+            continue
+        told.add(whose)
+        if not any(x["verb"] == bad["verb"] and x.get("state") == "done" and x["at"] > bad["at"]
+                   and (whose is None or x.get("message") == bad.get("message")) for x in evs):
+            warnings.append(f"last {bad['verb']} failed at {bad['at']}: {(bad.get('message') or '')[:200]}")
     from . import seals as SL
     seal_info = SL.summary(p.root)
     vfy = seal_info["verify"]
@@ -147,12 +164,13 @@ def status(root: str, now: _datetime | None = None) -> Json:
     seal_days = SD.summary(p.root)
     copy = copy_of(p.root)
     if not copy:   # a copy gets no pushes, backups or seals of its own: those checks belong to the live hub
-        warnings += SD.overdue(seal_days, now)
+        warnings += SD.overdue(seal_days, now, away)
     from . import config as C
     cref = C.refused(p.root)
-    if cref:   # a refused file loses every rule in it from the config layer: say which, so a climbing count is seen
-        warnings.append(f"config: {len(cref)} file(s) refused as key-shaped, not indexed: " + ", ".join(
-            f"{r['user']}@{r['machine']}:{r['rel']} ({r['why']})" for r in cref[:5]) + (" ..." if len(cref) > 5 else ""))
+    refused = [r for r in cref if r["machine"] not in away]   # of one that is away only its next import can bring another version
+    if refused:   # a refused file loses every rule in it from the config layer: say which, so a climbing count is seen
+        warnings.append(f"config: {len(refused)} file(s) refused as key-shaped, not indexed: " + ", ".join(
+            f"{r['user']}@{r['machine']}:{r['rel']} ({r['why']})" for r in refused[:5]) + (" ..." if len(refused) > 5 else ""))
     from .jobs import last_done
     # the tail (evs) first; a nightly event older than the tail is still the last backup, not "no backup yet"
     backup = last_backup(evs, now) if any(e.get("verb") == "backup" and e.get("state") == "done" for e in evs) \
@@ -172,35 +190,10 @@ def status(root: str, now: _datetime | None = None) -> Json:
     vectors = {"at": vs["at"], "pending": sum(v["pending"] for w in vs["models"].values() for v in w.values()) if vs["models"] else rows["text"],
                "models": vs["models"], "tables": {k: v["rows"] for k, v in fst.items() if k in live and k.startswith("vec_")}}
     # freshness: how far behind each machine and each index is (imports are manual since 2026-10-26)
-    t_now = time.time()
-    def lag(iso: str | None) -> int | None:
-        if not iso:
-            return None
-        try:
-            from datetime import datetime
-            return round(t_now - datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp())
-        except ValueError:
-            return None
-    fresh: Json = {"machines": {}, "fts": {"at": fts["at"]}, "vectors": {"at": vectors["at"]}}
-    for m in p.machines():
-        x, v = machines.get(m, {}).get("text", {}), versions.get(m, {})
-        pushed = v.get("at")
-        fresh["machines"][m] = {"newest_ts": x.get("newest_ts"), "pushed_at": pushed, "lag_s": lag(x.get("newest_ts")),
-                                "push_age_s": lag(pushed.replace("+0700", "+07:00").replace("+0000", "+00:00")) if pushed else None}
-        # No push-age warning: since 2026-10-26 every machine imports by hand (Nat: "go fully manual, no auto import";
-        # docs/IMPORT.md), so a push hours or days old is expected. push_age_s still says how old it is.
-    for m in p.machines():   # the chain's own verdict (relic-chain SYNC OK / MISMATCH), as last pushed
-        sp_ = os.path.join(p.dir, m, "_sync.json")
-        if rfs.isfile(sp_):
-            try:
-                line = rfs.read_json(sp_).get("line", "")
-            except ValueError:
-                continue
-            fresh["machines"].setdefault(m, {})["sync"] = line
-            if "MISMATCH" in line:
-                warnings.append(f"machine {m}: {line}")
+    fresh: Json = {"machines": fresh_machines, "fts": {"at": fts["at"]}, "vectors": {"at": vectors["at"]}}
+    warnings += [f"machine {m}: {f['sync']}" for m, f in fresh_machines.items() if f.get("state") == "mismatch"]
     ip = os.path.join(p.root, "index", "_search", "current.json")
-    fresh["fts"]["age_s"] = round(t_now - rfs.getmtime(ip)) if rfs.exists(ip) else None
+    fresh["fts"]["age_s"] = round(time.time() - rfs.getmtime(ip)) if rfs.exists(ip) else None
     from . import selfknow
     store, res = selfknow.store(p.root), selfknow.resources()
     warnings += [w.replace("on the hub", "on this machine (a copy of the hub)") if copy else w for w in selfknow.warnings(store, res)]

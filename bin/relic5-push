@@ -15,7 +15,7 @@ set -u
 STAMP=                                          # set by bin/relic5-install on a copy outside this checkout
 # What this push sends, as a number: bumped only when the behaviour changes (streams, meta files, _sync.json, local
 # hub...). relic_status compares this, not the git hash, which differs after every commit (relic4-scan, 2026-10-23).
-PUSH_FORMAT=11
+PUSH_FORMAT=12
 # The hub, from ONE place: RELIC5_HUB_SSH, else RELIC5_HUB when it is a target (user@host, local, s3://...), else the
 # first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_FILE; beside hub-url). There is no built-in hub: a push
 # with no target stops (2026-12-18: an unset variable sent m5's parts to the old hub). RELIC5_HUB may be the hub's
@@ -134,12 +134,13 @@ for f in r["flagged_parts"][:20]: print("  %s: %d of %d rows" % (f["part"], f["r
 fi
 jobev start
 rc=0
+whole=1   # 0 = part files did not all arrive: this push does not renew the machine's push time (_versions.json) then
 t0=$(date +%s)
 sent_total=0
 for s in $STREAMS; do
   [ -d "$SRC/$s" ] || continue
   # --stats is parsed into one line per stream: files sent, bytes sent.
-  out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*.parquet' --exclude='*' "$SRC/$s/" "$R$target/$s/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
+  out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*.parquet' --exclude='*' "$SRC/$s/" "$R$target/$s/" 2>&1) || { echo "$out" >&2; rc=1; whole=0; continue; }
   report "$s" "$out"
 done
 # relic-scan's session table: repo, tier and the subagent tree for relic_sessions / relic_session.
@@ -426,7 +427,9 @@ ver() {
 here=${STAMP:-$(cd "$(dirname "$0")" && git log -1 --format=%h -- relic5-push 2>/dev/null)}; here=${here:-unknown}   # the commit that last changed this file
 printf '{"machine": "%s", "at": "%s", "relic-scan": "%s", "relic-extract": "%s", "relic5-push": "%s", "push-format": %s, "os": "%s"}\n' \
   "$MACHINE" "$(date '+%FT%T%z')" "$(ver relic-scan)" "$(ver relic-extract)" "$here" "$PUSH_FORMAT" "$(uname -sm)" > "${TMPDIR:-/tmp}/relic5-versions.$$"
-[ -z "$DRY" ] && rsync -a --timeout=60 "${TMPDIR:-/tmp}/relic5-versions.$$" "$R$target/_versions.json" >/dev/null 2>&1 || true
+# Its time is the machine's push time on the hub, and an older MISMATCH counts as stale from then on (#405): so not after
+# a push that lost part files.
+[ -z "$DRY" ] && [ $whole = 1 ] && rsync -a --timeout=60 "${TMPDIR:-/tmp}/relic5-versions.$$" "$R$target/_versions.json" >/dev/null 2>&1 || true
 rm -f "${TMPDIR:-/tmp}/relic5-versions.$$"
 # The newest SYNC line of this machine's relic-chain log (relic4-scan's loop), for the hub's Sync card.
 for L in "${RELIC5_CHAIN_LOG:-}" "$HOME/Library/Logs/relic-chain.log" "$HOME/.local/state/relic-chain.log"; do
@@ -450,20 +453,24 @@ try:
         done[rel] = (size, mtime)
 except OSError:
     pass
+new = []
 for d, _, fs in os.walk(base):
     for f in fs:
         if f.startswith("."):
             continue
         p = os.path.join(d, f); st = os.stat(p); rel = os.path.relpath(p, base)
         if done.get(rel) != (str(st.st_size), str(int(st.st_mtime))):
-            print(f"{rel}\t{st.st_size}\t{int(st.st_mtime)}")
+            new.append(f"{rel}\t{st.st_size}\t{int(st.st_mtime)}")
+for line in sorted(new, key=lambda x: x.startswith("_versions.json\t")):   # the push time goes last, when all the rest is up
+    print(line)
 PY
   up=0
   while IFS="$(printf '\t')" read -r rel size mtime; do
     [ -n "$rel" ] || continue
+    [ "$rel" = _versions.json ] && [ $whole = 0 ] && continue
     if s3 cp "$target/$rel" "$S3HUB/parts/$MACHINE/$rel" --only-show-errors; then
       printf '%s\t%s\t%s\n' "$rel" "$size" "$mtime" >> "$OK"; up=$((up + 1)); sent_total=$((sent_total + size))
-    else rc=1; fi
+    else rc=1; whole=0; fi
   done < "${TMPDIR:-/tmp}/relic5-changed.$$"
   python3 - "$MAN" "$OK" <<'PY'
 import sys
