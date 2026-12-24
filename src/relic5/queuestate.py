@@ -9,6 +9,7 @@ cannot tell: whether the hub's loops are on, when one last ran, how long that to
 Written by the loops only (note), read by status (view). A lane's fields, all optional:
   loop      pid of the server whose loop looks after this lane; it says so once, when it starts
   worker    pid of the run going on now; None when none is
+  also      (index) what waits beside the months: memory, config, git, discord, vault (fts.unseen)
   since     when the loop first saw what waits now        next_at   when it goes on, when that is not at once
   last      {"at", "seconds", "rc"}, for embed also "texts"
   error     one sentence for a person, None after a good run       embedder  (embed) the name of the one in use
@@ -76,11 +77,14 @@ def _pid(v: object) -> bool:
 def view(root: str, months: list[str], pending: int) -> Json:
     """`queue` of /api/status, always with every key. months: what Parts.stale() says; pending: texts without a vector.
     `auto` is true only while a running server looks after the index by itself: a client that sees it may leave after its
-    push (#446), so a hub without the loop must never say it."""
+    push (#446), so a hub without the loop must never say it. An error counts only then, too: without the loop nobody would
+    take an old one away."""
     d = read(root)
     i, e = (d.get(k) or {} for k in LANES)
-    return {"auto": on() and _pid(i.get("loop")),
-            "index": {"months": months, "since": i.get("since") if months else None, "running": _pid(i.get("worker")),
-                      "next_at": i.get("next_at") if months else None, "last": i.get("last"), "error": i.get("error")},
+    auto = on() and _pid(i.get("loop"))
+    also = i.get("also") if auto and isinstance(i.get("also"), list) else []
+    return {"auto": auto,
+            "index": {"months": months, "also": also, "since": i.get("since") if months or also else None, "running": _pid(i.get("worker")),
+                      "next_at": i.get("next_at") if months or also else None, "last": i.get("last"), "error": i.get("error") if auto else None},
             "embed": {"pending": pending, "embedder": e.get("embedder"), "running": _pid(e.get("worker")),
-                      "next_at": e.get("next_at") if pending else None, "last": e.get("last"), "error": e.get("error")}}
+                      "next_at": e.get("next_at") if pending else None, "last": e.get("last"), "error": e.get("error") if auto else None}}

@@ -4,6 +4,7 @@
 #   bin/relic5-push                         # hub = ~/.config/relic5/hub-ssh (user@host, or local), machine = short hostname
 #   RELIC5_MACHINE=mba bin/relic5-push      # name the machine yourself (or once: echo mba > ~/.config/relic5/machine)
 #   RELIC5_NEW_MACHINE=1 bin/relic5-push    # the first push of a new machine: the hub refuses an unknown name otherwise
+#   RELIC5_PUSH_LAZY=1 bin/relic5-push      # nobody waits for this one: the hub may index it later (the 5-minute send)
 #   bin/relic5-push -n                      # dry run: list what would move, send nothing
 #   ~/.config/relic5/skip-sessions          # sessions that stay on this machine, one id a line (docs/IMPORT.md)
 #
@@ -146,11 +147,13 @@ report() {
   sent_total=$((sent_total + ${sent:-0}))
 }
 # The push as a job in the hub's logs/jobs.jsonl (relic3 JobEvent): start now, done or error at the end.
+# A lazy push says so in every line, the last one included: the hub's autoindex.py reads that one, also when it is an error.
+LAZY=""; [ "${RELIC5_PUSH_LAZY:-}" = 1 ] && LAZY=', "lazy": true'
 JOB="push-$MACHINE-$(date -u +%Y%m%d-%H%M%S)-$$"
 jobev() {   # state, extra JSON fields (no leading comma)
   [ -n "$DRY" ] && return 0
-  line=$(printf '{"job": "%s", "verb": "push", "state": "%s", "at": "%s", "pid": %s, "host": "%s", "message": "machine %s"%s}' \
-    "$JOB" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$(hostname -s)" "$MACHINE" "${2:+, $2}")
+  line=$(printf '{"job": "%s", "verb": "push", "state": "%s", "at": "%s", "pid": %s, "host": "%s", "message": "machine %s"%s%s}' \
+    "$JOB" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$(hostname -s)" "$MACHINE" "$LAZY" "${2:+, $2}")
   if [ -n "$S3HUB" ]; then   # one object per event, named by time like store.append_line, so a listing reads in order
     ns=$(python3 -c 'import time; print(f"{time.time_ns():020d}")' 2>/dev/null || printf '%010d000000000' "$(date +%s)")
     printf '%s\n' "$line" | s3 cp - "$S3HUB/logs/jobs.jsonl.d/$ns-$(hostname -s)-$$.jsonl" --only-show-errors || true
