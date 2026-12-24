@@ -509,12 +509,15 @@ pub fn pending() -> Result<(), Fail> {
     let marks = g(&st, "watermarks")?;
     let v = g(marks, "vectors")?;
     let fts_age = f.get("fts").filter(|x| py::truthy(Some(x))).and_then(|x| x.get("age_s")).map(s).unwrap_or_else(|| "None".into());
-    let stale: Vec<String> = arr(st.get("warnings"))
-        .iter()
-        .map(s)
-        .filter(|w| w.starts_with("month "))
-        .filter_map(|w| w.split(py::is_space).filter(|x| !x.is_empty()).nth(1).map(|x| x.trim_end_matches(':').to_string()))
-        .collect();
+    let stale: Vec<String> = match st.get("queue").and_then(|q| q.get("index")) {
+        Some(q) => arr(q.get("months")).iter().map(s).collect(),
+        None => arr(st.get("warnings")) // a hub before #447 only warns of them
+            .iter()
+            .map(s)
+            .filter(|w| w.starts_with("month "))
+            .filter_map(|w| w.split(py::is_space).filter(|x| !x.is_empty()).nth(1).map(|x| x.trim_end_matches(':').to_string()))
+            .collect(),
+    };
     println!(
         "BM25: index {} ({fts_age} s ago); stale months: {}",
         gs(g(marks, "fts")?, "at")?,

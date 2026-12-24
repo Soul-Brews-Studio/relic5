@@ -6,6 +6,7 @@ import { Badge, HealthCard, levelText, levelWord, type Level } from "../componen
 import { Arrow, Disk, Lock, Machine, Pulse, Search, Shield, Vector } from "../components/Icons";
 import type { Incident } from "../components/Incidents";
 import { allIn, apart, lastCheck, machineAge, machineLevel, machineNames, syncText } from "../components/sync";
+import { QueueCard } from "../components/Queue";
 import { Resources } from "../components/Resources";
 import { HourBars, Latency } from "../components/AskedCharts";
 import { cx, Stat as Kpi } from "../components/ui";
@@ -23,6 +24,14 @@ const CHAIN: Record<string, string> = {
 };
 const importOn = (m: string, { state }: MachineFresh) => m === "m5" ? "relic5 import" :
   (state !== "mismatch" && CHAIN[m]) || `ssh ${m} 'RELIC5_MACHINE=${m} ~/.local/bin/relic5 import'`;
+
+/** What the hub does by itself (#442) needs nobody while it goes well: `relic5 doctor` has the same rule. The hub's warning of
+ *  a month that waits too long leaves the index to its age. */
+function selfDone({ queue: q, warnings }: Status): { index: boolean; embed: boolean } {
+  if (!q?.auto) return { index: false, embed: false };
+  return { index: !q.index.error && !warnings.some(w => /^month \S+: parts newer/.test(w)),
+    embed: !!q.embed.embedder && !q.embed.error };
+}
 
 export function checks(s: Status, evs: JobEvent[]): Check[] {
   const out: Check[] = [];
@@ -44,14 +53,14 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
           `Pushed ${ago(f.pushed_at)} (manual imports); ${last}.`,
       command: level === "ok" || level === "away" ? undefined : importOn(m, f) });
   }
-  const fts = s.freshness.fts?.age_s;
-  out.push({ key: "index", title: "Search index", icon: Search, level: fts == null ? "failed" : fts > 3600 && !s.copy ? "warning" : "ok", big: fts == null ? "none" : secs(fts),   // a copy's is as old as the copy
+  const fts = s.freshness.fts?.age_s, self = selfDone(s), old = fts != null && fts > 3600 && !s.copy && !self.index;   // a copy's is as old as the copy
+  out.push({ key: "index", title: "Search index", icon: Search, level: fts == null ? "failed" : old ? "warning" : "ok", big: fts == null ? "none" : secs(fts),
     text: fts == null ? "No BM25 index is published; search falls back to slow substring matching." :
-      `Rebuilt ${secs(fts)} ago. Every push before that is searchable.`, command: fts != null && (fts <= 3600 || s.copy) ? undefined : "relic5 index --wait" });
+      `Rebuilt ${secs(fts)} ago. Every push before that is searchable.${self.index ? " The hub indexes the next ones by itself." : ""}`, command: fts != null && !old ? undefined : "relic5 index --wait" });
   const pending = s.watermarks.vectors.pending;
-  out.push({ key: "vectors", title: "Vectors", icon: Vector, level: pending == null ? "unknown" : pending > 0 ? "warning" : "ok", big: num(pending),
-    text: pending ? `${num(pending)} messages wait to be embedded; semantic search misses them until then.` : "Every message long enough to embed has a vector.",
-    command: pending ? "relic5 embed" : undefined });
+  out.push({ key: "vectors", title: "Vectors", icon: Vector, level: pending == null ? "unknown" : pending > 0 && !self.embed ? "warning" : "ok", big: num(pending),
+    text: pending ? `${num(pending)} messages wait to be embedded; semantic search misses them until then.${self.embed ? " The hub does it by itself." : ""}` : "Every message long enough to embed has a vector.",
+    command: pending && !self.embed ? "relic5 embed" : undefined });
   const b = s.backup, stale = !b?.at || (b.age_s ?? 0) > 36 * 3600;
   if (!s.copy) out.push({ key: "backup", title: "Backup", icon: Shield, level: !b?.at ? "failed" : stale ? "warning" : "ok", big: b?.at ? secs(b.age_s) : "none",
     text: b?.at ? `Snapshot of ${bytes(b.bytes)} on ${b.host}, restore-tested. Backups run by hand since 2026-10-26 (no nightly job).` : "No snapshot of the hub exists yet.",
@@ -375,6 +384,7 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
             ))}
             {imports > 0 && <span className="inline-flex min-h-11 items-center px-1 text-sm text-muted">+ {imports} one-time import{imports === 1 ? "" : "s"}</span>}
           </div>
+          <QueueCard s={s} />
         </section>
 
 
@@ -416,7 +426,7 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
 
         <Section title="Every check" sub="Failing and late checks come first, each with the command that fixes it. The rest are fine.">
           {list.filter(c => !c.key.startsWith("m-") && c.level !== "ok").length > 0 && (
-            <div className="mb-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 xl:grid-cols-3">
               {list.filter(c => !c.key.startsWith("m-") && c.level !== "ok").map(c => <HealthCard key={c.key} title={c.title} level={c.level} command={c.command} big={c.big} icon={c.icon}>{c.text}</HealthCard>)}
             </div>
           )}

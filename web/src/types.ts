@@ -23,6 +23,17 @@ export interface Version {
 
 export interface Month { month: string; sealed: boolean; rows: { text: number; thinking: number; tools: number } }
 
+/** What the hub still has to index and embed by itself (src/relic5/queuestate.py `view`). Times are UTC. */
+export interface QueueLane {
+  running: boolean; next_at: string | null; error: string | null;
+  last: { at: string; seconds: number; rc: number; texts?: number } | null;
+}
+export interface Queue {
+  auto: boolean;   // the hub's own loop is on
+  index: QueueLane & { months: string[]; also?: string[]; since: string | null };   // also: what waits and has no month (NOTES in Queue.tsx)
+  embed: QueueLane & { pending: number | null; failed?: number; embedder: string | null };   // failed: texts that the embedder cannot do; not in pending
+}
+
 export interface Status {
   you: string; home: string; code: { name: string; version: string };
   layout?: { unit: string };
@@ -31,6 +42,7 @@ export interface Status {
     fts: { at: string | null; rows: Record<string, number> };
     vectors: { at: string | null; pending: number | null; tables?: Record<string, number>; models?: Record<string, Record<string, { at: string; pending: number }>> };
   };
+  queue?: Queue;   // a hub before #447 has none
   months: { total: number; sealed: number; open: string; list: Month[] };
   freshness: { machines: Record<string, MachineFresh>; fts?: { at: string; age_s: number }; vectors?: { at: string } };
   store: {
