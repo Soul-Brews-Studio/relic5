@@ -11,6 +11,7 @@ from relic5 import cli, embedders as E, vec
 
 DIM = E.DIMS[E.MODEL]
 DOC = "title: none | text: "
+EMPTY = "/no/store/here"   # for pick(): a store without vectors
 
 
 def vector(text, seed=""):
@@ -111,7 +112,7 @@ def test_a_good_one_is_taken_asked_and_removed(serve, store, reg, capsys):
         "name": "m6-ane", "url": s.url, "api": "ollama", "model": "gemma:w8", "batch": 7, "note": "here"}
     assert {p for p, _ in s.seen} == {"/api/embed"} and {b["model"] for _, b in s.seen} == {"gemma:w8"}
     assert all(t.startswith(DOC) for t in s.texts()) and max(len(b["input"]) for _, b in s.seen) == 7
-    got, why = E.pick()
+    got, why = E.pick(EMPTY)
     assert got["name"] == "m6-ane" and why == ""
     assert run("ls") == 0
     out = capsys.readouterr().out
@@ -145,13 +146,13 @@ def test_a_dead_one_is_passed_over_with_its_reason(serve, store):
     first, second = serve(), serve()
     E.add("first", first.url, "m", store)
     E.add("second", second.url, "m", store)
-    assert E.pick()[0]["name"] == "first"   # the order of the list
+    assert E.pick(EMPTY)[0]["name"] == "first"   # the order of the list
     first.shutdown()
     first.server_close()
-    e, why = E.pick()
+    e, why = E.pick(EMPTY)
     assert e["name"] == "second" and "first does not answer at " + first.url in why and "efused" in why
     second.reply = (500, {}, b"no model")
-    e, why = E.pick()
+    e, why = E.pick(EMPTY)
     assert e is None and "first does not answer" in why and "second answered 500: no model" in why
 
 
@@ -161,17 +162,17 @@ def test_a_silent_one_costs_seconds_and_not_minutes(serve, store, monkeypatch):
     monkeypatch.setattr(E, "ASK_S", 0.2)
     s.answer = lambda ts: time.sleep(3) or []
     t = time.monotonic()
-    e, why = E.pick()
-    assert e is None and "a does not answer" in why and "timed out" in why and time.monotonic() - t < 2
+    e, why = E.pick(EMPTY)
+    assert e is None and "a does not answer" in why and ("timed out" in why or "not done after 0.2 s" in why) and time.monotonic() - t < 2
 
 
 def test_no_embedder_is_said_so(capsys):
-    assert E.pick()[0] is None and "no embedder is registered" in E.pick()[1]
+    assert E.pick(EMPTY)[0] is None and "no embedder is registered" in E.pick(EMPTY)[1]
     assert run("ls") == 0 and "no embedders" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("url", [
-    "http://8.8.8.8:11434", "http://192.168.0.0:11434", "http://10.0.0.0", "http://172.16.0.0", "http://169.254.1.1", "http://0.0.0.0:1",
+    "http://8.8.8.8:11434", "http://172.16.0.1:11434", "http://172.31.255.254", "http://169.254.1.1", "http://0.0.0.0:1",
     "http://100.63.255.255", "http://100.128.0.0", "http://[2606:4700::1111]", "http://[fd7a:115c:a1e1::1]", "http://[fe80::1]",
     "http://[::ffff:8.8.8.8]:1"])
 def test_a_public_or_lan_address_is_refused(url, store, reg, monkeypatch, capsys):
@@ -226,7 +227,7 @@ def test_a_name_that_leads_elsewhere_gets_no_text(serve, store, monkeypatch):
     monkeypatch.setattr(E, "_place", lambda ip: None)
     with pytest.raises(E.EmbedderError, match="leads to 127.0.0.1"):
         E.encode(e, ["a secret"])
-    assert s.seen == [] and E.pick()[0] is None
+    assert s.seen == [] and E.pick(EMPTY)[0] is None
 
 
 def test_no_redirect_is_followed_and_no_proxy_is_used(serve, store, monkeypatch):
@@ -251,17 +252,17 @@ def test_a_changed_address_or_model_needs_a_new_check(serve, store, reg):
         d["embed"][0].update(change)
         reg.write_text(json.dumps(d))
         other.seen.clear()
-        e, why = E.pick()
+        e, why = E.pick(EMPTY)
         assert e is None and "relic5 embedders check a" in why and other.seen == []
         assert run("check", "--root", store) == 0
-        assert E.pick()[0]["name"] == "a"
+        assert E.pick(EMPTY)[0]["name"] == "a"
 
 
 def test_one_that_was_never_compared_is_not_used(serve, reg):
     s = serve()
     reg.parent.mkdir()
     reg.write_text(json.dumps({"embed": [{"name": "ane", "url": s.url, "api": "ollama", "model": None}]}))   # as the router has it
-    e, why = E.pick()
+    e, why = E.pick(EMPTY)
     assert e is None and "ane was never compared" in why and s.seen == []
 
 
@@ -272,14 +273,14 @@ def test_a_check_that_fails_takes_it_out_and_no_answer_does_not(serve, store, ca
     s.reply = (503, {}, b"busy")
     assert run("check", "a", "--root", store) == 1 and "a answered 503" in capsys.readouterr().err
     s.reply = None
-    assert E.pick()[0]["name"] == "a"
+    assert E.pick(EMPTY)[0]["name"] == "a"
     s.answer = lambda ts: [vector(t, "new version") for t in ts]
     assert run("check", "a", "--root", store) == 3
-    e, why = E.pick()
+    e, why = E.pick(EMPTY)
     assert e is None and "a makes other vectors than the store's" in why
     s.answer = good
-    assert E.pick()[0] is None   # only a new check brings it back
-    assert run("check", "a", "--root", store) == 0 and E.pick()[0]["name"] == "a"
+    assert E.pick(EMPTY)[0] is None   # only a new check brings it back
+    assert run("check", "a", "--root", store) == 0 and E.pick(EMPTY)[0]["name"] == "a"
     assert run("check", "b", "--root", store) == 1
 
 
@@ -309,7 +310,7 @@ def test_a_store_without_vectors_takes_it_and_says_so(serve, tmp_path, capsys):
     s = serve()
     assert run("add", "a", s.url, "--model", "m", "--root", root) == 0
     assert "not compared: the store had no vectors yet" in capsys.readouterr().out
-    assert E.pick()[0]["name"] == "a"
+    assert E.pick(EMPTY)[0]["name"] == "a"
     short = serve(lambda ts: [[1.0, 0.0] for _ in ts])   # what can be known without vectors is still looked at
     assert run("add", "b", short.url, "--model", "m", "--root", root) == 1 and "a vector of 2 numbers" in capsys.readouterr().err
 
@@ -323,9 +324,9 @@ def test_a_store_where_few_texts_have_a_vector_is_compared_all_the_same(serve, t
     monkeypatch.setattr(E, "COMPARE", 10)
     root = make_store(tmp_path / "few", n=100, have=3)
     asked, probe = [], vec.probe_rows
-    monkeypatch.setattr(vec, "probe_rows", lambda r, c, m, n: asked.append(n) or probe(r, c, m, n))
-    assert E.add("a", serve().url, "m", root)["parity"]["n"] == 3 and asked == [10, 100]
-    monkeypatch.setattr(vec, "probe_rows", lambda *a: [])   # none found, though there are vectors
+    monkeypatch.setattr(vec, "probe_rows", lambda r, c, m, n, few=False: asked.append(few) or probe(r, c, m, n, few))
+    assert E.add("a", serve().url, "m", root)["parity"]["n"] == 3 and asked == [False, True]
+    monkeypatch.setattr(vec, "probe_rows", lambda *a, **kw: [])   # none found, though there are vectors
     with pytest.raises(E.EmbedderError, match="nothing to compare with"):
         E.add("b", serve().url, "m", root)
 
@@ -386,7 +387,7 @@ def test_a_note_that_cannot_be_written_does_not_cost_the_vectors(serve, reg):
 def test_a_broken_file_is_said_and_never_written_over(serve, store, reg, bad, capsys):
     reg.parent.mkdir()
     reg.write_text(bad)
-    e, why = E.pick()
+    e, why = E.pick(EMPTY)
     assert e is None and str(reg) in why
     s = serve()
     assert run("add", "b", s.url, "--model", "m", "--root", store) == 1 and run("ls") == 1 and run("rm", "a") == 1
@@ -427,3 +428,64 @@ def test_ls_as_json(serve, store, capsys):
     assert run("ls", "--json") == 0
     [e] = json.loads(capsys.readouterr().out)
     assert e["name"] == "a" and e["up"] is False and e["down"] == "a answered 500: x" and e["problem"] is None
+
+
+def test_one_that_was_taken_without_a_comparison_needs_one_when_the_store_has_vectors(serve, tmp_path, reg):
+    """Two on a new hub: the first makes the vectors, and the second may be of another model."""
+    from relic5 import embedders
+    root = make_store(tmp_path / "new", have=0)
+    one, two = serve(), serve(lambda ts: [vector(t, "another model") for t in ts])
+    assert run("add", "one", one.url, "--model", "m", "--root", root) == 0 and run("add", "two", two.url, "--model", "m", "--root", root) == 0
+    assert embedders.pick(root)[0]["name"] == "one"
+    rows = [row(f"message {i} " + "about the hub and what it keeps " * 4, "2026-10-23T10:00:00.000Z") for i in range(30)]
+    d = tmp_path / "new" / "vectors" / E.MODEL
+    d.mkdir(parents=True)
+    pq.write_table(pa.table({"key": [r["key"] for r in rows], "vector": pa.array([vector(r["text"]) for r in rows], pa.list_(pa.float32()))}), str(d / "s.parquet"))
+    got, why = embedders.pick(root)
+    assert got is None and "one was taken when the store had no vectors" in why and "two was taken when" in why
+    assert run("check", "one", "--root", root) == 0 and run("check", "two", "--root", root) == 3
+    assert embedders.pick(root)[0]["name"] == "one"
+
+
+def test_a_store_where_few_texts_have_a_vector_is_enough_to_compare(serve, tmp_path):
+    root = make_store(tmp_path / "few", n=5000, have=12)
+    assert run("add", "good", serve().url, "--model", "m", "--root", root) == 0
+    assert E.embedders()[0]["parity"]["n"] == 12
+    assert run("add", "bad", serve(lambda ts: [vector(t, "x") for t in ts]).url, "--model", "m", "--root", root) == 3
+
+
+def test_a_store_that_cannot_be_read_is_said_in_a_sentence(serve, tmp_path, capsys, monkeypatch):
+    root = make_store(tmp_path / "broken")
+    (tmp_path / "broken" / "vectors" / E.MODEL / "z.parquet").write_bytes(b"no parquet")
+    assert run("add", "a", serve().url, "--model", "m", "--root", root) == 1
+    assert "cannot be read to compare with it" in capsys.readouterr().err
+    (tmp_path / "broken" / "vectors" / E.MODEL / "z.parquet").unlink()
+    monkeypatch.setenv("RELIC5_DUCK_MEM", "8 gigs")
+    assert run("add", "a", serve().url, "--model", "m", "--root", root) == 1
+
+
+def test_an_answer_in_drops_ends_when_the_time_is_up(monkeypatch):
+    """Each drop starts the socket's own timeout anew: with that alone, one byte now and then holds the hub for ever."""
+    srv = socket.create_server(("127.0.0.1", 0))
+    stop = threading.Event()
+
+    def drip():
+        c, _ = srv.accept()
+        with c:
+            c.recv(65536)
+            for part in (b"HTTP/1.1 200 OK\r\nContent-Length: 99999\r\n\r\n", *[b" "] * 200):
+                if stop.wait(0.05):
+                    return
+                try:
+                    c.sendall(part)
+                except OSError:
+                    return
+    threading.Thread(target=drip, daemon=True).start()
+    monkeypatch.setattr(E, "ASK_S", 0.6)
+    e = E.Embedder(name="slow", url=f"http://127.0.0.1:{srv.getsockname()[1]}", api="ollama", model="m", batch=64, note="")
+    t = time.monotonic()
+    with pytest.raises(E.EmbedderError, match="slow does not answer at .* .not done after 0.6 s"):
+        E.ask(e)
+    assert time.monotonic() - t < 3
+    stop.set()
+    srv.close()

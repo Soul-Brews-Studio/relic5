@@ -269,15 +269,17 @@ def _with_vectors(look: "duckdb.DuckDBPyConnection", vectors: str, rows: "pa.Rec
     return pa.RecordBatch.from_arrays(cols, names=names)
 
 
-def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, n: int = 200) -> list[Json]:
-    """n random text chunks (>= MIN_CHARS) with their stored vector: a parity probe for another engine."""
+def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, n: int = 200, few: bool = False) -> list[Json]:
+    """n random text chunks (>= MIN_CHARS) with their stored vector: a parity probe for another engine. The sample is of all
+    texts, so where few of them have a vector it may hold none that has one; few=True samples only those that have (#444)."""
     src, fs = text_sql(Parts(root)), shards(root, model)
     if src is None or not fs:
         return []
+    those = f" AND key IN (SELECT key FROM {keys_sql(root, model)})" if few else ""
     # the sample is taken from the rows that pass the length filter: USING SAMPLE runs right after FROM, before the
     # WHERE, and the filter sat in the WHERE, so n=200 gave 132 rows on a 1.5 M chunk hub (2026-12-18)
     rows = con.execute(f"""SELECT key, any_value(substr(text, 1, 6000)) AS text
-                           FROM (SELECT key, text FROM {src} WHERE length(text) >= {MIN_CHARS}) t
+                           FROM (SELECT key, text FROM {src} WHERE length(text) >= {MIN_CHARS}{those}) t
                            GROUP BY key USING SAMPLE reservoir({int(n)} ROWS) REPEATABLE (23)""").fetchall()
     keys = [k for k, _ in rows]
     # filter the keys BEFORE the GROUP BY: grouping every shard first held all ~1.16 M vectors in the hash table and ran

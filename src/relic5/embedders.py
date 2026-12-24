@@ -171,6 +171,15 @@ def _measured(e: Embedder, **fields: object) -> None:
 
 # ---- asking ---------------------------------------------------------------------------------------------------
 
+def _cut(s: socket.socket, late: threading.Event) -> None:
+    """The time is up: whoever reads from this connection gets an error."""
+    late.set()
+    try:
+        s.shutdown(socket.SHUT_RDWR)
+    except (OSError, ValueError):   # it is over already
+        pass
+
+
 def _post(e: Embedder, texts: list[str], timeout: float) -> object:
     """One POST /api/embed, and the JSON that came back. The connection is looked at before anything is sent on it: a name
     may lead somewhere else than when it was registered."""
@@ -178,19 +187,27 @@ def _post(e: Embedder, texts: list[str], timeout: float) -> object:
     u = urllib.parse.urlsplit(url)
     kind, port = (http.client.HTTPSConnection, 443) if u.scheme == "https" else (http.client.HTTPConnection, 80)
     c = kind(u.hostname or "", u.port or port, timeout=CONNECT_S)
+    late = threading.Event()
+    clock: threading.Timer | None = None
     try:
         c.connect()
         peer = str(c.sock.getpeername()[0])
         if _place(peer) is None:
             raise EmbedderError(f"{e['name']} is refused: {url} leads to {peer}, which is neither this machine nor the tailnet")
-        c.sock.settimeout(timeout)
+        c.sock.settimeout(timeout)   # for one wait; the clock is for the whole answer, which may come in drops
+        clock = threading.Timer(timeout, _cut, (c.sock, late))
+        clock.daemon = True
+        clock.start()
         body = {"input": texts} | ({"model": e["model"]} if e["model"] else {})
         c.request("POST", f"{u.path}/api/embed", json.dumps(body).encode(), {"Content-Type": "application/json"})
         r = c.getresponse()
         raw = r.read()
-    except (OSError, http.client.HTTPException, UnicodeError) as ex:   # UnicodeError: a .ts.net name that can be none
-        raise EmbedderError(f"{e['name']} does not answer at {url} ({_why(ex)})") from None
+    except (OSError, http.client.HTTPException, ValueError) as ex:   # ValueError: a .ts.net name that can be none, a TLS socket that was cut
+        said = f"not done after {timeout:g} s" if late.is_set() else _why(ex)
+        raise EmbedderError(f"{e['name']} does not answer at {url} ({said})") from None
     finally:
+        if clock:
+            clock.cancel()
         c.close()
     if 300 <= r.status < 400:
         raise EmbedderError(f"{e['name']} sends the request on to {str(r.getheader('Location'))[:200]}, and relic5 does not follow")
@@ -271,10 +288,12 @@ def _stored(root: str, model: str) -> list[Json]:
         return []
     # beside a running hub: the memory limit of an index, and a folder for what does not fit
     with tempfile.TemporaryDirectory(prefix="relic5-embedders-") as tmp:
-        with rfs.duck(duckdb.connect(config={"memory_limit": hubmem.for_index(), "temp_directory": tmp}), root) as con:
-            # the sample is of all texts, so where few have a vector yet it may hold none that has one
-            rows = vec.probe_rows(root, con, model, COMPARE)
-            rows = rows if len(rows) >= COMPARE // 2 else vec.probe_rows(root, con, model, 10 * COMPARE)[:COMPARE]
+        try:
+            with rfs.duck(duckdb.connect(config={"memory_limit": hubmem.for_index(), "temp_directory": tmp}), root) as con:
+                rows = vec.probe_rows(root, con, model, COMPARE)
+                rows = rows if len(rows) >= COMPARE // 2 else vec.probe_rows(root, con, model, COMPARE, few=True)
+        except duckdb.Error as ex:   # a broken shard, no memory, a limit that is none
+            raise EmbedderError(f"the store at {root} cannot be read to compare with it ({' '.join(str(ex).split())[:300]})") from None
     if not rows:
         raise EmbedderError(f"the store has vectors, but no text of at least {vec.MIN_CHARS} characters was found that has one: "
                             "nothing to compare with")
@@ -300,25 +319,27 @@ def compare(e: Embedder, root: str, model: str = MODEL) -> tuple[Parity, float |
     return p, rate
 
 
-def problem(e: Embedder, model: str = MODEL) -> str | None:
+def problem(e: Embedder, model: str = MODEL, root: str | None = None) -> str | None:
     """Why its vectors may not go into the store, or None when the last comparison was good. An embedder that was taken
-    while the store had no vectors is good: there was nothing to compare with."""
+    while the store had no vectors is good as long as `root` has none: there is nothing to compare with."""
     p = e.get("parity")
     if not p:
         return f"was never compared with the store's vectors (relic5 embedders check {e['name']})"
     if (p.get("url"), p.get("model"), p.get("vectors")) != (e["url"], e["model"], model):
         return f"has another address or model than when it was compared (relic5 embedders check {e['name']})"
     if p.get("n") == 0:
-        return None
+        from . import vec
+        return None if root is None or not vec.shards(rfs.root_of(os.path.expanduser(root)), model) else \
+            f"was taken when the store had no vectors, and never compared since (relic5 embedders check {e['name']})"
     p05 = p.get("p05")
     if not isinstance(p05, (int, float)) or not p05 > MIN_COS:
         return f"makes other vectors than the store's: the 5th percentile of the cosine is {p05}, and it has to be above {MIN_COS}"
     return None
 
 
-def pick(model: str = MODEL) -> tuple[Embedder | None, str]:
-    """The first embedder, in the order of the list, whose last comparison was good and that answers now: (embedder, why)
-    or (None, why). `why` is for a person and names each one that was passed over, with its reason; "" when none was.
+def pick(root: str, model: str = MODEL) -> tuple[Embedder | None, str]:
+    """The first embedder for the store at root, in the order of the list, whose last comparison was good and that answers
+    now: (embedder, why) or (None, why). `why` is for a person and names each one that was passed over, with its reason; "" when none was.
     Never raises for an embedder that is off or a file that is broken. A dead one costs up to CONNECT_S, a silent one ASK_S."""
     try:
         es = embedders()
@@ -328,7 +349,7 @@ def pick(model: str = MODEL) -> tuple[Embedder | None, str]:
         return None, "no embedder is registered (relic5 embedders add)"
     passed: list[str] = []
     for e in es:
-        if bad := problem(e, model):
+        if bad := problem(e, model, root):
             passed.append(f"{e['name']} {bad}")
             continue
         try:
