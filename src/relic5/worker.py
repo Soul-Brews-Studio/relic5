@@ -16,7 +16,7 @@ ane2 (ane2.py: ANEEmbedBar's packages in-process on the Neural Engine + float32 
 import json, os, socket, subprocess, sys, time, urllib.parse, urllib.request
 from typing import Callable, TypedDict
 
-from .encode import encode
+from .encode import AneUnreachable, encode
 from .types_ import Json
 from . import hubssh, store as rfs
 
@@ -30,6 +30,7 @@ class Policy(TypedDict):
     small: str
     big: str
     query: list[str]
+    ane_url: str
 
 
 class Probe(TypedDict):
@@ -47,7 +48,8 @@ class Probe(TypedDict):
 # ANEEmbedBar's packages on the Neural Engine in the MCP process itself (no app, no port); ane = the ANEEmbedBar app on
 # 11435 (not running since 2026-10-26); mps = sentence-transformers on the GPU. A machine without ANEEmbedBar's packages,
 # without the batch-1 query packages (ane2.QUERY) or without coremltools fails ane2-ane at once and goes on to the next.
-POLICY: Policy = {"backlog_gb300": 2500, "small": "ane", "big": "gb300", "query": ["ane2-ane", "ane", "mps"]}
+POLICY: Policy = {"backlog_gb300": 2500, "small": "ane", "big": "gb300", "query": ["ane2-ane", "ane", "mps"],
+                  "ane_url": "http://127.0.0.1:11435"}   # ANEEmbedBar (ane-oracle/tools/ane-embed-app)
 
 
 def policy() -> Policy:
@@ -218,5 +220,7 @@ def main(args: list[str]) -> None:
         n = run(URL, model, limit, prefix, engine, rows=first["rows"] if first is not None and not prefix else None)
     except Exception as ex:
         note("error", f"{engine}: {type(ex).__name__}: {ex}"[:300], rc=1)
+        if isinstance(ex, AneUnreachable):
+            sys.exit(f"relic5 embed: {ex}")
         raise
     note("done", f"{n:,} chunks on {engine}", rc=0, done=n, unit="chunks")

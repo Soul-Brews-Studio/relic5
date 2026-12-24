@@ -39,21 +39,39 @@ def _model(model: str) -> "SentenceTransformer":
     return _cache[model]
 
 
-ANE_URL = os.environ.get("RELIC5_ANE_URL", "http://127.0.0.1:11435")   # ANEEmbedBar (ane-oracle/tools/ane-embed-app)
 ANE_MODEL = {"unsloth--embeddinggemma-300m@806f5f90": "embeddinggemma:ane-w8a16"}
 PROMPT = {"query": "task: search result | query: ", "document": "title: none | text: "}   # gemma's own prompt strings
+
+
+class AneUnreachable(RuntimeError):
+    """Nothing answers at the ANE service's address."""
+
+
+def ane_url() -> str:
+    """Where the ANE service answers: RELIC5_ANE_URL, else `ane_url` under [embed] in ~/.config/relic5/config.toml, so that
+    every command finds it, not only a shell that has the variable; else ANEEmbedBar's own port."""
+    from .worker import policy
+    return (os.environ.get("RELIC5_ANE_URL") or policy()["ane_url"]).rstrip("/")
 
 
 def encode_ane(texts: list[str], model: str, kind: str = "query", batch: int = 64) -> list[list[float]]:
     """The same model on the Neural Engine, over ANEEmbedBar's /api/embed. The prompt is sent in the text (the engine
     takes raw input); w8a16 weights, so whether these vectors may share model@hash is decided by `relic5 embed --probe
     --engine ane`, never assumed."""
-    import json, math, urllib.request
+    import json, math, urllib.error, urllib.request
     out: list[list[float]] = []
+    url = ane_url()
     for i in range(0, len(texts), batch):
         body = {"model": ANE_MODEL[model], "input": [PROMPT[kind] + t for t in texts[i:i + batch]]}
-        req = urllib.request.Request(f"{ANE_URL}/api/embed", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-        for v in json.load(urllib.request.urlopen(req, timeout=300))["embeddings"]:
+        req = urllib.request.Request(f"{url}/api/embed", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        try:
+            got = json.load(urllib.request.urlopen(req, timeout=300))["embeddings"]
+        except urllib.error.HTTPError:
+            raise
+        except urllib.error.URLError as ex:   # as it is, the command line would call it "hub unreachable"
+            raise AneUnreachable(f"the ANE service does not answer at {url} ({ex.reason}); its address is ane_url under [embed] "
+                                 "in ~/.config/relic5/config.toml, or RELIC5_ANE_URL") from None
+        for v in got:
             n = math.sqrt(sum(x * x for x in v)) or 1.0
             out.append([x / n for x in v])
     return out
