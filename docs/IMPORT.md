@@ -4,6 +4,8 @@ Nat, 2026-10-26: "remove all auto run", then "we just do manual", then "go fully
 No machine feeds the relic5 hub by itself any more: m5's LaunchAgent is retired, white's `relic-chain.timer` is
 disabled and mba's `studio.soulbrews.relic-chain` is booted out (relic4-scan, `docs/MANUAL.md` there). An import runs
 when someone runs it, so the hub does not warn about an old push: `push_age_s` just says how old it is.
+That is still so. What the hub does by itself since #442 (2026-12-24) comes after a push: it indexes and embeds what arrived
+("After the push" below).
 
 ## Run one
 
@@ -21,7 +23,9 @@ another machine (that happened once, see `m5-nat` in docs/RETIRED.md). `RELIC5_H
 
 ## What it does
 
-relic-chain's steps, once, with one push:
+relic-chain's steps, once, with one push. With a hub that indexes by itself (`queue.auto` in its `/api/status`) an import
+is over after the push, and the last three steps are the hub's; with an older hub, or one where that is turned off, the
+import does all of them:
 
 | step | command | what it does |
 |---|---|---|
@@ -31,6 +35,9 @@ relic-chain's steps, once, with one push:
 | index | on the hub: `relic5 index --wait` | the hub takes the push into its index, so the sync below sees it at once. The hub is named in one place, `RELIC5_HUB_SSH` or `~/.config/relic5/hub-ssh` (no built-in hub: without it the import stops). When that names this machine (or the hub's `/api/status` says `hub_machine` is this machine), push and index run here, no ssh; otherwise over ssh with the hub's checkout, or the command in `RELIC5_HUB_INDEX` when set |
 | embed | `relic5 embed --limit 20000` | vectors for chunks that have none, on the ANE. AC power only; skipped on battery |
 | sync | `relic-extract status --json` against `/api/status` | waits (up to 3 minutes) until, for each of text, thinking and tools, the hub holds at least what this run pushed and at most what this machine holds now (another pass may cut more beside this one). A stream that reports `error` never matches |
+
+`relic5 import --wait` stays until the hub has indexed and embedded this push, at most 10 minutes, and ends with the sync
+check. Use it before you search for what was written a minute ago, or in a script that needs the result.
 
 Every stage shows a spinner and its time, then `✓` or `✗ rc=N` with its last line. The run ends with one
 RELIC5·IMPORT box: the hub's counts for this machine, the scan and cut figures, when it pushed, the newest row and
@@ -42,10 +49,32 @@ Every stage's output is appended to `~/Library/Logs/relic-chain.log` (or `RELIC_
 there is no next pass to carry it.
 
 On m5, run a pass as `relic5 import`, not `~/.local/bin/relic-chain`. m5's relic-extract `after` hook is off, so
-relic-chain there pushes without indexing, and the hub warns "parts newer than its manifest" until `relic5 index`
-runs on white (seen 2026-10-26 08:19).
+relic-chain there pushes without indexing, and a hub without the queue warns "parts newer than its manifest" until
+`relic5 index` runs on it (seen 2026-10-26 08:19).
 
 Exit code: 0 when every stage ran and the sync agreed; 1 when a stage failed; otherwise the sync result.
+
+## After the push: what the hub does by itself
+
+| lane | when | what |
+|---|---|---|
+| index | at once after an import (the hub looks every 10 s, and waits while a push runs); after lazy pushes at most once an hour | `relic5 index --wait` as a process of its own: search by words has the new rows when it ends |
+| embed | after each index, when texts or memory notes have no vector | the first good embedder of the hub's list that answers (docs/EMBED-ENGINES.md), 2,000 texts at a time, then the vector tables once: search by meaning |
+
+- **A lazy push** is one that nobody waits for, such as a send every 5 minutes: `RELIC5_PUSH_LAZY=1 relic5-push`. One index
+  writes the whole open month anew (0.9 GB, and 0.8 GB for its vectors, on a store of 1.6 million texts), so an automatic
+  push without that mark costs that much every time. The hour is `RELIC5_AUTO_INDEX_EVERY`, in seconds, in the hub's
+  environment. The Live page needs no index: it has the rows as soon as they are pushed.
+- **To see it:** the Queue card on Home, `relic5 pending`, or `queue` in `/api/status`. The file behind it is `logs/queue.json`.
+- **When it stands still**, the card and the hub's warnings say why. A run that failed is tried again after 1, 5, 15 and then
+  every 60 minutes (embed: 1, 5 and then every 10), also after a restart. `relic5 index` by hand works at any time, and so does
+  `relic5 embed`; the hub sees that it was done.
+  A text that the embedder fails on in three runs is passed over (`logs/embed-failed.json`; without that file all are tried again).
+- **To turn it off:** `RELIC5_AUTO_INDEX=0` in the environment of the hub's server, and a restart. Imports do all steps by
+  themselves again from that moment. A mirror (`bin/relic5-mirror serve`) and a copy of a hub have it off: their index comes
+  with the store.
+- **Before a hub gets a version with this,** mark the automatic pushes to it as lazy, and register an embedder on it.
+  Without one the index goes on by itself, and texts wait for a `relic5 embed` as before.
 
 ## Keep a session at home: the skip list
 

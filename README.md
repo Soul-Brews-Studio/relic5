@@ -218,8 +218,8 @@ RELIC5_HUB=s3://relic5-live/hub bin/relic5-push       # a machine pushes into th
   a key that can put, list and get, never delete (`~/.config/relic5/s3-push`).
 - **Logs on S3:** S3 has no append, so each log line is one small object under `<log>.d/`; the hub rolls them into a
   chunk every 10 minutes. Readers see the same lines either way.
-- **Indexing on S3:** nothing sees a push land, so an S3 hub checks for changed parts every 2 minutes and runs
-  `relic5 index` itself (`RELIC5_AUTO_INDEX=0` turns it off).
+- **Indexing:** every hub indexes and embeds by itself what a push brought (`RELIC5_AUTO_INDEX=0` turns it off;
+  docs/IMPORT.md, "After the push"). Nothing sees a push land on S3, so an S3 hub looks every 2 minutes, one on a disk every 10 s.
 - **Mirror and switch** (Disk page, or `GET/POST /api/storage`): a mirror copies the data to the other kind of home on
   a clock, only what changed, never deleting there. Verify compares the data file by file (logs and the index are
   counted as behind, not failed). After a clean verify, "Switch at next start" moves the hub there when it restarts,
