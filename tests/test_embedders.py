@@ -32,6 +32,9 @@ class Server(ThreadingHTTPServer):
         self.url = f"http://127.0.0.1:{self.server_port}"
         threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
 
+    def handle_error(self, *_):   # an answer() that raises is a server that breaks off: no traceback for it
+        pass
+
     def texts(self):
         return [t for _, body in self.seen for t in body["input"]]
 

@@ -13,6 +13,7 @@ Written by the loops only (note), read by status (view). A lane's fields, all op
   since     when the loop first saw what waits now        next_at   when it goes on, when that is not at once
   last      {"at", "seconds", "rc"}, for embed also "texts"
   error     one sentence for a person, None after a good run       embedder  (embed) the name of the one in use
+  failed    (embed) texts that the embedder could not do; they do not count as waiting (autoembed.py)
 Times are UTC, like the jobs' (2026-12-24T09:25:51Z).
 """
 import fcntl, os, threading, time
@@ -83,8 +84,10 @@ def view(root: str, months: list[str], pending: int) -> Json:
     i, e = (d.get(k) or {} for k in LANES)
     auto = on() and _pid(i.get("loop"))
     also = i.get("also") if auto and isinstance(i.get("also"), list) else []
+    failed = min(e["failed"], pending) if isinstance(e.get("failed"), int) else 0
+    pending -= failed
     return {"auto": auto,
             "index": {"months": months, "also": also, "since": i.get("since") if months or also else None, "running": _pid(i.get("worker")),
                       "next_at": i.get("next_at") if months or also else None, "last": i.get("last"), "error": i.get("error") if auto else None},
-            "embed": {"pending": pending, "embedder": e.get("embedder"), "running": _pid(e.get("worker")),
+            "embed": {"pending": pending, "failed": failed, "embedder": e.get("embedder"), "running": _pid(e.get("worker")),
                       "next_at": e.get("next_at") if pending else None, "last": e.get("last"), "error": e.get("error") if auto else None}}

@@ -15,7 +15,7 @@ one of its months' manifests changed since it was built. The newest 3 generation
 current.json is never removed. Tokenizer settings are relic3's, as relic4 carries them (agent-relic-v4
 src/relic4/embed.py FTS_SETTINGS, PR #6 @b399119): icu, no stemming, no stop words, max token 128.
 """
-import json, os, shutil, threading, time
+import contextlib, fcntl, json, os, shutil, threading, time
 from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import datetime
 from itertools import chain
@@ -85,6 +85,22 @@ def search_dir(root: str) -> str:
     if rfs.is_s3(root) and os.environ.get("RELIC5_INDEX_LOCAL", "1") != "0":
         return rfs.cache_dir(root.rstrip("/"), "index", "_search")
     return os.path.join(root, "index", "_search")
+
+
+def lock_dir(root: str) -> str:
+    """Where the one index at a time has its lock, a local file: beside the index on a disk, in the local cache for an S3
+    root (one indexer per hub machine; a bucket has no locks)."""
+    return rfs.cache_dir(rfs.root_of(root), "index") if rfs.is_s3(root) else search_dir(root)
+
+
+@contextlib.contextmanager
+def one_at_a_time(root: str) -> Iterator[str]:
+    """Wait until no index runs, and let none begin. -> a folder for what DuckDB cannot hold in memory"""
+    d = lock_dir(root)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, ".lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield os.path.join(d, ".duck-tmp")
 
 
 def seed_local(root: str, log: Callable[[str], object] = print) -> int:

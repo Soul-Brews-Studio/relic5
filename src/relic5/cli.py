@@ -446,9 +446,7 @@ def _main(argv: list[str] | None = None) -> None:
         import fcntl
         # one index at a time, both lanes (relic3 hub/README.md:76: run one indexer at a time). A kernel flock: it goes
         # away with the process, so a dead run never blocks the next one (relic4-scan LEARNED.md:53). Exit 75 = locked.
-        # the lock is a local file: beside the index on a disk, in the local cache for an S3 root (one indexer per
-        # hub machine; a bucket has no locks)
-        lock_dir = rfs.cache_dir(rfs.root_of(root), "index") if rfs.is_s3(root) else fts.search_dir(root)
+        lock_dir = fts.lock_dir(root)
         os.makedirs(lock_dir, exist_ok=True)
         lockf = open(os.path.join(lock_dir, ".lock"), "w")
         try:

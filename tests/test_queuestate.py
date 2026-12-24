@@ -6,7 +6,7 @@ import pytest
 from relic5 import queuestate as Q
 
 KEYS = {"index": {"months", "also", "since", "running", "next_at", "last", "error"},
-        "embed": {"pending", "embedder", "running", "next_at", "last", "error"}}
+        "embed": {"pending", "failed", "embedder", "running", "next_at", "last", "error"}}
 
 
 def dead_pid():
