@@ -1,6 +1,6 @@
 """Sessions that stay at home (src/relic5/skiplist.py): real pushes with bin/relic5-push to a made-up hub, after which every
 file on that hub is read and searched. Each text of a listed session holds the word HOMEBODY."""
-import json, os, shutil, subprocess, sys
+import glob, json, os, shutil, subprocess, sys
 
 import duckdb
 import pytest
@@ -92,8 +92,8 @@ def world(tmp_path):
     parts(src)
     pq(f"{src}/text/2026-09.parquet", COLS, [row("september", OTHER, "2026-09-10T10:00:00.000Z")])
     pq(f"{src}/vault/notes.parquet", COLS.replace("src_path, src_line BIGINT", "path, section, title"), [row("a note", "vault:1", "2026-10-01T10:00:00.000Z")])
-    table(scan)
     scanned_as_cut(src, scan)
+    table(scan)                                          # the last thing that a run writes
     (scan / "meta/months.json").write_text(json.dumps({"months": [{"month": "2026-10", "rows": 9, "sealed": True, "sealed_keys": "s1", "sealed_rows": 9}]}))
     (scan / "meta/vaults.json").write_text("{}")
     (src / "report").mkdir()
@@ -136,7 +136,11 @@ def listed(e, text="4c1d0e5f\n"):
     return p
 
 
-def push(e, *a):
+def push(e, *a, died=False):
+    """After a run of relic-scan, which writes its tables last. Or after one that died before that."""
+    table, months = f"{e['RELIC5_SCAN']}/meta/sessions.parquet", glob.glob(f"{e['RELIC5_SCAN']}/*.parquet")
+    if os.path.isfile(table) and months and not died and (t := max(os.stat(p).st_mtime_ns for p in months)) > os.stat(table).st_mtime_ns:
+        os.utime(table, ns=(t, t))
     return subprocess.run([PUSH, *a], env=e, capture_output=True, text=True)
 
 

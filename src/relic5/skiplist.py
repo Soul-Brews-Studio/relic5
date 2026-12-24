@@ -891,11 +891,13 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
     for s in (*COUNTED, "meta", "report", "notes"):
         if os.path.islink(os.path.join(out, s)):
             os.remove(os.path.join(out, s))      # what is written into the view must never land in an original
-    if not os.path.isfile(os.path.join(scan, "sessions.parquet")):
+    table, theirs, months = os.path.join(out, ".sessions.parquet"), os.path.join(scan, "sessions.parquet"), os.path.dirname(os.path.abspath(scan))
+    if not os.path.isfile(theirs):
         raise Stop(f"no {scan}/sessions.parquet: without it nobody knows which sessions run under a listed one")
-    table = os.path.join(out, ".sessions.parquet")
-    bring(os.path.join(scan, "sessions.parquet"), table, copy=True)     # relic-scan may write a new one at any moment
-    months = os.path.dirname(os.path.abspath(scan))
+    if late := [m for m, p in months_in(months).items() if os.stat(p).st_mtime_ns > os.stat(theirs).st_mtime_ns]:      # every run writes its tables last
+        raise Stop(f"relic-scan wrote {', '.join(late)} after its session table: its last run did not come to its end, or one is going on. So nobody knows yet "
+                   "which sessions run under a listed one, and which transcripts are gone. Run relic-scan run first")
+    bring(theirs, table, copy=True)     # relic-scan may write a new one at any moment
 
     def note() -> None:      # an id that is off the list now may come back
         if known:

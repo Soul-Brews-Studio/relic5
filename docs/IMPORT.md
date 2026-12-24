@@ -130,7 +130,8 @@ and offsite copy from before still hold what they held.
 
 - the list cannot be read, or its folder cannot be entered; it is a pipe; `RELIC5_SKIP_FILE` names a file that is not there;
 - a line is no session id, or the word is in the names of more than 20 sessions;
-- there is no session table: run `relic-scan run`;
+- there is no session table, or relic-scan wrote a month after it: its last run died before it came to its end (or one is going
+  on), and the table does not know yet who is new under a listed session. Run `relic-scan run`;
 - `~/.relic-scan` lacks a month in which a listed session wrote, or has no row of it there any more, or only what its subagents
   wrote: the index is a new one, and the transcript is gone. The parts, or the hub, still have such rows. Only relic-scan's month
   says which fork took messages along. `relic-scan run` does not make it again. Put the file back; or begin a new index and bring

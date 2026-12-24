@@ -371,6 +371,21 @@ def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
 
 
+def test_a_run_of_relic_scan_that_died(world):
+    """It had written the month, and not yet its tables: they know nothing of a new session under a listed one, and call a transcript there that is gone."""
+    e, src, scan, hub = world
+    listed(e)
+    assert push(e).returncode == 0
+    new = "0c0c0c0c-1111-4222-8333-444455556666"
+    parts(src, more=[row(f"{WORD} by a new one under it", new, D + "10:06:00.000Z")])
+    scanned_as_cut(src, scan)
+    for a in ([], ["-n"]):
+        refused(push(e, *a, died=True), "relic-scan wrote 2026-09, 2026-10 after its session table: its last run did not come to its end")
+    sessions(scan, session(MAIN), session(FORK), session(OTHER), session(new, parent_sid=MAIN, tier="subagent"))
+    r = push(e, died=True)                               # the table is the last one again
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and new not in str(everything(hub)), r.stderr
+
+
 def test_an_index_without_the_table_of_files(world):
     """The session table has to do then: it says which sessions have a transcript."""
     e, src, scan, hub = world
