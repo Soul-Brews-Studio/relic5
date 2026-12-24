@@ -9,6 +9,9 @@ import { cx } from "./ui";
 // the job lines of each lane; a run by hand is one too
 const VERBS = { index: ["index"], embed: ["embed", "index-vectors"] };
 
+// what waits beside the months (`also`), in a reader's words
+const NOTES: Record<string, string> = { memory: "memory notes", config: "settings", git: "git history", discord: "Discord messages", vault: "vault notes" };
+
 const Cmd = ({ children }: { children: ReactNode }) => <code className="rounded-md bg-deep px-1.5 py-0.5 font-mono text-xs whitespace-nowrap text-soft">{children}</code>;
 
 const took = (l: NonNullable<QueueLane["last"]>) => `${l.rc ? "failed after" : "took"} ${secs(l.seconds)}`;
@@ -37,7 +40,7 @@ function Row({ name, what, lane, job, waits, on, byHand }: {
           waits && <p className="m-0">{waits}; {on ? <span title={lane.next_at ? bkk(lane.next_at) : undefined}>{goesOn(lane.next_at)}</span> : <>it does not start by itself: <Cmd>{byHand}</Cmd></>}</p>}
         {lane.error && <p className="m-0 [overflow-wrap:anywhere] text-danger">{lane.error}</p>}
         <p className="m-0 text-xs text-muted" title={lane.last ? bkk(lane.last.at) : undefined}>
-          {lane.last ? `Last run ${ago(lane.last.at)}, ${took(lane.last)}${lane.last.texts != null ? `, ${num(lane.last.texts)} texts` : ""}` : "No run yet"}</p>
+          {lane.last ? `Last run ${ago(lane.last.at)}, ${took(lane.last)}${lane.last.texts != null ? `, ${num(lane.last.texts)} texts` : ""}` : "No run by the hub itself yet"}</p>
       </div>
     </li>
   );
@@ -48,12 +51,13 @@ export function QueueCard({ s }: { s: Status }) {
   if (!q || s.copy) return null;   // an older hub does not say; to a copy nothing comes
   const job = (verbs: string[]) => s.jobs.running.find(j => verbs.includes(j.verb));
   const index = job(VERBS.index), embed = job(VERBS.embed), months = q.index.months, pending = q.embed.pending ?? 0;
-  const busy = [q.index, q.embed].some(l => l.running || l.error) || index || embed || months.length || pending;
+  const parts = [...months.slice(0, 3), ...(months.length > 3 ? [`${months.length - 3} more`] : []), ...(q.index.also ?? []).map(k => NOTES[k] ?? k)];
+  const busy = [q.index, q.embed].some(l => l.running || l.error) || index || embed || parts.length || pending;
   if (!busy) {
     const last = ([["index", q.index.last], ["vectors", q.embed.last]] as const).flatMap(([k, l]) => l ? [`${k} ${ago(l.at)} (${took(l)})`] : []).join(", ");
     return <p className="m-0 mt-4 text-sm text-muted">Queue: nothing waits.{last && ` Last runs: ${last}.`}{!q.auto && " The hub does not index by itself: its loop is off."}</p>;
   }
-  const named = months.slice(0, 3).join(", ") + (months.length > 3 ? ` and ${months.length - 3} more` : "");
+  const named = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
   return (
     <section aria-labelledby="queue-title" className="mt-6 rounded-2xl border border-line bg-panel px-6 pt-5 pb-2">
       <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -62,7 +66,7 @@ export function QueueCard({ s }: { s: Status }) {
       </div>
       <ul className="m-0 list-none p-0">
         <Row name="Index" what="search by words" lane={q.index} job={index} on={q.auto} byHand="relic5 index"
-          waits={months.length > 0 && <>New parts in {named}{q.index.since && <span title={bkk(q.index.since)}>, waiting {secs((Date.now() - Date.parse(q.index.since)) / 1000)}</span>}</>} />
+          waits={parts.length > 0 && <>New {months.length ? "parts in " : ""}{named}{q.index.since && <span title={bkk(q.index.since)}>, waiting {secs((Date.now() - Date.parse(q.index.since)) / 1000)}</span>}</>} />
         <Row name="Embed" what="search by meaning" lane={q.embed} job={embed} byHand="relic5 embed"
           // a hub that indexes by itself need not embed by itself: without an embedder it only does when it says so
           on={q.auto && !!(q.embed.embedder || q.embed.next_at || q.embed.error)}

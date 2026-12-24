@@ -64,6 +64,18 @@ def test_a_failed_run_keeps_the_warning_with_its_error(root):
     assert len(w) == 2 and "its manifest; the hub's last index failed: no space left on the disk xx" in w[0] and len(w[0]) < 400
 
 
+def test_a_run_that_failed_after_its_manifests_is_a_warning_too(root):
+    """Nothing is stale then, and a process that was killed wrote no line in the job log."""
+    Parts(root).index(duckdb.connect(), log=lambda s: None)
+    waits(root, error="the index was stopped by signal 9")
+    said = [w for w in status(root)["warnings"] if "index failed" in w]
+    assert said == ["the hub's last index failed: the index was stopped by signal 9 (run relic5 index)"]
+    from relic5 import jobs
+    jobs.emit(root, {"job": "index-1", "verb": "index", "state": "error", "at": Q.utc(), "message": "OSError: disk full"})
+    said = [w for w in status(root)["warnings"] if "index failed" in w]   # once is enough
+    assert len(said) == 1 and said[0].startswith("last index failed at")
+
+
 def test_a_month_that_waits_twice_the_loops_time_is_a_warning(root, monkeypatch):
     since = Q.utc(time.time() - 7300)
     assert waits(root, since=since)[0] == \
@@ -103,8 +115,9 @@ def test_the_doctor_leaves_to_the_hub_what_the_hub_does_by_itself(root):
     assert hub(root) == {"index": ("ok", None), "vectors": ("ok", None)}
     Q.note(root, "embed", error="m6-ane does not answer")
     assert hub(root, error="no space left") == {"index": old, "vectors": by_hand}
-    for gone in ({"loop": None}, {"since": None}, {"since": Q.utc(time.time() - 7300)}):   # since None: nobody has looked at it
+    for gone in ({"loop": None}, {"since": Q.utc(time.time() - 7300)}):
         assert hub(root, **gone)["index"] == old
+    assert hub(root, since=None)["index"] == ("ok", None)   # pushed a moment ago: the loop has not looked yet
 
 
 def test_pending_still_names_the_months_without_a_warning(root, monkeypatch, capsys):

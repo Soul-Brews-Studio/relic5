@@ -139,7 +139,7 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
     # the hub indexes and embeds by itself (#442): what waits its turn there needs nobody (GlancePage.tsx `selfDone`)
     q = s.get("queue") or {}
     qi, qe = q.get("index") or {}, q.get("embed") or {}
-    indexes = bool(q.get("auto")) and not qi.get("error") and (not qi.get("months") or bool(qi.get("since"))) and \
+    indexes = bool(q.get("auto")) and not qi.get("error") and \
         not any(re.match(r"month \S+: parts newer", w) for w in s.get("warnings") or [])
     embeds = bool(q.get("auto")) and bool(qe.get("embedder")) and not qe.get("error")
     late = fts is not None and fts > HOUR and not copy and not indexes   # a copy's index is as old as the copy

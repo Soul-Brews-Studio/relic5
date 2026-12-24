@@ -26,10 +26,10 @@ const importOn = (m: string, { state }: MachineFresh) => m === "m5" ? "relic5 im
   (state !== "mismatch" && CHAIN[m]) || `ssh ${m} 'RELIC5_MACHINE=${m} ~/.local/bin/relic5 import'`;
 
 /** What the hub does by itself (#442) needs nobody while it goes well: `relic5 doctor` has the same rule. The hub's warning of
- *  a month that waits too long, and a month that its loop has not looked at, leave the index to its age. */
+ *  a month that waits too long leaves the index to its age. */
 function selfDone({ queue: q, warnings }: Status): { index: boolean; embed: boolean } {
   if (!q?.auto) return { index: false, embed: false };
-  return { index: !q.index.error && (!q.index.months.length || !!q.index.since) && !warnings.some(w => /^month \S+: parts newer/.test(w)),
+  return { index: !q.index.error && !warnings.some(w => /^month \S+: parts newer/.test(w)),
     embed: !!q.embed.embedder && !q.embed.error };
 }
 

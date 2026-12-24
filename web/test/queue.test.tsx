@@ -36,7 +36,9 @@ test("waiting: since when, and when it goes on", () => {
   expect(s).toContain("Embed|search by meaning|Waiting|31 texts have no vector yet, for m6-ane; |goes on in a moment|Last run 11 min ago, took 2 s, 25 texts|");
   expect(card(hub(queue({ ...waiting, next_at: at(-3) }, { pending: 1 })))).toContain("|goes on in a moment|");
   expect(card(hub(queue({ ...waiting, months: ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] })))).toContain("New parts in 2026-08, 2026-09, 2026-10 and 2 more");
-  expect(card(hub(queue({ ...waiting, since: null, last: null })))).toContain("|New parts in 2026-12; |goes on in 43 min|No run yet|");
+  expect(card(hub(queue({ ...waiting, also: ["memory", "git"] })))).toContain("New parts in 2026-12, memory notes and git history|, waiting 5 min|");
+  expect(card(hub(queue({ since: at(-5.5), also: ["config"], next_at: at(43.5) })))).toContain("|Waiting|New settings|, waiting 5 min|; |goes on in 43 min|");
+  expect(card(hub(queue({ ...waiting, since: null, last: null })))).toContain("|New parts in 2026-12; |goes on in 43 min|No run by the hub itself yet|");
 });
 
 test("running: the job's last progress line", () => {
@@ -95,7 +97,7 @@ test("the checks leave to the hub what the hub does by itself, and only that", (
   expect(page(hub(queue(waiting, p), three))).toContain("All in.");
   expect(levels(queue(waiting, p, false))).toEqual(byHand);
   expect(levels(queue({ ...waiting, error: "x" }, { ...p, error: "y" }))).toEqual(byHand);
-  expect(levels(queue({ ...waiting, since: null }, { ...p, embedder: null }))).toEqual(byHand);   // the loop has not looked at it
+  expect(levels(queue({ ...waiting, since: null }, { ...p, embedder: null }))).toEqual(["ok", undefined, "warning", "relic5 embed"]);   // pushed a moment ago
   expect(levels(queue(waiting, p), { warnings: ["month 2026-12: parts newer than its manifest; it waits since x"] }).slice(0, 2)).toEqual(byHand.slice(0, 2));
   expect(levels()).toEqual(["warning", "relic5 index --wait", "ok", undefined]);   // an older hub
 });

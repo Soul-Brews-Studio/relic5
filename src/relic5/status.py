@@ -85,7 +85,8 @@ def _sessions(root: str) -> int | None:
 def unindexed(queue: Json, now: float) -> list[str]:
     """One warning for each month whose new parts the hub will not index by itself soon, with the reason (#447). A month
     that only waits its turn is no warning: a lazy push may wait every() seconds, so twice that is too long, and never
-    less than 10 minutes, for a run needs its time too. A month that the loop has not looked at yet has no `since`."""
+    less than 10 minutes, for a run needs its time too. A month that the loop has not looked at yet has no `since`.
+    An index writes the manifests before the search tables: one that failed in between leaves no month, and is said too."""
     lane, why = queue["index"], None
     if not queue["auto"]:
         why = "the hub's index loop is " + ("not running" if QS.on() else "off (RELIC5_AUTO_INDEX=0)")
@@ -98,6 +99,8 @@ def unindexed(queue: Json, now: float) -> list[str]:
             waits = float("inf")
         if waits >= 2 * max(QS.every(), 300):
             why = f"it waits since {lane['since']}, longer than the hub's index loop should take"
+    if lane["error"] and not lane["months"]:
+        return [f"{why} (run relic5 index)"]
     return [f"month {m}: parts newer than its manifest; {why} (run relic5 index)" for m in lane["months"]] if why else []
 
 
@@ -214,7 +217,8 @@ def status(root: str, now: _datetime | None = None) -> Json:
     vectors = {"at": vs["at"], "pending": sum(v["pending"] for w in vs["models"].values() for v in w.values()) if vs["models"] else rows["text"],
                "models": vs["models"], "tables": {k: v["rows"] for k, v in fst.items() if k in live and k.startswith("vec_")}}
     queue = QS.view(p.root, stale, vectors["pending"])
-    warnings[:0] = unindexed(queue, now.timestamp() if now else time.time())
+    if stale or not any(w.startswith("last index failed") for w in warnings):   # the job log may have said it already
+        warnings[:0] = unindexed(queue, now.timestamp() if now else time.time())
     # freshness: how far behind each machine and each index is (imports are manual since 2026-10-26)
     fresh: Json = {"machines": fresh_machines, "fts": {"at": fts["at"]}, "vectors": {"at": vectors["at"]}}
     warnings += [f"machine {m}: {f['sync']}" for m, f in fresh_machines.items() if f.get("state") == "mismatch"]
