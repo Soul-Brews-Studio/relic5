@@ -144,15 +144,15 @@ class Notes:
         return sorted(rfs.glob(os.path.join(self.relic.parts.root, "parts", "*", "vault", "notes.parquet")))
 
     def src(self) -> str | None:
+        from .parts import note_rows
         files = self.files()
         if not files:
             return None
-        lst = ", ".join("'" + f.replace("'", "''") + "'" for f in files)
         return f"""(SELECT msgkey, any_value(title) AS title, any_value(path) AS path, any_value(section) AS section,
                           any_value(cat) AS cat, any_value(vault) AS vault, max(ts) AS ts,
                           string_agg(text, '' ORDER BY chunk) AS text
                    FROM (SELECT DISTINCT msgkey, chunk, title, path, section, cat, vault, ts, text
-                         FROM read_parquet([{lst}], union_by_name = true))
+                         FROM {note_rows(files)})
                    GROUP BY msgkey)"""
 
     def table(self) -> bool:

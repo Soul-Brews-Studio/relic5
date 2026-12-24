@@ -3,6 +3,10 @@
 To the hub a machine is a folder, `parts/<name>/`, that one computer pushes to. The hub never calls a machine. It knows
 two things: when the machine pushed last, and what the sync check of its last import said (`_sync.json`).
 
+A folder `parts/<name>-import/` is no machine: it came once, and nobody waits for more. `parts/<name>-kept-import/` is one of
+these. The hub makes it itself when `<name>` puts a session on its skip list, and it holds what the hub had of that session
+(docs/IMPORT.md, "Keep a session at home").
+
 ## What the hub makes of them
 
 The hub judges each machine once (`src/relic5/machines.py`): `relic5 status`, `freshness.machines.<name>.state`. The Home
@@ -87,7 +91,7 @@ computer that is gone but whose history you still want is an occasional machine,
 The three steps of docs/RETIRED.md, with `old` as the machine:
 
 1. **Stop it**: on the machine, remove whatever starts an import there (`launchctl bootout …`, `systemctl --user disable --now …`).
-2. **Keep it**: on the hub, move its folder, and its readings if it sent any. Never delete them.
+2. **Keep it**: on the hub, move its folder, its readings if it sent any, and what a skip list put aside. Never delete them.
 3. **Name what took its place**: another machine, or `"nothing: <reason>"`.
 
 Steps 2 and 3, on the hub:
@@ -97,6 +101,9 @@ a=~/relic5/attic/old-$(date +%Y%m%d); mkdir -p "$a"
 mv ~/relic5/parts/old "$a/parts"
 [ -e ~/relic5/readings/old.jsonl ] && mv ~/relic5/readings/old.jsonl "$a/readings.jsonl"
 [ -e ~/relic5/readings/sessions/old.jsonl ] && mv ~/relic5/readings/sessions/old.jsonl "$a/session-readings.jsonl"
+[ -e ~/relic5/parts/old-kept-import ] && mv ~/relic5/parts/old-kept-import "$a/kept-parts"
+[ -e ~/relic5/readings/old-kept-import.jsonl ] && mv ~/relic5/readings/old-kept-import.jsonl "$a/kept-readings.jsonl"
+[ -e ~/relic5/readings/sessions/old-kept-import.jsonl ] && mv ~/relic5/readings/sessions/old-kept-import.jsonl "$a/kept-session-readings.jsonl"
 relic5 seals --retire old --succeeded-by m5 --why "its homes moved to m5"
 relic5 index --wait
 relic5 index --vectors --wait

@@ -40,6 +40,8 @@ def _vaults(root: str) -> list[Json]:
     out: list[Json] = []
     for f in sorted(rfs.glob(os.path.join(root, "parts", "*", "meta", "vaults.json"))):
         machine = f.split(os.sep)[-3]
+        if machine.endswith("-kept-import"):     # skiplist.py: the machine's own list again, no copy on another one
+            continue
         try:
             vs = rfs.read_json(f).get("vaults", [])
         except (OSError, ValueError, AttributeError):
@@ -77,14 +79,14 @@ def _notes(relic: "Relic5", name: str, sections: tuple[str, ...], limit: int) ->
     files = rfs.glob(os.path.join(relic.parts.root, "parts", "*", "vault", "notes.parquet"))
     if not files:
         return []
-    lst = ", ".join("'" + f.replace("'", "''") + "'" for f in files)
+    from .parts import note_rows
     cond = " OR ".join("section = ? OR section LIKE ?" for _ in sections)
     params: list[object] = [name]
     for s in sections:
         params += [s, s + "/%"]
     rows = relic._rows(f"""SELECT any_value(title) AS title, any_value(path) AS path, any_value(section) AS section,
                               max(ts) AS ts, string_agg(text, '' ORDER BY chunk) AS text
-                           FROM (SELECT DISTINCT msgkey, chunk, title, path, section, ts, text FROM read_parquet([{lst}], union_by_name = true)
+                           FROM (SELECT DISTINCT msgkey, chunk, title, path, section, ts, text FROM {note_rows(files)}
                                  WHERE cat = ? AND ({cond}))
                            GROUP BY msgkey ORDER BY ts DESC LIMIT ?""", params + [limit * 3])
     seen: set[str] = set()

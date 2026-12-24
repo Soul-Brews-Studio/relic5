@@ -116,7 +116,7 @@ def status(root: str, now: _datetime | None = None) -> Json:
                                   now.timestamp() if now else time.time())
     away = {m for m, f in fresh_machines.items() if f.get("state") == "away"}
     for m in p.machines():
-        if m not in away and not rfs.isfile(os.path.join(p.dir, m, "meta", "sessions.parquet")):   # only its push brings it
+        if m not in away and not m.endswith("-kept-import") and not rfs.isfile(os.path.join(p.dir, m, "meta", "sessions.parquet")):   # only its push brings it
             warnings.append(f"machine {m}: no meta/sessions.parquet (sessions and repo filters miss it)")
     # an import is a one-off push, not a machine with a chain; a machine that is away cannot be updated now
     chained = {m: v for m, v in versions.items() if not m.endswith("-import") and m not in away}
@@ -201,7 +201,7 @@ def status(root: str, now: _datetime | None = None) -> Json:
     store, res = selfknow.store(p.root), selfknow.resources()
     warnings += [w.replace("on the hub", "on this machine (a copy of the hub)") if copy else w for w in selfknow.warnings(store, res)]
     from . import readings as RD
-    rfresh = RD.freshness(p.root, now)
+    rfresh = RD.freshness(p.root, now, sum(int((v.get("skipped") or {}).get("readings") or 0) for v in versions.values()))
     if not copy:
         warnings += rfresh["warnings"]
     q = selfknow.queries(p.root)

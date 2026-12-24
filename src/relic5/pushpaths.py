@@ -7,7 +7,8 @@ teaches the script a new thing to send, and say so in the README's Privacy secti
 
 Patterns are relative to the hub's data dir (`~/relic5` by default; the push's DEST is its `parts` folder). `*` is one
 path segment's characters, `**` any number of segments, `{machine}` the machine's name. Nothing outside this list is
-sent: not settings.json, .env*, *.pem, ~/.ssh, ~/.claude/.credentials*, the browser or any database.
+sent: not settings.json, .env*, *.pem, ~/.ssh, ~/.claude/.credentials*, the browser or any database. Of what the list
+allows, the sessions named in ~/.config/relic5/skip-sessions stay behind (skiplist.py).
 """
 import re
 
@@ -32,6 +33,10 @@ PUSH_PATHS: "tuple[tuple[str, str, str], ...]" = (
     ("logs/jobs.jsonl.d/*", "the same job events, one object each (S3 hubs)", "computed"),
     ("readings/{machine}.jsonl", "what the models made of each window", "~/.relic-extract/report"),
     ("readings/sessions/{machine}.jsonl", "one reading per session", "~/.relic-extract/report"),
+    # made on the hub from what it already had, when a session is put on the skip list (skiplist.py): nothing of it is sent
+    ("parts/{machine}-kept-import/**", "rows of a skipped session from before it was listed", "the hub's own copy"),
+    ("readings/{machine}-kept-import.jsonl", "readings of the same", "the hub's own copy"),
+    ("readings/sessions/{machine}-kept-import.jsonl", "readings of the same", "the hub's own copy"),
 )
 
 STREAMS = ("text", "thinking", "tools", "vault")   # the folders of ~/.relic-extract push may read
