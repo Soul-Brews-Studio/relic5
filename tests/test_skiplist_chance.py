@@ -18,8 +18,9 @@ def answer(sid, ts, text=SHORT):
     return {**row(text, sid, ts), "type": "user", "kind": "result"}
 
 
-def own(src, scan, *both, cut=()):
-    """OTHER with rows that repeat something of its own, and `both` in relic-scan's month. The parts of today have no answers of tools; `cut`: these are there."""
+def own(src, scan, *both, cut=(), said=()):
+    """OTHER with rows that repeat something of its own, and `both` in relic-scan's month. The parts of today have no answers of tools; `cut`: these are there.
+    `said`: what only the parts have."""
     call = [{**row("ls", OTHER, D + f"10:00:{s}.000Z"), "kind": "call", "name": "Bash", "call_id": "c1"} for s in (41, 46)]
     parts(src, more=[ALONE, SENT])
     tools = [row(f"{WORD} result", MAIN, D + "10:00:20.000Z"), row("a result", OTHER, D + "10:00:50.000Z"), *call]
@@ -27,6 +28,7 @@ def own(src, scan, *both, cut=()):
     pq(f"{src}/text/2026-09.parquet", COLS, [row("september", "e9e9e9e9-1", "2026-09-10T10:00:00.000Z")])      # so OTHER begins in October
     scanned_as_cut(src, scan, *call, SENT, *both)
     table(scan)
+    parts(src, more=[ALONE, SENT, *said])
     pq(f"{src}/tools/2026-10.parquet", COLS, [*tools, *cut])       # after the month, which would have them twice, once without their kind
 
 
@@ -72,17 +74,50 @@ def test_whoever_has_more_than_that_is_still_a_fork(world, more):
     assert nothing_of_it(hub) == [] and "sent once more" not in texts(hub / "relic5/parts/m5/text/2026-10.parquet")
 
 
+def remembered(known, *copies, own=()):
+    """What an earlier push wrote down about OTHER: moments at which it has something of the listed one."""
+    was = json.load(open(known))
+    held = was["held"][MAIN[:8]]
+    held["copies"] += [[OTHER, t] for t in copies]
+    held["own"] += [[r["ts"], hashlib.md5(r["text"].encode()).hexdigest()[:16]] for r in own]
+    held["forks"].append(OTHER)
+    json.dump(was, open(known, "w"))
+
+
 def test_the_parts_can_know_more_than_the_months(world):
-    """relic-scan has only the answers in common. A prompt that both have is in the parts alone: it was no chance, and the answers stay too."""
+    """relic-scan has only the answers in common. A prompt that both have is in the parts alone: it was no chance, and all that was held of it stays."""
     e, src, scan, hub = world
-    own(src, scan, answer(MAIN, T1), answer(OTHER, T1), cut=[answer(MAIN, T1), answer(OTHER, T1)])
+    ts = D + "10:02:30.000Z"
+    then = [row(f"{WORD} at another moment", MAIN, ts), row("in other words by now", OTHER, ts)]
     both = [row(f"{WORD} in the parts alone", s, T2) for s in (MAIN, OTHER)]
-    parts(src, more=[ALONE, SENT, *both])
+    own(src, scan, answer(MAIN, T1), answer(OTHER, T1), *then, cut=[answer(MAIN, T1), answer(OTHER, T1)], said=[*then, *both])
     listed(e)
     r = push(e)
     assert r.returncode == 0 and " forks=2 " in r.stdout and named(r), r.stdout + r.stderr
-    assert nothing_of_it(hub) == [] and "sent once more" not in texts(hub / "relic5/parts/m5/text/2026-10.parquet")
-    assert SHORT not in texts(hub / "relic5/parts/m5/tools/2026-10.parquet")
+    text, tools = (hub / f"relic5/parts/m5/{s}/2026-10.parquet" for s in ("text", "tools"))
+    assert nothing_of_it(hub) == [] and texts(text) == ["hello", "it began alone", "nobody knows whose", "the fork went on alone"] and texts(tools) == ["a result", "ls"]
+
+
+def test_what_an_earlier_push_held_stays_when_the_parts_know_more(world):
+    """Also a call of the listed one that nobody would know as such today: its first copy is the fork's."""
+    e, src, scan, hub = world
+    own(src, scan, answer(MAIN, T1), answer(OTHER, T1))
+    known = listed(e) + ".known"
+    assert push(e).returncode == 0 and all_of_other(hub)
+    remembered(known, T1, D + "10:00:41.000Z~call")
+    own(src, scan, answer(MAIN, T1), answer(OTHER, T1), said=[row(f"{WORD} in the parts alone", s, T2) for s in (MAIN, OTHER)])
+    r = push(e)
+    assert r.returncode == 0 and " forks=2 " in r.stdout and texts(hub / "relic5/parts/m5/tools/2026-10.parquet") == ["a result"], r.stdout + r.stderr
+
+
+def test_what_only_an_earlier_push_has_seen_is_no_chance(world):
+    e, src, scan, hub = world
+    own(src, scan, answer(MAIN, T1), answer(OTHER, T1))
+    known = listed(e) + ".known"
+    assert push(e).returncode == 0
+    remembered(known, T1, D + "09:45:00.000Z")          # of that moment nothing is here any more
+    r = push(e)
+    assert r.returncode == 0 and " forks=2 " in r.stdout and named(r) and nothing_of_it(hub) == [], r.stdout + r.stderr
 
 
 @pytest.mark.parametrize("more", [
@@ -95,12 +130,8 @@ def test_who_was_held_for_a_fork_by_an_earlier_push_is_let_go(world, more):
     own(src, scan, answer(MAIN, T1), answer(OTHER, T1), *more)
     known = listed(e) + ".known"
     assert push(e).returncode == 0
-    was = json.load(open(known))
-    held = was["held"][MAIN[:8]]
-    held["copies"] += [[OTHER, T1], [OTHER, D + "10:00:46.000Z~call"], *([OTHER, r["ts"]] for r in more if r["sid"] == OTHER)]      # as a push before #421 wrote it down
-    held["own"] += [[r["ts"], hashlib.md5(r["text"].encode()).hexdigest()[:16]] for r in more if r["sid"] == OTHER]
-    held["forks"].append(OTHER)
-    json.dump(was, open(known, "w"))
+    its = [r for r in more if r["sid"] == OTHER]
+    remembered(known, T1, D + "10:00:46.000Z~call", *(r["ts"] for r in its), own=its)      # as a push before #421 wrote it down
     r = push(e)
     assert r.returncode == 0 and " forks=1 " in r.stdout and not named(r) and nothing_of_it(hub) == [] and all_of_other(hub), r.stdout + r.stderr
     assert OTHER not in open(known).read()
