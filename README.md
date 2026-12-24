@@ -178,7 +178,7 @@ rows in m5's store, 2026-12-21), so earlier search results do not. Default searc
   the owner's hosts (#286).
 - `docs/PARTS.md`: the parquet files the hub reads (layout, columns, a minimal extractor), kept honest by
   `tests/test_parts_contract.py` (#277).
-- `docs/RESTORE.md`: the nightly backup and how to restore white.
+- `docs/RESTORE.md`: the backup, made by hand, and how to restore the hub.
 
 ## Next
 
