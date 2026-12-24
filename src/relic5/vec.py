@@ -42,7 +42,7 @@ BUILD_MIN = int(os.environ.get("RELIC5_VEC_BUILD_MIN", "1"))     # what goes in 
 # rows of 768. The open month is rebuilt after every embed: as long as it is smaller, it is not written to disk each time.
 FILE_MIN = int(os.environ.get("RELIC5_VEC_FILE_MIN", "1000000000"))
 BLOCK = 8192   # rows of vectors read from Lance at a time: 25 MB
-READ = 2048    # rows read from the file at a time, when a search reads it (Matrix._scores): 6 MB, which a processor's cache holds
+READ = 16_384  # rows read from the file at a time, when a search reads it (Matrix._scores): 50 MB. Each piece gives the interpreter's lock away twice
 
 
 class VecFilter(TypedDict, total=False):
@@ -299,10 +299,11 @@ class Matrix:
         return out
 
     def _in_memory(self) -> bool:
-        """Is all of the mapped file in memory at the moment? Asked of 256 of its pages, evenly spread: 0.4 ms."""
+        """Is all of the mapped file in memory at the moment? Asked of 256 of its pages, evenly spread: 0.4 ms. (Through `pythonapi`,
+        which keeps the interpreter's lock. A CDLL gives it away at each call, and beside a busy thread it comes back 5 ms later or more)"""
         import ctypes, mmap
         import numpy as np
-        ask, page, state = ctypes.CDLL(None).mincore, mmap.PAGESIZE, ctypes.c_char()
+        ask, page, state = ctypes.pythonapi.mincore, mmap.PAGESIZE, ctypes.c_char()
         return all(ask(ctypes.c_void_p(self.M.ctypes.data + int(i) * page), ctypes.c_size_t(page), ctypes.byref(state)) == 0 and state.value[0] & 1
                    for i in np.linspace(0, (self.M.nbytes - 1) // page, 256))
 
@@ -332,7 +333,7 @@ class Matrix:
             return path
         for old in glob.glob(glob.escape(path[:-4]) + ".*.tmp.f32"):   # a server that was stopped while it wrote leaves one
             pid = old.split(".")[-3]
-            if pid.isdigit() and not _alive(int(pid)):
+            if pid.isdigit() and (int(pid) == os.getpid() or not _alive(int(pid))):      # (in a container the next one has the same number)
                 os.remove(old)
         free = shutil.disk_usage(os.path.dirname(path)).free
         if free < 2 * size:

@@ -1,4 +1,4 @@
-import glob, json, math, os, random, shutil
+import glob, json, math, os, random, shutil, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -389,6 +389,38 @@ def test_the_vectors_are_read_block_by_block(held, tmp_path, monkeypatch):
     monkeypatch.setattr(lance.LanceDataset, "to_batches", lambda self, **kw: asked.append(kw) or scan(self, **kw))
     vec.Matrix(table)
     assert [(kw["offset"], kw["limit"]) for kw in asked if "vector" in kw["columns"]] == [(0, 300), (300, 300), (600, 300), (900, 300)]
+
+
+def test_asking_about_the_pages_keeps_the_interpreter(tmp_path, monkeypatch):
+    """Another thread computes meanwhile. Each time that the search lets it in, it may keep it waiting."""
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    mx, ticks, stop, was = vec.Matrix(vec_table(tmp_path, made_up(1000))), [0], threading.Event(), sys.getswitchinterval()
+
+    def busy():
+        while not stop.is_set():
+            ticks[0] += 1
+    other = threading.Thread(target=busy)
+    assert mx._in_memory() in (True, False)      # what it imports is there
+    sys.setswitchinterval(0.05)
+    try:
+        other.start()
+        time.sleep(0.2)
+        before = ticks[0]
+        mx._in_memory()
+        after = ticks[0]
+    finally:
+        stop.set()
+        sys.setswitchinterval(was)
+        other.join()
+    assert before > 0 and after == before
+
+
+def test_what_an_earlier_start_with_this_number_left_takes_no_room(tmp_path, monkeypatch):
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    table, own = vec_table(tmp_path, made_up(1000)), tmp_path / FILE.replace(".f32", f".{os.getpid()}.tmp.f32")      # in a container every start has the same pid
+    own.write_bytes(b"\0" * 100)
+    monkeypatch.setattr(vec.shutil, "disk_usage", lambda p: SimpleNamespace(free=0 if own.exists() else 10**12))
+    assert vec.Matrix(table).path == str(tmp_path / FILE) and not own.exists()
 
 
 def test_what_a_stopped_server_left_is_not_used(tmp_path, monkeypatch):
