@@ -663,7 +663,7 @@ class Relic5:
             raise NotFound("no sessions on the hub: push relic-scan's meta/sessions.parquet")
         link = parse_session_link(ident)   # relic5://session/<sid>[#<seq>]: the session; a #seq names a message of it, not another session
         ident = link[0] if link else ident
-        rows = self._rows(f"SELECT * FROM {meta} WHERE starts_with(sid, ?) ORDER BY tier <> 'main', last_ts DESC LIMIT 6", [ident])
+        rows = self._rows(f"SELECT * FROM {meta} WHERE starts_with(sid, ?) ORDER BY sid <> ?, tier <> 'main', last_ts DESC LIMIT 6", [ident, ident])   # a whole id is that session, also when another id begins with it
         if not rows:
             raise NotFound(f"no session {ident}")
         if len({r["sid"] for r in rows}) > 1 and rows[0]["sid"] != ident:
