@@ -338,7 +338,7 @@ def made_at(p, ts):
 
 @pytest.mark.skipif(not hasattr(os.stat(__file__), "st_birthtime"), reason="only a Mac says when a file was made")
 @pytest.mark.parametrize("it_is,asked", [("the one it was made from", False), ("a fork of what was scanned", False), ("a fork, and it has more", True), ("a fork, and it has a line without a time", True),
-                                         ("a fork, and a copy of it is there too", False), ("a fork of which only a subagent's file is there", True), ("a fork, and it is gone by now", True)])
+                                         ("a fork, and a copy of it is there too", False), ("a fork of which only a subagent's file is there", True), ("a fork, and it is gone by now", True), ("a fork on a disk that does not know", True)])
 def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_is, asked):
     """Somebody asks something in a fork of his session, deletes the fork, and lists it then. The old session is no fork of it: its file is older than
     every line in it. The file of a real fork is not older than what it took along; when all of that is known, there is nothing to ask either."""
@@ -346,13 +346,13 @@ def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_
     nobody(e, src)
     rows = [message(i, s) for i in range(9) for s in (MAIN, FORK)] + [row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z")]
     if it_is.endswith("has more"):
-        rows.append(row("HOMEBODIES later", FORK, D + "11:59:58.500Z"))
+        rows.append(row("HOMEBODIES later", FORK, D + "11:59:59.500Z"))
     if it_is.endswith("without a time"):
         rows.append({**row("HOMEBODIES later", FORK, D + "11:00:00.000Z"), "ts": None})
     pq(f"{src}/text/2026-10.parquet", COLS, [r for r in rows if r["ts"]])
     scanned(scan, rows)
     at = tmp_path / "x/projects/-p"
-    files = {at / f"{FORK}.jsonl": D + ("10:00:00" if it_is.endswith("made from") else "12:00:00")}
+    files = {at / f"{FORK}.jsonl": "1970-01-02T00:00:00" if it_is.endswith("not know") else D + ("10:00:00" if it_is.endswith("made from") else "12:00:00")}
     if it_is.endswith("there too"):
         files = {tmp_path / f"{n}/projects/-p/{FORK}.jsonl": D + t for n, t in (("a", "14:00:00"), ("x", "12:00:00"), ("z", "15:00:00"))}
     if it_is.endswith("file is there"):

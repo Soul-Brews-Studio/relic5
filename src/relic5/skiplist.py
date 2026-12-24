@@ -349,11 +349,13 @@ def begins(con: Any, path: str) -> list[dict[str, Any]]:
 
 
 def born(path: str) -> float:
-    """When this file was made: a transcript's with its first own message. Only a Mac says it. 0: nobody knows, or it is gone."""
+    """When this file was made: a transcript's right after its first own message. Only a Mac says it. 0: nobody knows (a disk that is not a Mac's
+    can say 1904 or 1970), or it is gone."""
     try:
-        return float(getattr(os.stat(path), "st_birthtime", 0))
+        t = float(getattr(os.stat(path), "st_birthtime", 0))
     except OSError:
         return 0
+    return t if t > 1577836800 else 0      # 2020: no transcript is that old
 
 
 def put_there(path: str) -> bool:
@@ -675,7 +677,7 @@ class View:
         if os.path.isfile(files):
             of = f"SELECT file_sid, path FROM {_pq(files)} WHERE file_sid IN (SELECT sid FROM kin) AND contains(parse_filename(path), file_sid)"      # (a subagent's is called otherwise)
             for sid, t in sorted((sid, t) for sid, p in con.execute(of).fetchall() if (t := born(p))):       # the first one of its files, if there are copies
-                con.execute("UPDATE kin SET made = ? WHERE sid = ? AND made = 0", [int(t * 1000) - 1000, sid])
+                con.execute("UPDATE kin SET made = ? WHERE sid = ? AND made = 0", [int(t * 1000) - 500, sid])      # its first line is a tenth of a second older
         for p in months:
             con.execute(f"CREATE OR REPLACE TEMP TABLE alone AS SELECT DISTINCT id, sid, known, made, ts, words FROM (SELECT sid, coalesce(ts, '') AS ts, {mark_of(columns(con, p))} AS words FROM {_pq(p)}) JOIN kin USING (sid) "
                         "WHERE words <> '' AND (ts, words, id) NOT IN (SELECT (ts, words, id) FROM own) AND (sid, ts, id) NOT IN (SELECT (sid, ts, id) FROM copies)")

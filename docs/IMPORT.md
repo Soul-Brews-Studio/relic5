@@ -136,19 +136,21 @@ and offsite copy from before still hold what they held.
   says which fork took messages along. `relic-scan run` does not make it again. Put the file back; or begin a new index and bring
   the rows of the old ones in: move `~/.relic-scan` away, `relic-scan run`, and `relic-scan carry` with the one that you moved and
   with the older one that has the month. (Do not carry into an index that goes on without the month: it would have less of the
-  other sessions there, and the push would take those rows off the hub.) If they are gone for good, say so once with `RELIC5_SKIP_LOST="2026-10"` before the command, and
-  list the forks of the session as well: nobody can find them any more. The word is remembered for that month of those sessions
-  (one that you give to a dry run is not, here and below).
+  other sessions there, and the push would take those rows off the hub.) If they are gone for good, say so once with
+  `RELIC5_SKIP_LOST="2026-10"` before the command, and list the forks of the session as well: nobody can find them any more. The
+  word is remembered for that month of those sessions (one that you give to a dry run is not, here and below).
   (Has relic-scan no month at all, then no word helps: move `~/.relic-scan` away and run `relic-scan run`);
 - a transcript of a listed session is gone, and somebody went on in a fork of it. That fork can have messages from after the last
-  `relic-scan run`, which look like its own. (A copy does not help, however new it is: in another home, or put in its place out
-  of a backup or by `bin/claude-sync`. Only a Mac can tell such a one from the first, and only until somebody goes on in it. A
-  transcript that was moved within its home is not gone.) The push names the fork: list it too. If you know that it has none of those,
-  `RELIC5_SKIP_LOST` with the id of the fork lets it go, without the messages that are known to be of the listed one. It can also
-  be the session from which the listed one was forked: let that go. (On a Mac there is no question then: the push sees that the
-  transcript is older than all of its lines.) A fork that
-  a push has seen while every transcript of the listed session was there is no question, nor one that has a message which somebody
-  wrote in such a fork: it was made from that one, and has no more of the listed session;
+  `relic-scan run`, which look like its own. The push names the fork: list it too. If you know that it has none of those,
+  `RELIC5_SKIP_LOST` with its id lets it go, without the messages that are known to be of the listed one. (It can also be the
+  session from which the listed one was forked: let that go.) A Mac knows when a file was made, and a fork's is made after the
+  lines that it takes along. So there the push asks only about a fork with a line that is older than its file and that nobody
+  knows, or whose own file is gone or was moved here from another machine. No question is a fork that a push has seen while every
+  transcript of the listed session was there, nor one that has a message which somebody wrote in such a fork: it was made from
+  that one, and has no more of the listed session.
+  A copy of the listed transcript does not help, however new it is: in another home, or put in its place out of a backup or by
+  `bin/claude-sync`. (Only a Mac can tell such a one from the first, and only until somebody goes on in it.) A transcript that was
+  moved within its home is not gone;
 - the hub knows sessions under a listed one that this machine has lost sight of. It names them: list them too;
 - it cannot write down who is held back, or what it wrote down is gone;
 - no python with DuckDB here or on the hub, or the hub is an `s3://` address.
@@ -160,7 +162,7 @@ every time (`unmatched=`), since it may be a typing error, or a session of which
 
 - Another machine or login with a copy of the transcript: each one that pushes needs the list too.
 - A session that a listed one started or prompted by a command (`claude -p`, `codex exec`, an agent in another pane). It has an
-  id of its own, and nothing in it says who began it. List it as well.
+  id of its own, and relic-scan does not write down who began it. List it as well.
 - The session that carries out its plan ("Yes, clear context and ..."): it begins with the whole plan. The push names it
   (`plans=`) and sends it. List it as well.
 - A Codex fork or sub-agent whose transcript was deleted before the first push with the list: only its first lines said whose
