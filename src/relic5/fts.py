@@ -16,17 +16,19 @@ current.json is never removed. Tokenizer settings are relic3's, as relic4 carrie
 src/relic4/embed.py FTS_SETTINGS, PR #6 @b399119): icu, no stemming, no stop words, max token 128.
 """
 import json, os, shutil, threading, time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import datetime
+from itertools import chain
 from typing import TYPE_CHECKING, TypedDict
 
 from .parts import LAYER_WHERE, Parts, sql_list, this_month
 from .types_ import Json
 from . import store as rfs
 
-if TYPE_CHECKING:   # for annotations only: duckdb and lancedb are loaded where they are used
+if TYPE_CHECKING:   # for annotations only: duckdb, pyarrow and lancedb are loaded where they are used
     import duckdb
     import lancedb.table
+    import pyarrow as pa
     from .vec import Matrix, VecFilter
 
 
@@ -62,6 +64,7 @@ HOME_SQL = (r"coalesce(nullif(regexp_extract(src_path, '^(.*/\.(?:claude|codex)[
             # ~/mba-claude-backup/-Users-nat-x, <repo>/accounts/2/projects/-home-nat-x
             r" nullif(regexp_extract(src_path, '^(/.*?)/(?:projects[^/]*/)?-(?:Users|home|opt|private|tmp|var|Volumes)-[^/]*/', 1), ''))")
 KEEP = 3
+BATCH = 65_536   # rows of a text table handed on at a time
 
 
 def tokens(text: str) -> list[str]:
@@ -268,31 +271,19 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
     for name, (layer, ms, sig) in plan.items():
         t = time.time()
         is_vec = layer.startswith("vec:")
-        sql = V.table_sql(parts, root, layer[4:], ms) if is_vec else _select(parts, layer, ms, con)
-        tab = con.execute(sql).arrow() if sql else None
-        if tab is not None and hasattr(tab, "read_all"):
-            tab = tab.read_all()
-        if tab is None or tab.num_rows == 0:
+        with _own(con, root) as q:   # closed before the text index is made
+            tb = _write(db, name, V.pieces(q, parts, root, layer[4:], ms) if is_vec else _rows(q, _select(parts, layer, ms, q)))
+        if tb is None:
             cur.pop(name, None)
             state[name] = {"sig": sig, "rows": 0, "built": gen}
             continue
-        if is_vec:
-            import pyarrow as pa
-            dim = len(tab.column("vector")[0].as_py())
-            i = tab.schema.get_field_index("vector")
-            flat = tab.column("vector").combine_chunks().flatten().cast(pa.float32())
-            tab = tab.set_column(i, "vector", pa.FixedSizeListArray.from_arrays(flat, dim))
-        from .schema import check as check_schema
-        bad = check_schema(name, tab.schema)   # every table against its class (schema.py) before it is published
-        if bad:
-            raise ValueError("index table does not match its schema: " + "; ".join(bad[:5]))
-        tb = db.create_table(name, tab, mode="overwrite")
+        rows = tb.count_rows()
         if not is_vec:
             tb.create_index("text", config=FTS(**FTS_SETTINGS), replace=True)
         cur[name] = f"{gen}/{name}.lance"
-        state[name] = {"sig": sig, "rows": tab.num_rows, "built": gen, "seconds": round(time.time() - t, 1)}
+        state[name] = {"sig": sig, "rows": rows, "built": gen, "seconds": round(time.time() - t, 1)}
         done.append(name)
-        log(f"fts {name}: {tab.num_rows:,} rows ({time.time() - t:.1f}s)")
+        log(f"fts {name}: {rows:,} rows ({time.time() - t:.1f}s)")
     # the other lane may have published meanwhile: merge on the newest files, keep only this lane's tables from us
     cur = {k: v for k, v in current(root).items() if (k.startswith("vec_")) != (lane == "vectors")} | {k: v for k, v in cur.items() if (k.startswith("vec_")) == (lane == "vectors")}
     if rfs.exists(state_p):
@@ -301,6 +292,37 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
         rfs.write_json(p, obj, indent=1)
     _prune(sd, cur)
     return done
+
+
+def _own(con: "duckdb.DuckDBPyConnection", root: str) -> "duckdb.DuckDBPyConnection":
+    """A DuckDB for one table, with the settings of `con`: it gives the memory of a finished query back only when it is
+    closed, and what comes after, the text index or the next table, takes as much again (#426)."""
+    import duckdb
+    names = ("memory_limit", "threads", "preserve_insertion_order", "temp_directory")
+    row = con.execute("SELECT " + ", ".join(f"current_setting('{n}')" for n in names)).fetchone()
+    assert row is not None   # a SELECT without a FROM always answers one row
+    have = dict(zip(names, row))
+    if have["temp_directory"]:   # two of them must not write in the same folder
+        have["temp_directory"] += "-table"
+    return rfs.duck(duckdb.connect(config=have), root)
+
+
+def _rows(con: "duckdb.DuckDBPyConnection", sql: str | None) -> "Iterator[pa.RecordBatch]":
+    if sql:
+        yield from con.execute(sql).to_arrow_reader(BATCH)
+
+
+def _write(db: "lancedb.DBConnection", name: str, batches: "Iterator[pa.RecordBatch]") -> "lancedb.table.Table | None":
+    """One table from its rows, written as they come: they are not held (#426). None when there are none."""
+    import pyarrow as pa
+    from .schema import check as check_schema
+    first = next(batches, None)
+    if first is None:
+        return None
+    bad = check_schema(name, first.schema)   # every table against its class (schema.py) before it is published
+    if bad:
+        raise ValueError("index table does not match its schema: " + "; ".join(bad[:5]))
+    return db.create_table(name, pa.RecordBatchReader.from_batches(first.schema, chain([first], batches)), mode="overwrite")
 
 
 def _prune(sd: str, cur: dict[str, str]) -> None:

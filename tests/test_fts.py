@@ -40,6 +40,37 @@ def test_rebuild_only_what_changed(built):
     assert fts.build(root, con, log=lambda s: None) == ["prose_open"]   # the sealed months are not touched
 
 
+def test_a_tables_duckdb_is_closed_before_its_text_index_is_made(root, monkeypatch):
+    """It gives a finished query's memory back only then (#426)."""
+    from lancedb.table import LanceTable
+    con, own, seen, indexed = duckdb.connect(config={"memory_limit": "512MiB", "threads": 3, "temp_directory": f"{root}/spill"}), fts._own, [], []
+    Parts(root).index(con, log=lambda s: None)
+    monkeypatch.setattr(fts, "_own", lambda c, r: seen.append(own(c, r)) or seen[-1])
+    asked = lambda c: c.execute("SELECT current_setting('memory_limit'), current_setting('threads'), current_setting('temp_directory')").fetchone()
+    rows, make = fts._rows, LanceTable.create_index
+    monkeypatch.setattr(fts, "_rows", lambda c, sql: indexed.append(asked(c)) or rows(c, sql))
+
+    def create_index(self, *a, **k):
+        with pytest.raises(duckdb.ConnectionException):
+            seen[-1].execute("SELECT 1")
+        indexed.append(self.name)
+        return make(self, *a, **k)
+    monkeypatch.setattr(LanceTable, "create_index", create_index)
+    done = fts.build(root, con, log=lambda s: None)
+    was = asked(con)   # the same limits, and a folder of its own
+    assert done and [x for x in indexed if x in done] == done and {x for x in indexed if x not in done} == {(was[0], was[1], f"{root}/spill-table")}
+    assert was[2] == f"{root}/spill"
+
+
+def test_a_table_with_a_wrong_column_is_not_made(built, monkeypatch):
+    root, _ = built
+    before, rows = fts.current(root), fts._rows
+    monkeypatch.setattr(fts, "_rows", lambda c, sql: rows(c, sql and f"SELECT * EXCLUDE (role), 1 AS role FROM ({sql})"))
+    with pytest.raises(ValueError, match="does not match its schema.*role"):
+        fts.build(root, duckdb.connect(), log=lambda s: None, force=True)
+    assert fts.current(root) == before
+
+
 def test_bm25_thai_and_fold(built):
     root, _ = built
     r = Relic5(root, duckdb.connect())

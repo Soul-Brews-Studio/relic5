@@ -24,10 +24,11 @@ from .parts import Parts, sql_list
 from .types_ import Json
 from . import store as rfs
 
-if TYPE_CHECKING:   # for annotations only: numpy, duckdb and lancedb are loaded where they are used
+if TYPE_CHECKING:   # for annotations only: numpy, duckdb, pyarrow and lancedb are loaded where they are used
     import duckdb
     import lancedb.table
     import numpy as np
+    import pyarrow as pa
     from numpy.typing import NDArray
 
 VDIR = "vectors"
@@ -41,7 +42,8 @@ BUILD_MIN = int(os.environ.get("RELIC5_VEC_BUILD_MIN", "1"))     # what goes in 
 # From this many bytes of vectors on, a table's are mapped from a file and not held in memory (Matrix): 1 GB is 325,000
 # rows of 768. The open month is rebuilt after every embed: as long as it is smaller, it is not written to disk each time.
 FILE_MIN = int(os.environ.get("RELIC5_VEC_FILE_MIN", "1000000000"))
-BLOCK = 8192   # rows of vectors read from Lance at a time: 25 MB
+PIECE = 65_536   # rows of a vector table made at a time (pieces): 200 MB of vectors
+BLOCK = 8192   # rows of vectors read at a time, from Lance or from the shards: 25 MB
 READ = 16_384  # rows read from the file at a time, when a search reads it (Matrix._scores): 50 MB. Each piece gives the interpreter's lock away twice
 
 
@@ -98,15 +100,8 @@ def slug(model: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", model.lower()).strip("_")
 
 
-def vectors_sql(root: str, model: str) -> str | None:
-    """One vector per key: shards may overlap (relic4: read them as any_value ... GROUP BY key)."""
-    fs = shards(root, model)
-    return f"(SELECT key, any_value(vector) AS vector FROM read_parquet({sql_list(fs)}) GROUP BY key)" if fs else None
-
-
 def keys_sql(root: str, model: str) -> str | None:
-    """The keys that have a vector, and nothing else: for anti-joins and counts. vectors_sql carries the vectors through its
-    GROUP BY; these callers only fit a 6 GB hub cap today because DuckDB drops the unused column (#347)."""
+    """The keys that have a vector, and nothing else: for joins and counts, which then hold no vectors (#347)."""
     fs = shards(root, model)
     return f"(SELECT DISTINCT key FROM read_parquet({sql_list(fs)}))" if fs else None
 
@@ -197,21 +192,55 @@ def write_marks(root: str, con: "duckdb.DuckDBPyConnection", published: bool) ->
 
 
 def table_sql(parts: Parts, root: str, model: str, months: Collection[str]) -> str | None:
-    """Folded prose text rows of some months joined to their vectors (rows with no vector are left out)."""
-    src, have = text_sql(parts, months), vectors_sql(root, model)
+    """Folded prose text rows of some months, those that have a vector, in the table's order. Without the vectors: pieces adds them."""
+    src, have = text_sql(parts, months), keys_sql(root, model)
     if src is None or have is None:
         return None
-    # the window (one row per msgkey+chunk, every machine holding it) runs on the text rows alone: carried through a
-    # window, the 1,024 floats of each vector held the whole table in memory, past the index's memory_limit (white,
-    # 2026-10-25: OOM at 7.4 GiB). The vectors join the deduplicated rows after it.
-    return f"""SELECT w.uid, w.* EXCLUDE (uid, rn, machine, chars), v.vector::FLOAT[] AS vector, w.chars FROM (
+    return f"""SELECT w.uid, w.* EXCLUDE (uid, rn, machine, chars), w.chars FROM (
                SELECT msgkey || CASE WHEN chunk > 0 THEN ':' || chunk ELSE '' END AS uid, t.*, 'prose' AS layer,
                  NULL::VARCHAR AS title, length(t.text) AS chars,
                  list(machine) OVER (PARTITION BY msgkey, chunk ORDER BY machine
                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS machines,
                  row_number() OVER (PARTITION BY msgkey, chunk ORDER BY machine) AS rn
                FROM {src} t WHERE length(t.text) >= {BUILD_MIN}) w
-               JOIN {have} v USING (key) WHERE w.rn = 1 ORDER BY w.ts, w.msgkey, w.chunk"""
+               WHERE w.rn = 1 AND w.key IN {have} ORDER BY w.ts, w.msgkey, w.chunk"""
+
+
+def pieces(con: "duckdb.DuckDBPyConnection", parts: Parts, root: str, model: str, months: Collection[str]) -> "Iterator[pa.RecordBatch]":
+    """A vector table's rows in their order, PIECE at a time at most. The shards are read once for each piece, and only
+    that piece's vectors are held. One query for the whole table held every vector of every shard, in a GROUP BY that
+    cannot spill, and then the table twice: more than 7 GB for 207,000 rows (#426). Sets the threads of `con`."""
+    sql = table_sql(parts, root, model, months)
+    if sql is None:
+        return
+    vectors = f"read_parquet({sql_list(shards(root, model))})"
+    with con.cursor() as text, con.cursor() as look:   # the rows are still being read while their vectors are looked up
+        one = look.execute(f"SELECT len(vector) FROM {vectors} LIMIT 1").fetchone()
+        for i, rows in enumerate(text.execute(sql).to_arrow_reader(PIECE)):
+            if i == 0:   # the rows are sorted now. In a look-up each thread unpacks 300 MB of a large shard: one takes 2.8 s, two take 2.4 s
+                look.execute("SET threads = least(current_setting('threads'), 2)")
+            yield _with_vectors(look, vectors, rows, one[0] if one else 0)
+
+
+def _with_vectors(look: "duckdb.DuckDBPyConnection", vectors: str, rows: "pa.RecordBatch", dim: int) -> "pa.RecordBatch":
+    """Rows of table_sql and their vectors, as the vector table has them."""
+    import numpy as np
+    import pyarrow as pa
+    out, found = np.empty((rows.num_rows, dim), dtype=np.float32), np.zeros(rows.num_rows, dtype=bool)
+    look.register("piece", pa.table({"key": rows.column("key"), "nr": np.arange(rows.num_rows)}))
+    for b in look.execute(f"SELECT nr, vector::FLOAT[] AS vector FROM {vectors} JOIN piece USING (key)").to_arrow_reader(BLOCK):
+        nr, v = b.column(0).to_numpy(), b.column(1)
+        if (v.value_lengths().to_numpy(zero_copy_only=False) != dim).any():
+            raise ValueError(f"vectors of different lengths: {dim} and others")
+        out[nr] = v.flatten().to_numpy().reshape(-1, dim)   # shards may overlap: one of a key's vectors, whichever comes last
+        found[nr] = True
+    if not found.all():
+        raise ValueError(f"{(~found).sum()} rows without their vector: a shard went away during the build")
+    i = rows.schema.get_field_index("chars")   # the vector stands before it
+    cols, names = list(rows.columns), list(rows.schema.names)
+    cols.insert(i, pa.FixedSizeListArray.from_arrays(pa.array(out.reshape(-1)), dim))
+    names.insert(i, "vector")
+    return pa.RecordBatch.from_arrays(cols, names=names)
 
 
 def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, n: int = 200) -> list[Json]:
@@ -225,8 +254,8 @@ def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT
                            FROM (SELECT key, text FROM {src} WHERE length(text) >= {MIN_CHARS}) t
                            GROUP BY key USING SAMPLE reservoir({int(n)} ROWS) REPEATABLE (23)""").fetchall()
     keys = [k for k, _ in rows]
-    # filter the keys BEFORE the GROUP BY: vectors_sql groups every shard first, which held all ~1.16 M vectors in the
-    # hash table and ran the hub out of memory (white, 2026-10-29: OOM at 5.6 of 5.5 GiB, /probe answered 500)
+    # filter the keys BEFORE the GROUP BY: grouping every shard first held all ~1.16 M vectors in the hash table and ran
+    # the hub out of memory (white, 2026-10-29: OOM at 5.6 of 5.5 GiB, /probe answered 500)
     vec = dict(con.execute(f"""SELECT key, any_value(vector) AS vector FROM read_parquet({sql_list(fs)})
                                WHERE key IN (SELECT unnest(?)) GROUP BY key""", [keys]).fetchall())
     return [{"key": k, "text": t, "vector": list(vec[k])} for k, t in rows if k in vec]

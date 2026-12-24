@@ -34,6 +34,15 @@ def test_start_value_flag_then_env_then_file_then_default(cfg, monkeypatch):
     assert hubmem.at_start("14gb") == ("14GB", "--duck-mem")
 
 
+@pytest.mark.parametrize("memory, cap", [(8, "2147MB"), (16, "4294MB"), (64, "8000MB")])
+def test_an_index_run_takes_at_most_a_quarter_of_the_machine(monkeypatch, memory, cap):
+    monkeypatch.setattr("os.sysconf", {"SC_PAGE_SIZE": 16384, "SC_PHYS_PAGES": memory * 2**30 // 16384}.__getitem__)
+    assert hubmem.for_index() == cap
+    assert duckdb.connect(config={"memory_limit": cap})
+    monkeypatch.setenv("RELIC5_DUCK_MEM", "3GB")
+    assert hubmem.for_index() == "3GB"
+
+
 def test_change_live_and_saved_only_from_a_tokenless_door(cfg):
     con = duckdb.connect(config={"memory_limit": "6GB"})
     before = hubmem.current(con)
