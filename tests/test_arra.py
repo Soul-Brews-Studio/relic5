@@ -56,6 +56,21 @@ def test_studio_reads_the_shapes_it_expects(client):
     assert client.post("/arra/api/learn", json={"pattern": "x"}, headers=H).status_code == 403   # read-only
 
 
+def test_a_note_that_two_machines_hold_is_read_where_it_is_newest(root, client):
+    """One folder on two machines gives one msgkey. Two versions of a note, or one text with two times, were read chunk by chunk as one text (#402)."""
+    from conftest import write_parquet
+    import os
+    hub = {"msgkey": "n1", "cat": "neo-oracle", "vault": "neo", "section": "memory/learnings", "path": "memory/learnings/hub.md", "title": "hub", "ts": "2026-10-23T00:00:00Z"}
+    day = {**hub, "msgkey": "n2", "section": "memory/retrospectives", "path": "memory/retrospectives/day.md", "title": "day", "ts": "2026-10-01T00:00:00Z"}
+    write_parquet(os.path.join(root, "parts/white/vault/notes.parquet"), NOTE_COLS, [
+        {**hub, "key": "w0", "chunk": 0, "text": "the hub keeps every session"}, {**hub, "key": "w1", "chunk": 1, "text": " and every note"},
+        {**day, "key": "k2", "chunk": 0, "text": "what went well on the hub"}])
+    read = lambda path: client.get(f"/arra/api/file?path={path}", headers=H).text
+    assert read("memory/learnings/hub.md") == "the hub keeps every session and every note"
+    assert read("memory/retrospectives/day.md") == "what went well on the hub"
+    assert client.get("/arra/api/stats", headers=H).json()["total"] == 3
+
+
 def test_studio_origin_is_let_in_and_others_are_not(client):
     pre = client.options("/arra/api/stats", headers={"Origin": STUDIO, "Access-Control-Request-Method": "GET"})
     assert pre.status_code == 204 and pre.headers["access-control-allow-origin"] == STUDIO
