@@ -73,6 +73,13 @@ def _alive(pid: int) -> bool:
         return True
 
 
+def died(e: JobEvent | Json) -> bool:
+    """Whether the process of an open job is gone, though it wrote no last line. Known for this machine's own only. A shell
+    script gives the short name of its host."""
+    here = socket.gethostname().split(".")[0]
+    return str(e.get("host")).split(".")[0] == here and isinstance(e.get("pid"), int) and not _alive(e["pid"])
+
+
 _last_done: dict[tuple[str, str], tuple[int, JobEvent | None]] = {}   # (log, verb) -> (log size when found, event)
 
 

@@ -5,8 +5,8 @@ import pytest
 
 from relic5 import queuestate as Q
 
-KEYS = {"index": {"months", "also", "since", "running", "next_at", "last", "error"},
-        "embed": {"pending", "embedder", "running", "next_at", "last", "error"}}
+KEYS = {"index": {"months", "also", "since", "running", "next_at", "last", "error", "held"},
+        "embed": {"pending", "failed", "embedder", "running", "next_at", "last", "error", "held"}}
 
 
 def dead_pid():
@@ -41,12 +41,23 @@ def test_a_note_keeps_the_other_fields_and_the_other_lane(tmp_path):
     Q.note(root, "index", last={"at": Q.utc(0), "seconds": 18.4, "rc": 0}, worker=None)
     v = Q.view(root, ["2026-12"], 31)
     assert v["index"] == {"months": ["2026-12"], "also": [], "since": "2026-12-24T09:25:16Z", "running": False, "next_at": "2026-12-24T10:25:51Z",
-                          "last": {"at": "1970-01-01T00:00:00Z", "seconds": 18.4, "rc": 0}, "error": None}
+                          "last": {"at": "1970-01-01T00:00:00Z", "seconds": 18.4, "rc": 0}, "error": None, "held": None}
     assert v["embed"]["embedder"] == "m6-ane" and v["embed"]["pending"] == 31 and v["embed"]["error"] == "m6-ane does not answer"
     Q.note(root, "index", loop=None, error="an old one")   # the loop is off: its last error is nobody's any more
     assert Q.view(root, ["2026-12"], 31)["index"]["error"] is None and Q.view(root, [], 31)["embed"]["error"] is None
     done = Q.view(root, [], 0)   # nothing waits: no time since when, none when it goes on
     assert done["index"]["since"] is None and done["index"]["next_at"] is None
+
+
+def test_an_index_that_went_down_with_its_server_is_an_error_until_the_next_one(tmp_path):
+    """The manifests may be new and the search tables not: no month waits, the counts agree, and a search is old."""
+    root = str(tmp_path)
+    Q.note(root, "index", loop=os.getpid(), fails=1, worker=os.getpid(), error=None)
+    assert Q.view(root, [], 0)["index"]["error"] is None   # it runs
+    Q.note(root, "index", worker=dead_pid())
+    assert "stopped before its end" in Q.view(root, [], 0)["index"]["error"]
+    Q.note(root, "index", worker=None, fails=0)
+    assert Q.view(root, [], 0)["index"]["error"] is None
 
 
 def test_a_run_whose_process_died_is_not_running(tmp_path):

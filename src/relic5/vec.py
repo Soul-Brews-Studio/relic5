@@ -123,18 +123,19 @@ def text_sql(parts: Parts, months: Collection[str] | None = None) -> str | None:
                WHERE text IS NOT NULL AND text <> '')"""
 
 
+def notes_sql(root: str) -> str | None:
+    """The memory notes (index/_memory/notes.parquet, key = the note's msgkey): each gets its own vector too, so the
+    Knowledge page can place notes by meaning (Nat, 2026-10-24: "vectorized (individual) vector visualize")."""
+    mem = os.path.join(root, "index", "_memory", "notes.parquet")
+    return f"(SELECT key, ts, text FROM read_parquet({sql_list([mem])}) WHERE text IS NOT NULL AND text <> '')" if rfs.exists(mem) else None
+
+
 def missing(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, limit: int = 1000, prefix: str = "",
             max_chars: int = 6000) -> Json:
     """Keys of the prose text stream with no vector yet, newest first (the open month first), one row per key.
     prefix: only keys starting with it, so two workers (m5, gb300) can take disjoint slices."""
-    import os
-    parts = Parts(root)
-    src = text_sql(parts)
-    # the memory notes too (index/_memory/notes.parquet, key = the note's msgkey): each note gets its own vector, so the
-    # Knowledge page can place notes by meaning (Nat, 2026-10-24: "vectorized (individual) vector visualize")
-    mem = os.path.join(root, "index", "_memory", "notes.parquet")
-    if rfs.exists(mem):
-        notes = f"(SELECT key, ts, text FROM read_parquet('{mem.replace(chr(39), chr(39) * 2)}') WHERE text IS NOT NULL AND text <> '')"
+    src = text_sql(Parts(root))
+    if notes := notes_sql(root):
         src = f"(SELECT key, ts, text FROM {src} UNION ALL SELECT * FROM {notes})" if src else notes
     if src is None:
         return {"model": model, "rows": [], "pending": 0}
@@ -177,8 +178,9 @@ def write_marks(root: str, con: "duckdb.DuckDBPyConnection", published: bool) ->
     """Write index/_search/vectors.json: per model and machine the watermark and how many chunks have no vector.
     The vector lane (published=True) moves "at", the time vectors were last published. The fast lane recounts after
     every push (published=False, about 1 s), so pending grows as new messages land instead of reading 0 until the
-    next embed; "counted_at" says when the count was taken."""
-    import json, os, time
+    next embed; "counted_at" says when the count was taken. "notes" is how many memory notes have no vector of the default
+    model: they are of no machine's messages, and the hub's own embedding has to see them (autoembed.py)."""
+    import json, time
     from .fts import search_dir
     p = os.path.join(search_dir(root), "vectors.json")
     try:
@@ -186,8 +188,10 @@ def write_marks(root: str, con: "duckdb.DuckDBPyConnection", published: bool) ->
     except (OSError, ValueError, AttributeError):
         old = None
     marks = {m: watermarks(root, con, m) for m in models(root)}
+    notes, have = notes_sql(root), keys_sql(root, DEFAULT)
+    one = con.execute(f"SELECT count(DISTINCT key) FROM {notes} WHERE key NOT IN (SELECT key FROM {have})").fetchone() if notes and have else None
     now = time.strftime("%FT%T%z")
-    rfs.write_json(p, {"at": now if published else old, "counted_at": now, "models": marks}, indent=1)
+    rfs.write_json(p, {"at": now if published else old, "counted_at": now, "models": marks, "notes": one[0] if one else 0}, indent=1)
     return marks
 
 
@@ -269,8 +273,9 @@ def _with_vectors(look: "duckdb.DuckDBPyConnection", vectors: str, rows: "pa.Rec
     return pa.RecordBatch.from_arrays(cols, names=names)
 
 
-def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, n: int = 200, few: bool = False) -> list[Json]:
-    """n random text chunks (>= MIN_CHARS) with their stored vector: a parity probe for another engine. The sample is of all
+def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT, n: int = 200, few: bool = False,
+               chars: int | None = None) -> list[Json]:
+    """n random text chunks (>= `chars`, else MIN_CHARS) with their stored vector: a parity probe for another engine. The sample is of all
     texts, so where few of them have a vector it may hold none that has one; few=True samples only those that have (#444)."""
     src, fs = text_sql(Parts(root)), shards(root, model)
     if src is None or not fs:
@@ -279,7 +284,7 @@ def probe_rows(root: str, con: "duckdb.DuckDBPyConnection", model: str = DEFAULT
     # the sample is taken from the rows that pass the length filter: USING SAMPLE runs right after FROM, before the
     # WHERE, and the filter sat in the WHERE, so n=200 gave 132 rows on a 1.5 M chunk hub (2026-12-18)
     rows = con.execute(f"""SELECT key, any_value(substr(text, 1, 6000)) AS text
-                           FROM (SELECT key, text FROM {src} WHERE length(text) >= {MIN_CHARS}{those}) t
+                           FROM (SELECT key, text FROM {src} WHERE length(text) >= {MIN_CHARS if chars is None else int(chars)}{those}) t
                            GROUP BY key USING SAMPLE reservoir({int(n)} ROWS) REPEATABLE (23)""").fetchall()
     keys = [k for k, _ in rows]
     # filter the keys BEFORE the GROUP BY: grouping every shard first held all ~1.16 M vectors in the hash table and ran

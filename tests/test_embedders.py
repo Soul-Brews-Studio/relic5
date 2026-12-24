@@ -32,6 +32,9 @@ class Server(ThreadingHTTPServer):
         self.url = f"http://127.0.0.1:{self.server_port}"
         threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
 
+    def handle_error(self, *_):   # an answer() that raises is a server that breaks off: no traceback for it
+        pass
+
     def texts(self):
         return [t for _, body in self.seen for t in body["input"]]
 
@@ -452,6 +455,16 @@ def test_a_store_where_few_texts_have_a_vector_is_enough_to_compare(serve, tmp_p
     assert run("add", "good", serve().url, "--model", "m", "--root", root) == 0
     assert E.embedders()[0]["parity"]["n"] == 12
     assert run("add", "bad", serve(lambda ts: [vector(t, "x") for t in ts]).url, "--model", "m", "--root", root) == 3
+
+
+def test_a_store_with_short_texts_only_can_be_compared(serve, tmp_path):
+    root = str(tmp_path / "short")
+    rows = [row(f"short {i}", f"2026-10-02T10:00:{i:02d}.000Z") for i in range(3)]
+    write_parquet(os.path.join(root, "parts/m5/text/2026-10.parquet"), COLS, rows)
+    from relic5 import autoembed as M
+    E.add("a", serve().url, "m", root)
+    M._publish(root, E.embedders()[0], [(r["key"], vector(r["text"])) for r in M._missing(root, set())[0]])
+    assert E.check(E.embedders()[0], root)["parity"]["n"] == 3
 
 
 def test_a_store_that_cannot_be_read_is_said_in_a_sentence(serve, tmp_path, capsys, monkeypatch):

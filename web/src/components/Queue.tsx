@@ -38,6 +38,7 @@ function Row({ name, what, lane, job, waits, on, byHand, note }: {
       <div className="col-span-2 min-w-0 text-sm text-soft md:col-span-1">
         {running ? <p className="m-0 truncate font-mono text-xs leading-[21px]" title={progress(job)}>{progress(job)}</p> :
           waits && <p className="m-0">{waits}; {on ? <span title={lane.next_at ? bkk(lane.next_at) : undefined}>{goesOn(lane.next_at)}</span> : <>it does not start by itself: <Cmd>{byHand}</Cmd></>}</p>}
+        {!running && waits && lane.held && <p className="m-0">{lane.held}</p>}
         {lane.error && <p className="m-0 [overflow-wrap:anywhere] text-danger">{lane.error}</p>}
         {note && <p className="m-0">{note}</p>}
         <p className="m-0 text-xs text-muted" title={lane.last ? bkk(lane.last.at) : undefined}>

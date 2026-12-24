@@ -1,5 +1,5 @@
 """hubmem.py (#306): the hub's DuckDB memory cap, set from the CLI or MCP, saved for the next start."""
-import json
+import json, os
 
 import duckdb
 import pytest
@@ -76,3 +76,21 @@ def test_api_read_with_a_token_change_refused_with_a_token(root):
     assert c.post("/api/duck-mem", json={"memory_limit": "8GB"}, headers=h).status_code == 400   # no X-Relic5-Request
     r = c.post("/api/duck-mem", json={"memory_limit": "8GB"}, headers=h | {"X-Relic5-Request": "1"})
     assert r.status_code == 403 and "not with a token" in r.json()["error"]
+
+
+def test_the_memory_that_has_to_be_free_before_the_hub_indexes_by_itself(tmp_path, monkeypatch):
+    monkeypatch.setattr(hubmem, "CONFIG", str(tmp_path / "hub.json"))
+    monkeypatch.delenv("RELIC5_AUTO_INDEX_FREE", raising=False)
+    assert hubmem.index_free() is None   # nobody asked for it
+    hubmem.put("index_free", "6GB")
+    assert hubmem.index_free() == 6 * 2**30
+    monkeypatch.setenv("RELIC5_AUTO_INDEX_FREE", "512 MB")
+    assert hubmem.index_free() == 512 * 2**20
+    monkeypatch.setenv("RELIC5_AUTO_INDEX_FREE", "a lot")
+    assert hubmem.index_free() is None
+
+
+def test_what_a_new_process_can_have_is_some_and_not_all():
+    total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    have = hubmem.available()
+    assert have is not None and 0 < have <= total

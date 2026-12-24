@@ -13,6 +13,23 @@ Measured 2026-10-29 on m5 (Apple M5 Max) and gb300 (NVIDIA GB300). The model is 
 
 The `auto` policy follows this: `backlog_gb300 = 2500` in `worker.py` (it was 50,000).
 
+## The hub's own list (#444)
+
+A hub that embeds by itself (docs/IMPORT.md, "After the push") calls only embedders that are registered on it:
+
+```sh
+relic5 embedders add m6-ane http://127.0.0.1:11445 --model embeddinggemma:ane-w8a16
+relic5 embedders ls            # up or down, texts/s, last used, parity
+relic5 embedders check [name]  # compare its vectors with the stored ones again
+relic5 embedders rm m6-ane
+```
+
+- One is taken only when it answers `POST /api/embed` as Ollama does, and its vectors match those of the store (p05 > 0.99 of up to
+  200 texts); exit 3 = refused. The hub compares again once a day.
+- **The texts of messages are sent there**, so only this machine or the tailnet is allowed.
+- The hub uses the first one of the list that is good and answers. The file is `~/.config/relic5/embedders.json`.
+- `relic5 embed` by hand does not read this list; its engines are those of the policy above.
+
 ## Speed (texts/s)
 
 | engine | 2,252 chunks | 20,268 chunks | what is timed |

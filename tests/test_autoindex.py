@@ -50,6 +50,15 @@ def test_not_while_a_push_runs_and_not_for_ever_when_it_died():
     assert plan(ahead) == A.NOW
 
 
+def test_a_push_of_this_machine_whose_process_is_gone_is_not_waited_for():
+    p = subprocess.Popen([sys.executable, "-c", ""])
+    p.wait()
+    host = os.uname().nodename.split(".")[0]   # as `hostname -s` gives it
+    log = index(T - 9000) + [e | {"host": host, "pid": p.pid} for e in push(T, state="start")]
+    assert plan(log) == A.NOW
+    assert plan(index(T - 9000) + [e | {"host": host, "pid": os.getpid()} for e in push(T, state="start")]) is None
+
+
 def test_a_lazy_push_waits_for_its_hour():
     log = index(T - 600) + push(T - 300, "b", lazy=True) + push(T - 10, "c", lazy=True)
     assert plan(log) == T - 600 + HOUR
@@ -319,6 +328,25 @@ def test_a_run_that_breaks_off_keeps_its_reason_until_the_next_try(root, monkeyp
         a.loop()
     q = Q.read(root)["index"]
     assert "no space for a temp file" in q["error"] and q["fails"] == 1 and q["next_at"]   # looked three times, tried once
+
+
+def test_it_waits_for_memory_where_the_machine_has_other_work_but_not_for_ever(root, monkeypatch):
+    from relic5 import hubmem
+    fake(monkeypatch, GOOD)
+    now, free = time.time(), [3 * 10**9]
+    monkeypatch.setattr(hubmem, "available", lambda: free[0])
+    monkeypatch.setenv("RELIC5_AUTO_INDEX_FREE", "6GB")
+    a = A.AutoIndex(root)
+    assert a.look(now) is False and a.look(now + 1800) is False and not os.path.exists(jobs.log_path(root))
+    assert lane(root)["held"] == "it waits for memory: 3 GB are free, and it begins with 6 GB, or after an hour"
+    free[0] = 7 * 10**9
+    assert a.look(now + 1810) is True and lane(root)["held"] is None and Q.read(root)["index"]["held"] is None
+    write_parquet(os.path.join(root, "parts/m5/text/2026-11.parquet"), COLS, [row("new", "2026-11-02T09:00:00.000Z")])
+    free[0] = 3 * 10**9
+    assert a.look(now + 1900) is False and a.look(now + 1900 + A.HELD) is True   # a small machine may never have so much
+    write_parquet(os.path.join(root, "parts/m5/text/2026-11.parquet"), COLS, [row("newer", "2026-11-03T09:00:00.000Z")])
+    monkeypatch.delenv("RELIC5_AUTO_INDEX_FREE")
+    assert a.look() is True   # nobody asked for it
 
 
 def test_an_error_in_one_look_does_not_end_the_loop(root, monkeypatch):

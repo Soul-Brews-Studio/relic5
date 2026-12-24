@@ -26,6 +26,7 @@ export interface Month { month: string; sealed: boolean; rows: { text: number; t
 /** What the hub still has to index and embed by itself (src/relic5/queuestate.py `view`). Times are UTC. */
 export interface QueueLane {
   running: boolean; next_at: string | null; error: string | null;
+  held?: string | null;   // why a run that is due does not begin yet
   last: { at: string; seconds: number; rc: number; texts?: number } | null;
 }
 export interface Queue {

@@ -37,6 +37,7 @@ test("waiting: since when, and when it goes on", () => {
   expect(card(hub(queue({ ...waiting, next_at: at(-3) }, { pending: 1 })))).toContain("|goes on in a moment|");
   expect(card(hub(queue({ ...waiting, months: ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] })))).toContain("New parts in 2026-08, 2026-09, 2026-10 and 2 more");
   expect(card(hub(queue({ ...waiting, also: ["memory", "git"] })))).toContain("New parts in 2026-12, memory notes and git history|, waiting 5 min|");
+  expect(card(hub(queue({ ...waiting, next_at: null, held: "it waits for memory" })))).toContain("|goes on in a moment|it waits for memory|Last run");
   expect(card(hub(queue({ since: at(-5.5), also: ["config"], next_at: at(43.5) })))).toContain("|Waiting|New settings|, waiting 5 min|; |goes on in 43 min|");
   expect(card(hub(queue({ ...waiting, since: null, last: null })))).toContain("|New parts in 2026-12; |goes on in 43 min|No run by the hub itself yet|");
 });

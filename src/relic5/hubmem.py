@@ -5,8 +5,8 @@ OOM-killed at 24 GB beside an index, 2026-10-25), and `relic5 skills --ai` hit t
 knob was RELIC5_DUCK_MEM in the environment of `relic5 serve`.
 
 At start, the first of:  `relic5 serve --duck-mem 8GB`  ·  RELIC5_DUCK_MEM  ·  ~/.config/relic5/hub.json
-{"duck_mem": "8GB"} (RELIC5_HUB_CONFIG)  ·  6GB. The same file holds the hub's other setting, the occasional machines
-(machines.py, #405).
+{"duck_mem": "8GB"} (RELIC5_HUB_CONFIG)  ·  6GB. The same file holds the hub's other settings: the occasional machines
+(machines.py, #405), and "index_free", the memory that has to be free before the hub indexes by itself (index_free below).
 
 While it runs: `relic5 duck-mem` reads it, `relic5 duck-mem 8GB` sets it on the live connection (DuckDB's SET
 memory_limit, no restart) and saves it in hub.json so the next start keeps it; MCP relic_hub_memory does the same.
@@ -17,6 +17,8 @@ import fcntl
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 from collections.abc import Callable
 from typing import Any
@@ -37,6 +39,28 @@ def for_index() -> str:
         return v
     quarter = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 4
     return f"{min(8 * 10**9, quarter) // 10**6}MB"
+
+
+def index_free() -> int | None:
+    """How much memory a machine that does other work too wants to have free before the hub indexes by itself, in bytes:
+    RELIC5_AUTO_INDEX_FREE, else hub.json {"index_free": "6GB"}; None: the hub does not ask (#442)."""
+    v = os.environ.get("RELIC5_AUTO_INDEX_FREE") or read().get("index_free")
+    m = SIZE.match(v) if isinstance(v, str) else None
+    return int(float(m.group(1)) * UNIT[m.group(2).lower()]) if m else None
+
+
+def available() -> int | None:
+    """The memory that a new process can have before the machine swaps, in bytes: Linux's MemAvailable, on macOS the
+    kernel's own level (`memory_pressure` shows it). None where nobody says."""
+    try:
+        if sys.platform == "darwin":
+            out = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_level", "hw.memsize"], capture_output=True, text=True, timeout=10)
+            level, size = map(int, out.stdout.split())
+            return size * level // 100
+        with open("/proc/meminfo") as f:
+            return next(int(ln.split()[1]) * 1024 for ln in f if ln.startswith("MemAvailable:"))
+    except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
+        return None
 
 
 def parse(v: str) -> str:
