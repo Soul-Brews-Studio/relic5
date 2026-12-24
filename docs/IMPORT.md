@@ -80,7 +80,8 @@ That is what stays here, and what the hub has of it from earlier. From now on `r
 nothing of that session and of every session under it (subagents, and theirs; also one that worked in its scratchpad):
 
 - its rows in `text`, `thinking` and `tools`, and the same messages in another session: a fork takes its parent's messages
-  along. The push names such a session (`forks=`). What is new in a fork is its own, except its title: list the fork too if
+  along. The push names such a session (`forks=`). (Two sessions that have only got the same short answers of tools, each in the
+  same millisecond, are none.) What is new in a fork is its own, except its title: list the fork too if
   that should stay. Claude Code also writes down what it sends to the model (`api-request-blob`), and the first request of a
   fork has the whole conversation again: of a session with messages of a listed one, these copies stay here, all of them. So
   does what came while the model was at work (`queued_command`): relic-scan has that in the listed session only as a part of
@@ -162,8 +163,10 @@ and offsite copy from before still hold what they held.
 - it cannot write down who is held back, or what it wrote down is gone;
 - no python with DuckDB here or on the hub, or the hub is an `s3://` address.
 
-An id that names nothing here is no such case: the same list may serve several machines. The push and the import box say it
-every time (`unmatched=`), since it may be a typing error, or a session of which nothing at all is left here.
+An id that names no session here is no such case: the same list may serve several machines. The push and the import box say it
+every time (`unmatched=`), since it may be a typing error, or a session of which nothing at all is left here, or only a note
+that names it. Does its transcript come later, then it stays here from that very push on: every push looks for all of them anew,
+and takes nothing over from a dry run.
 
 **What the list does not cover:**
 

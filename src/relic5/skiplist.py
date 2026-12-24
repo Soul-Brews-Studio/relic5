@@ -52,6 +52,7 @@ REQUEST = "api-request-blob"           # what Claude Code sent to the model, wri
 # SQL: a row that says what another one says too. That is also one that came while the model was at work: relic-scan has it once, in the listed session as a
 # part of the next request, and in a fork, which takes no requests along, as it came
 AGAIN = f"(type = '{REQUEST}' OR starts_with(type, 'queued_command'))"
+ANSWER = 200           # characters: what a tool says to many ("(Bash completed with no output)") is shorter. Two sessions can get it in the same millisecond
 KEPT = "-kept-import"  # "-import": to the hub, rows that came once, not a machine that should push again
 STREAMS = ("text", "thinking", "tools")
 COUNTED = (*STREAMS, "vault")
@@ -185,6 +186,12 @@ def mark_of(cols: list[str]) -> str:
     """SQL: a mark of the words of a row in one of relic-scan's months; '' when it has none."""
     words = "concat_ws('|', " + ", ".join(f"nullif({c}, '')" for c in ("text", "body") if c in cols) + ")"
     return f"coalesce(left(md5(nullif({words}, '')), 16), '')"
+
+
+def answer_of(cols: list[str]) -> str:
+    """SQL, never NULL: this row is a short answer of a tool."""
+    size = " + ".join(f"length(coalesce({c}, ''))" for c in ("text", "body") if c in cols)
+    return f"(coalesce(kind, '') = 'result' AND {size} <= {ANSWER})" if "kind" in cols and size else "false"
 
 
 def columns(con: Any, path: str) -> list[str]:
@@ -446,7 +453,8 @@ class View:
         self.should: dict[str, int] = {}       # of each parquet file there: how many rows it must have
         self.rows: Counter[str] = Counter()    # rows left out, per stream
         self.copies: Counter[str] = Counter()  # of them, another session's copies of a listed one's messages
-        self.hits: set[str] = set()            # the ids that name something here
+        self.hits: set[str] = set()            # the ids that name a session here, or something of one
+        self.noted: set[str] = set()           # the ids that a note here has in it
         self.units: list[str] = []             # the window readings left out
         self.lost: set[str] = set()            # sessions with a reading that nothing else here knows: nobody can say whose they are
         self.kids: set[str] = set()            # every session that stays
@@ -459,7 +467,7 @@ class View:
     def is_mine(self, text: object) -> bool:
         """Is this the id of a session that stays, or a text with one in it?"""
         mine = self.names.within(text)
-        self.hits |= {i for i in self.ids if named(text, [i])} if mine else set()
+        self.noted |= {i for i in self.ids if named(text, [i])} if mine else set()
         return mine
 
     def who(self, table: str, src: str, scan: str) -> None:
@@ -586,6 +594,7 @@ class View:
         gone = missed([r for r in need if r[1] in cut and r[1] not in there])
         asks = [f"relic-scan has no {', '.join(sorted({r[1] for r in gone}))} in {scan}, {only}"] if gone else []
         con.execute("CREATE TEMP TABLE beside(sid VARCHAR, ts VARCHAR, id VARCHAR)")      # who wrote something at the very moment that one of them did
+        con.execute("CREATE TEMP TABLE met(sid VARCHAR, ts VARCHAR, id VARCHAR, answer BOOLEAN)")      # by what a copy is known; answer: by a short one of a tool, and nothing else at that moment
         con.execute("CREATE TEMP TABLE forks(id VARCHAR, sid VARCHAR, ask BOOLEAN)")      # who has messages of theirs; ask: also of one that was not read to its end
         # (an older relic-scan has no line of a session whose transcript is gone, a newer one says that it has 0 of them)
         con.execute(f"CREATE TEMP TABLE living AS SELECT sid FROM {_pq(table)} WHERE sid IS NOT NULL" + (" AND coalesce(copies, 1) > 0" if "copies" in columns(con, table) else ""))
@@ -614,12 +623,14 @@ class View:
                 con.execute("INSERT INTO copies SELECT DISTINCT o.file, '-', t.id FROM stands o JOIN held t USING (sid) WHERE (o.file, t.id) NOT IN (SELECT (lower(sid), id) FROM held)")
                 con.execute(f"INSERT INTO stood SELECT DISTINCT o.sid, o.ts, t.id FROM stands o JOIN (SELECT id, lower(sid) AS file FROM held UNION SELECT id, id FROM listed) t ON starts_with(o.file, t.file) WHERE {another}")
                 con.execute("INSERT INTO copies SELECT * FROM stood EXCEPT SELECT * FROM copies")
+                con.execute("INSERT INTO met SELECT *, false FROM stood")
             # a fork of a compacted session has no line from before that, only the summary, and it names the transcript
             if "text" in cols:
                 con.execute(f"CREATE OR REPLACE TEMP TABLE summed AS SELECT o.*, t.id, bool_or(t.sid IN (SELECT sid FROM whole)) AS read FROM (SELECT DISTINCT sid, coalesce(ts, '') AS ts, "
                             f"lower(unnest(regexp_extract_all(text, '{PLAN}[^\\n]*/([^/\\n]+)[.]jsonl', 1))) AS file FROM {src} WHERE starts_with(text, '{SUMMARY}') AND sid <> '') o "
                             f"JOIN (SELECT id, sid FROM held UNION SELECT id, id FROM listed) t ON starts_with(o.file, lower(t.sid)) WHERE {another} GROUP BY ALL")
                 con.execute("INSERT INTO copies SELECT DISTINCT sid, ts, id FROM summed EXCEPT SELECT * FROM copies")
+                con.execute("INSERT INTO met SELECT sid, ts, id, false FROM summed")
                 con.execute("INSERT INTO forks SELECT id, sid, NOT read FROM summed")
             if not con.execute(f"SELECT count(*) FROM {src} WHERE {mine} OR sid IN (SELECT sid FROM copies) OR ts IN (SELECT ts FROM own)").fetchone()[0]:
                 continue
@@ -627,17 +638,22 @@ class View:
             # when one of them wrote that was read to its end
             con.execute(f"CREATE OR REPLACE TEMP TABLE here AS SELECT DISTINCT ts, x.id FROM {src} JOIN held x USING (sid) WHERE ts <> '' AND sid IN (SELECT sid FROM whole) UNION SELECT ts, id FROM stood")
             mark = mark_of(cols)
+            con.execute(f"CREATE OR REPLACE TEMP TABLE own_now AS SELECT DISTINCT ts, {mark} AS words, x.id FROM {src} JOIN held x USING (sid) WHERE ts <> ''")
             # a copy that is known counts as one of their messages: a fork of the fork has it too
-            con.execute(f"INSERT INTO own SELECT ts, {mark}, x.id FROM {src} JOIN held x USING (sid) WHERE ts <> '' UNION SELECT ts, {mark}, x.id FROM {src} JOIN copies x USING (sid, ts) WHERE ts <> '' EXCEPT SELECT * FROM own")
-            con.execute(f"CREATE OR REPLACE TEMP TABLE said AS SELECT DISTINCT sid, ts, {mark} AS words, {files} AS files FROM {src} WHERE ts IN (SELECT ts FROM own) AND sid IS NOT NULL")
+            con.execute(f"INSERT INTO own SELECT * FROM own_now UNION SELECT ts, {mark}, x.id FROM {src} JOIN copies x USING (sid, ts) WHERE ts <> '' EXCEPT SELECT * FROM own")
+            con.execute(f"CREATE OR REPLACE TEMP TABLE said AS SELECT DISTINCT sid, ts, {mark} AS words, {files} AS files, {answer_of(cols)} AS answer FROM {src} WHERE ts IN (SELECT ts FROM own) AND sid IS NOT NULL")
             # what stands in a listed one's file, or under its folder, is no copy, whatever its id
             con.execute(f"CREATE OR REPLACE TEMP TABLE named AS SELECT DISTINCT w.sid, w.ts, l.id FROM (SELECT sid, ts, unnest(regexp_extract_all(files, '{_rx(self.ids)}[0-9a-z_-]*')) AS word FROM said) w JOIN listed l ON contains(w.word, l.id)")
             another_file = f"{another} AND (o.sid, ts, t.id) NOT IN (SELECT (sid, ts, id) FROM named)"
             # also what two listed ones have of each other: one of the two can go off the list
             con.execute(f"CREATE OR REPLACE TEMP TABLE same AS SELECT DISTINCT o.sid, ts, t.id FROM said o JOIN own t USING (ts, words) WHERE words <> '' AND {another_file}")
             con.execute("INSERT INTO copies SELECT * FROM same EXCEPT SELECT * FROM copies")
+            # (`own` can have words of the other one, from a copy that was known. What the month has of the listed one's at that moment says more)
+            con.execute(f"INSERT INTO met SELECT o.sid, ts, t.id, bool_and(answer) FROM said o JOIN own t USING (ts, words) WHERE words <> '' AND {another_file} "
+                        "AND ((ts, words, t.id) IN (SELECT (ts, words, id) FROM own_now) OR (ts, t.id) NOT IN (SELECT (ts, id) FROM own_now)) GROUP BY ALL")
             con.execute("INSERT INTO forks SELECT id, sid, bool_or((ts, id) NOT IN (SELECT (ts, id) FROM here)) FROM same GROUP BY ALL")
             con.execute(f"INSERT INTO beside SELECT o.sid, ts, t.id FROM said o JOIN (SELECT DISTINCT ts, id FROM own) t USING (ts) WHERE {another_file}")
+        self.by_chance(there)
         # a fork has their messages at their old times: also one that relic-scan has in other words by now, or without any
         con.execute("INSERT INTO copies SELECT * FROM beside WHERE (sid, id) IN (SELECT (sid, id) FROM copies) EXCEPT SELECT * FROM copies")
         con.execute(f"INSERT INTO times SELECT DISTINCT id, {quarter('ts')} AS q FROM own WHERE q IS NOT NULL")
@@ -656,10 +672,13 @@ class View:
                 for i in self.by_path(p):
                     con.execute(f"INSERT INTO theirs SELECT DISTINCT '{i}', {what}, true FROM {_pq(p)} WHERE {_says(cols, [i])}")
                 file = "lower(coalesce(src_path, ''))" if "src_path" in cols else "''"
-                con.execute(f"CREATE OR REPLACE TEMP TABLE same AS SELECT o.sid, o.ts, t.id, bool_or(t.read) AS read FROM (SELECT sid, coalesce(ts, '') AS ts, {what} AS what, {file} AS file FROM {_pq(p)} "
-                            f"WHERE sid IS NOT NULL AND (NOT {own} OR {mine})) o JOIN theirs t USING (what) WHERE {another} AND NOT contains(o.file, t.id) GROUP BY ALL")
+                con.execute(f"CREATE OR REPLACE TEMP TABLE same AS SELECT o.sid, o.ts, t.id, bool_or(t.read) AS read FROM (SELECT sid, coalesce(ts, '') AS ts, {what} AS what, {file} AS file, {answer_of(cols)} AS answer FROM {_pq(p)} "
+                            f"WHERE sid IS NOT NULL AND (NOT {own} OR {mine})) o JOIN theirs t USING (what) WHERE {another} AND NOT contains(o.file, t.id) "
+                            "AND NOT (o.answer AND (o.sid, o.ts, t.id) IN (SELECT (sid, ts, id) FROM chance)) GROUP BY ALL")
                 con.execute("INSERT INTO copies SELECT sid, ts, id FROM same EXCEPT SELECT * FROM copies")
                 con.execute("INSERT INTO forks SELECT id, sid, bool_or(NOT read) FROM same WHERE sid <> '' GROUP BY ALL")
+        for t in ("chance", "beside"):      # the parts know more of such a session: it was no chance
+            con.execute(f"INSERT INTO copies SELECT * FROM {t} WHERE (sid, id) IN (SELECT (sid, id) FROM chance) AND (sid, id) IN (SELECT (sid, id) FROM copies) EXCEPT SELECT * FROM copies")
         # its messages up to the last scan are marked. What it wrote after that, and before a fork was made, nobody can tell from the fork's own
         new = {(i, s) for i, s in set(con.execute(ask).fetchall()) - old if s not in self.kids}
         told = {(i, s) for i, s in new for w in self.word if is_id(w) and s.lower().startswith(w)}
@@ -675,6 +694,26 @@ class View:
         for sid, in con.execute("SELECT DISTINCT sid FROM copies WHERE sid <> '' AND sid NOT IN (SELECT sid FROM kids) ORDER BY 1").fetchall():
             self.copies[str(sid)] += 0
         self.hits |= {i for i, in con.execute("SELECT DISTINCT id FROM copies").fetchall()}
+
+    def by_chance(self, there: dict[str, str]) -> None:
+        """Out of `copies` into `chance`: who has nothing of a listed one but short answers of tools, each in the same millisecond (#421). Two sessions on a
+        busy machine can get the same one at the same time, and an earlier push took that for a fork. A fork has more. And it begins with the lines that
+        it took along: up to the last moment that both have, its moments are the listed one's, whatever its words are by now. The other one had most of
+        them for itself."""
+        con = self.con
+        con.execute("CREATE TEMP TABLE chance AS SELECT * FROM copies WHERE (sid, id) IN (SELECT (c.sid, c.id) FROM copies c LEFT JOIN met m USING (sid, ts, id) WHERE NOT contains(c.ts, '~') "
+                    "AND (m.answer IS NOT NULL OR (c.sid, c.ts, c.id) NOT IN (SELECT (sid, ts, id) FROM beside)) "      # both wrote then, and not the same: it says nothing
+                    "GROUP BY c.sid, c.id HAVING bool_and(coalesce(m.answer, false)))")
+        if not con.execute("SELECT count(*) FROM chance").fetchone()[0]:
+            return
+        rows = " UNION ALL ".join(f"SELECT sid, ts FROM {_pq(p)} WHERE ts <> '' AND sid IN (SELECT sid FROM chance)" for p in there.values())
+        con.execute(f"CREATE TEMP TABLE moments AS SELECT DISTINCT c.sid, c.id, ts, (ts, c.id) IN (SELECT (ts, id) FROM own) AS theirs FROM ({rows}) JOIN (SELECT DISTINCT sid, id FROM chance) c USING (sid)")
+        con.execute("DELETE FROM chance WHERE (sid, id) IN (SELECT (sid, id) FROM (SELECT *, max(ts) FILTER (WHERE theirs) OVER (PARTITION BY sid, id) AS last FROM moments) "
+                    "WHERE ts <= last GROUP BY sid, id HAVING 2 * count(*) FILTER (WHERE theirs) >= count(*))")
+        for table in ("copies", "forks"):
+            con.execute(f"DELETE FROM {table} WHERE (sid, id) IN (SELECT (sid, id) FROM chance)")
+        for sid, i in con.execute("SELECT DISTINCT sid, id FROM chance").fetchall():
+            self.settled[i].discard(sid)
 
     def requests(self, months: list[str]) -> None:
         """Into `copies`: the tool calls that a session with messages of a listed one has sent to the model again. Claude Code writes its requests down as
@@ -999,7 +1038,7 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
     note()
     put(cache_p, json.dumps(v.cache))
     return {"ids": len(ids), "sessions": len(v.kids), "rows": {s: v.rows[s] for s in COUNTED if s != "vault" or v.rows[s]}, "notes": n_notes,
-            "readings": n_readings, "copies": dict(v.copies), "unmatched": [i for i in ids if i not in v.hits], "warn": v.warn,
+            "readings": n_readings, "copies": dict(v.copies), "unmatched": [i for i in ids if i not in v.hits], "noted": [i for i in ids if i in v.noted - v.hits], "warn": v.warn,
             "plans": v.plans, "unclear": v.unclear}, v.question()
 
 
@@ -1176,7 +1215,9 @@ def main(argv: list[str]) -> int:
     except Exception as e:
         print(f"skip list: {why(e)}", file=sys.stderr)
         return 3
-    for i in r["unmatched"]:
+    for i in r["noted"]:
+        print(f"skip list: only notes here name {i}, and they stay. There is no session with that id. When relic-scan reads one, it stays too, at that very push; until then nobody can say what a fork has of it (docs/IMPORT.md)", file=sys.stderr)
+    for i in (i for i in r["unmatched"] if i not in r["noted"]):
         print(f"skip list: {i} names no session on this machine. If that is no typing error, all of it is gone here, and nobody can say what a fork has of it (docs/IMPORT.md)", file=sys.stderr)
     for sid, n in r["copies"].items():
         print(f"skip list: session {sid[:8]} has messages of a listed one (a fork?). They stay here too ({n} rows), and its title. List it as well if nothing of it may leave", file=sys.stderr)
