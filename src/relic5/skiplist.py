@@ -33,7 +33,7 @@ person, and then it is about that one folder.
 Whatever cannot be read or decided stops the push before anything is sent. Standard library and DuckDB only, because
 `keep` runs as plain text on another machine.
 """
-import json, os, re, shutil, sys
+import itertools, json, os, re, shutil, sys
 from collections import Counter
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -375,6 +375,18 @@ def look(path: str) -> tuple[int, ...]:
     return st.st_size, st.st_ino, st.st_mtime_ns
 
 
+def since(path: str, lines: int) -> set[str]:
+    """When each line of a Claude Code transcript was written that is behind the first <lines> of them."""
+    times = set()
+    with open(path, "rb") as f:
+        for x in itertools.islice(f, lines, None):
+            try:
+                times.add(str(json.loads(x).get("timestamp") or ""))
+            except (ValueError, AttributeError):
+                pass                     # the one that is being written: no fork that relic-scan knows can have it
+    return times - {""}
+
+
 class View:
     """What a push may send, as a folder of its own."""
 
@@ -624,8 +636,7 @@ class View:
         new = {(i, s) for i, s in set(con.execute(ask).fetchall()) - old if s not in self.kids}
         told = {(i, s) for i, s in new for w in self.word if is_id(w) and s.lower().startswith(w)}
         if new - told:
-            asks.append("a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say "
-                        "whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). "
+            asks.append("a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). "
                         f"List them too: {' '.join(sorted({s for _, s in new - told}))}; or, when you know that they have none (one can be the session that the listed one was forked from), "
                         "RELIC5_SKIP_LOST with their ids lets them go")
         if asks:
@@ -656,7 +667,7 @@ class View:
 
     def whole(self, there: dict[str, str], files: str) -> None:
         """Which sessions relic-scan has read to their end, as far as anybody can know: every transcript of theirs that it ever read, or that a push saw,
-        is still there, and as long as it was then. (One that was moved in its home has its name still; relic-scan goes on naming the old place.) When one is gone, a
+        is still there, and no shorter. (One that was moved in its home has its name still; relic-scan goes on naming the old place.) When one is gone, a
         copy of it does not help, how new it may be: nobody knows what came into the first one after the last scan. A copy is a file in another home, or
         one that a push saw beside the first, or one that was put there: out of a backup, or by bin/claude-sync from the other home."""
         con = self.con
@@ -681,10 +692,14 @@ class View:
         for sid, paths in con.execute("SELECT sid, list(path) FROM places WHERE sid IN (SELECT sid FROM whole) GROUP BY 1").fetchall():
             if (put := [put_there(p) for p in paths if born(p)]) and all(put):
                 con.execute("DELETE FROM whole WHERE sid = ?", [sid])
-        # the table knows a file as it was when relic-scan looked. That can be long ago: its last run looked at a part of the disk (--only), or was stopped
+        # the table knows a file as it was when relic-scan looked. A session goes on, and the last run can have looked at a part of the disk only (--only), or
+        # was stopped. When one was written since, it is read here: a fork has these lines at their old times
         if "size" in columns(con, files):
-            for sid, path, size in con.execute(f"SELECT sid, path, size FROM places JOIN {_pq(files)} USING (path) WHERE sid IN (SELECT sid FROM whole)").fetchall():
-                if look(path)[:1] != (size,):
+            for sid, path, engine, size, lines in con.execute(f"SELECT p.sid, path, f.engine, f.size, f.lines FROM places p JOIN {_pq(files)} f USING (path) WHERE p.sid IN (SELECT sid FROM whole)").fetchall():
+                now = look(path)[:1]
+                if engine == "claude" and now > (size,):
+                    fill(con, "own", [[t, "", i] for t in since(path, lines) for i, in con.execute("SELECT id FROM held WHERE sid = ?", [sid]).fetchall()])
+                elif now != (size,):
                     con.execute("DELETE FROM whole WHERE sid = ?", [sid])
 
     def sure_of(self, new: set[tuple[str, str]], old: set[tuple[str, str]], months: list[str], files: str) -> set[tuple[str, str]]:

@@ -144,15 +144,14 @@ and offsite copy from before still hold what they held.
   the session as well: nobody can find them any more. The word is remembered for that month of those sessions (one that you
   give to a dry run is not, here and below).
   (Has relic-scan no month at all, then no word helps: move `~/.relic-scan` away and run `relic-scan run`);
-- a transcript of a listed session is gone, or is longer than relic-scan knows it (its last run looked only at a part of the
-  disk, or the session is at work: then run the import again), and somebody went on in a fork of it. That fork can have
-  messages from after the last `relic-scan run`, which look like its own. The push names the fork: list it too. If you know
-  that it has none of those, `RELIC5_SKIP_LOST` with its id lets it go, without the messages that are known to be of the
-  listed one. (It can also be the session from which the listed one was forked: let that go.) A Mac knows when a file was
-  made, and a fork's is made after the lines that it takes along. So there the push asks only about a fork with a line that
-  is older than its file and that nobody knows, or whose own file is gone or was moved here from another machine. No
-  question is a fork that a push has seen while every transcript of the listed session was there, nor one that has a message
-  which somebody wrote in such a fork: it was made from that one, and has no more of the listed session.
+- a transcript of a listed session is gone, and somebody went on in a fork of it. That fork can have messages from after the
+  last `relic-scan run`, which look like its own. The push names the fork: list it too. If you know that it has none of
+  those, `RELIC5_SKIP_LOST` with its id lets it go, without the messages that are known to be of the listed one. (It can
+  also be the session from which the listed one was forked: let that go.) A Mac knows when a file was made, and a fork's is
+  made after the lines that it takes along. So there the push asks only about a fork with a line that is older than its file
+  and that nobody knows, or whose own file is gone or was moved here from another machine. No question is a fork that a push
+  has seen while every transcript of the listed session was there, nor one that has a message which somebody wrote in such a
+  fork: it was made from that one, and has no more of the listed session.
   A copy of the listed transcript does not help, however new it is: in another home, or put in its place out of a backup or by
   `bin/claude-sync`. (Only a Mac can tell such a one from the first, and only until somebody goes on in it.) A transcript that was
   moved within its home is not gone;

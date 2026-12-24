@@ -92,7 +92,7 @@ def test_a_fork_made_since_the_last_push_of_a_session_that_is_gone(world, left, 
         scanned(scan, [*(message(i, FORK) for i in range(9)), *alone, row(f"{WORD} sub", MAIN, D + "10:03:00.000Z", f"/home/x/.claude/projects/-p/{MAIN}/subagents/agent-a1.jsonl")])
     if left == "a message in other words":               # the new relic-scan writes some of them in another way, or without a word
         scanned(scan, [*(message(i, FORK) for i in range(8)), {**message(8, FORK), "text": None}, *alone])
-    why = f"a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};"
+    why = f"a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};"
     for _ in range(2):
         refused(push(e), why)
     if way_out == "the list":
@@ -320,7 +320,7 @@ def test_a_transcript_that_was_put_back(world, tmp_path, again):
         grows(first)
     r = pushed([FORK])
     if again == "put there":
-        refused(r, f"or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        refused(r, f"or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
         r = push(dict(e, RELIC5_SKIP_LOST=FORK))
     assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 " in r.stdout, r.stderr
 
@@ -374,10 +374,10 @@ def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
 
 
-@pytest.mark.parametrize("it", ["is as it was", "went on", "is gone"])
-def test_the_transcript_itself_is_looked_at(world, tmp_path, it):
-    """relic-scan's table has a file as it was when relic-scan looked at it. A run can look at a part of the disk only (`--only`), or be stopped: then it knows
-    a new fork, and of the listed one not what was written since, nor that it was deleted."""
+@pytest.mark.parametrize("engine,it", [("claude", "is as it was"), ("claude", "went on"), ("codex", "went on"), ("claude", "is shorter"), ("claude", "is gone")])
+def test_the_transcript_itself_is_looked_at(world, tmp_path, engine, it):
+    """relic-scan's table has a file as it was when relic-scan looked at it. A session goes on, and a run can look at a part of the disk only (`--only`), or be
+    stopped: then it knows a new fork, and of the listed one not what was written since, nor that it was deleted. What was written since can be read."""
     e, src, scan, hub = world
     nobody(e, src)
     rows = [message(i, s) for i in range(9) for s in (MAIN, FORK)] + [row("HOMEBODIES later", FORK, D + "11:59:59.500Z"), row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z")]
@@ -386,20 +386,22 @@ def test_the_transcript_itself_is_looked_at(world, tmp_path, it):
     pq(f"{src}/text/2026-10.parquet", COLS, rows)
     scanned(scan, rows)
     pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT, size BIGINT",
-       [{"path": made_at(at[s], D + t), "engine": "claude", "file_sid": s, "lines": 9, "size": at[s].stat().st_size} for s, t in ((MAIN, "09:59:59"), (FORK, "12:00:00"))])
+       [{"path": made_at(at[s], D + t), "engine": engine, "file_sid": s, "lines": 2, "size": at[s].stat().st_size} for s, t in ((MAIN, "09:59:59"), (FORK, "12:00:00"))])
     if it == "went on":
         with open(at[MAIN], "a") as f:
-            f.write("3\n")
+            f.write(json.dumps({"timestamp": D + "11:59:59.500Z"}) + "\n[]\n{\"type\": \"no time\"}\n{\"timestamp\": \"2026")     # the last one is being written
+    if it == "is shorter":
+        os.truncate(at[MAIN], 2)
     if it == "is gone":
         at[MAIN].unlink()
     sessions(scan, session(MAIN), session(FORK), session(OTHER))
     listed(e)
     r = push(e)
-    if it != "is as it was":
-        refused(r, f"went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+    if engine != "claude" or it in ("is shorter", "is gone"):
+        refused(r, f"or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
         return
     assert r.returncode == 0 and " forks=1 " in r.stdout, r.stdout + r.stderr       # all that the listed one has is known: the rest is the fork's own
-    assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "HOMEBODIES later", "hello"]
+    assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", *(["HOMEBODIES later"] if it == "is as it was" else []), "hello"]
 
 
 @pytest.mark.parametrize("new", ["2026-10.parquet", "meta/files.parquet", "meta/sessions.parquet", ""])
@@ -472,13 +474,13 @@ def test_a_word_answers_what_it_names(world):
     scanned(scan, [*theirs, *fork, hello])
     sessions(scan, session(FORK), session(OTHER))
     for word in ("", "2026-10"):                         # that was the answer to another question
-        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"skip list: a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"skip list: a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
     listed(e, f"{MAIN}\n{CHILD}\n")
     pq(f"{src}/text/2026-10.parquet", COLS, [*fork, message(1, CHILD), hello])
     both = "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md); a transcript of a listed session is gone, "
     refused(push(e), both)
     refused(push(dict(e, RELIC5_SKIP_LOST=FORK)), "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md);")
-    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"skip list: a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"skip list: a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
     for word in (f"2026-10,{FORK}", ""):
         r = push(dict(e, RELIC5_SKIP_LOST=word))
         assert r.returncode == 0, r.stderr
