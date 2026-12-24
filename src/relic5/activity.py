@@ -44,10 +44,8 @@ def activity(relic: Any, by: str = "day", group: str = "none", since: str | None
     if group in ("tool", "file") and stream != "tools":
         raise ValueError(f"group {group} needs stream tools")
     if stream == "git":
-        import os
         from . import gitlog
-        p = gitlog.table(relic.parts.root)
-        src = f"read_parquet('{p}')" if os.path.exists(p) else None
+        src = gitlog.source(relic.parts.root)
     else:
         src = relic.parts.source(stream)
     if not src:

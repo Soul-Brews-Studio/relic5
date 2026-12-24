@@ -65,6 +65,8 @@ Exit code: 0 when every stage ran and the sync agreed; 1 when a stage failed; ot
   writes the whole open month anew (0.9 GB, and 0.8 GB for its vectors, on a store of 1.6 million texts), so an automatic
   push without that mark costs that much every time. The hour is `RELIC5_AUTO_INDEX_EVERY`, in seconds, in the hub's
   environment. The Live page needs no index: it has the rows as soon as they are pushed.
+- **Git commits** are cut like the messages, this month and before (#456): new ones cost about 4 s among 1.3 million. An older
+  one that comes late, and the turn of the month (two weeks after it), build the whole history once: about 40 s and 1.4 GB.
 - **To see it:** the Queue card on Home, `relic5 pending`, or `queue` in `/api/status`. The file behind it is `logs/queue.json`.
 - **When it stands still**, the card and the hub's warnings say why. A run that failed is tried again after 1, 5, 15 and then
   every 60 minutes (an embedder that is off: 1, 5 and then every 10), also after a restart. `relic5 index` by hand works at any time, and so does
