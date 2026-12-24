@@ -19,7 +19,8 @@ Opt in by writing `~/.config/relic5/archive.json`:
 {"apply": true}
 ```
 
-Without it `--apply` refuses (exit 2) and changes nothing. Other keys, all optional: `projects`
+Without it `--apply` refuses (exit 2) and changes nothing. It also refuses on an index that a relic-scan before v26.12.24-alpha.922
+wrote: that one drops the row of a session (title, folder, branch) when its file moves away. Other keys, all optional: `projects`
 (`~/.claude/projects`), `scan` (relic-scan's out dir, `~/.relic-scan`), `archive` (`~/.relic5-archive`), `reconciled`
 (a directory of `<YYYY-MM>.json` seal-day records; default `<store root>/index/_seals/days`).
 
@@ -83,14 +84,16 @@ Anything that reads `~/.claude/projects/**/*.jsonl` directly:
 - relic-scan on this machine: it no longer sees those files (that is the point). The archive dir is `~/.relic5-archive`
   on purpose: relic-scan treats any `~/.claude*` / `~/.codex*` ... folder as an agent home and would walk the held
   copies as new paths. `relic5` refuses a configured `archive` with such a name. Its month files, parts and the hub
-  already hold their rows, so search, show, recap and the index are unchanged.
+  already hold their rows, so search, show, recap and the index are unchanged, and from v26.12.24-alpha.922 on `meta/sessions.parquet`
+  keeps the sessions too (relic-scan's page says "its file is gone, its rows are kept").
 
 What still works: everything that reads the hub or the parts.
 
-A rebuild from the raw files does not: a fresh relic-scan index on this machine (a new `--out`, or one made after
-`_state.tsv` and the month files are lost) reads only what is under `~/.claude/projects`, so archived sessions are
-missing from it until they are put back. Until the hub keeps the archives (below), this machine's `.tar.zst` files and
-`.held/` are the only raw copy: back them up like the projects folder itself.
+A rebuild from the raw files does not: a fresh relic-scan index on this machine reads only what is under
+`~/.claude/projects`, so archived sessions are missing from it. With the old index still there, `relic-scan carry <old>
+--out <new>` brings their rows over; with it lost, they are missing until they are put back. Until the hub keeps the
+archives (below), this machine's `.tar.zst` files and `.held/` are the only raw copy: back them up like the projects folder
+itself.
 
 ## Not done here
 

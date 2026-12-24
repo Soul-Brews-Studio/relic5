@@ -23,14 +23,14 @@ def home(tmp_path, monkeypatch):
     h = tmp_path
     proj = h / ".claude" / "projects" / "-opt-x"
     proj.mkdir(parents=True)
-    state = ["path\tdev\tino\tsize\toffset"]
+    state = ["path\tdev\tino\tsize\toffset\ttail_hash"]
     files = {"old-1": ("2026-09-10T12:00:00", b'{"a":1}\n' * 50), "old-2": ("2026-09-20T12:00:00", b'{"b":2}\n' * 30),
              "aug": ("2026-08-10T12:00:00", b'{"c":3}\n'), "open": (datetime.now(BKK).strftime("%Y-%m-%dT00:00:01"), b'{"d":4}\n')}
     for n, (t, data) in files.items():
         p = proj / f"{n}.jsonl"
         p.write_bytes(data)
         os.utime(p, (ts(t), ts(t)))
-        state.append(f"{p}\t1\t1\t{len(data)}\t{len(data)}")
+        state.append(f"{p}\t1\t1\t{len(data)}\t{len(data)}\t7")
     scan = h / ".relic-scan"
     (scan / "meta").mkdir(parents=True)
     (scan / "_state.tsv").write_text("\n".join(state) + "\n")
@@ -52,6 +52,19 @@ def test_dry_run_names_what_would_move_and_changes_nothing(home, capsys):
     assert "2026-09" in out and "2 files" in out and "dry run: 2 files" in out
     assert "2026-08  stays: sealed, but no seal-day record" in out
     assert sorted(os.listdir(home / ".claude/projects/-opt-x")) == before and not (home / ".relic5-archive").exists()
+
+
+def test_an_index_that_forgets_gone_sessions_is_not_archived(home, capsys):
+    s = home / ".relic-scan/_state.tsv"
+    s.write_text(s.read_text().replace("\ttail_hash", "").replace("\t7\n", "\n"))   # as an older relic-scan writes it
+    before = sorted(os.listdir(home / ".claude/projects/-opt-x"))
+    assert archive.cli("archive", ["--apply"]) == 2
+    err = capsys.readouterr().err
+    assert "forgets title, folder and branch" in err and "Nothing was changed" in err
+    assert sorted(os.listdir(home / ".claude/projects/-opt-x")) == before and not (home / ".relic5-archive").exists()
+    assert archive.cli("archive", []) == 0   # the dry run still counts, and says what is missing
+    out = capsys.readouterr().out
+    assert "dry run: 2 files" in out and "not yet: the index in" in out
 
 
 def test_apply_needs_the_machines_opt_in(home, capsys):
