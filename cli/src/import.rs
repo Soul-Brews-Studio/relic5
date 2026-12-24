@@ -270,16 +270,30 @@ fn same_hub(url: &str, target: &str, here: bool, machine: &str, hostname: &str, 
     !sent.is_empty() && (sent == asked || !address(&sent) && hub::ssh_is_here(target, hub_machine, if address(asked) { "" } else { asked }))
 }
 
-/// The month files that went out and their bytes, from relic5-push's "stream" lines; None when it printed none.
-fn sent(push_out: &str) -> Option<(i64, i64)> {
-    let mut all = None;
+/// What a push sends beside the month files that the hub makes tables of. Its "meta" is read as it is.
+const BESIDE: [&str; 4] = ["vault", "memory", "config", "git"];
+
+/// What went out, from relic5-push's "stream" lines.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Sent {
+    months: i64,   // month files
+    bytes: i64,    // of these
+    beside: i64,   // files of BESIDE
+}
+
+/// None when the push printed none of these lines.
+fn sent(push_out: &str) -> Option<Sent> {
+    let mut all: Option<Sent> = None;
     for line in push_out.lines() {
         let w: Vec<&str> = line.split_whitespace().collect();
         if let ["stream", s, files, bytes] = w[..] {
             let n = |x: &str, key: &str| x.strip_prefix(key).and_then(|v| v.parse::<i64>().ok());
-            if let (true, Some(f), Some(b)) = (STREAMS.contains(&s), n(files, "files="), n(bytes, "sent=")) {
-                let (f0, b0) = all.unwrap_or((0, 0));
-                all = Some((f0 + f, b0 + b));
+            let (Some(f), Some(b)) = (n(files, "files="), n(bytes, "sent=")) else { continue };
+            let a = all.get_or_insert_default();
+            if STREAMS.contains(&s) {
+                (a.months, a.bytes) = (a.months + f, a.bytes + b);
+            } else if BESIDE.contains(&s) {
+                a.beside += f;
             }
         }
     }
@@ -304,6 +318,17 @@ fn no_vector(status: &Value, machine: &str) -> Option<i64> {
     let mine: Vec<i64> = status["watermarks"]["vectors"]["models"].as_object()
         .map(|m| m.values().filter_map(|v| v[machine]["pending"].as_i64()).collect()).unwrap_or_default();
     if all == Some(0) || mine.is_empty() { all } else { Some(mine.iter().sum()) }
+}
+
+/// Is there nothing that the hub still has to index? `also`: notes and the like, which have no month.
+fn nothing_waits(q: &Value) -> bool {
+    let none = |k: &str| q[k].as_array().is_none_or(|a| a.is_empty());
+    q["months"].is_array() && none("months") && none("also")
+}
+
+/// Does an index run on the hub, by its own loop or by somebody's hand?
+fn indexing(s: &Value) -> bool {
+    s["queue"]["index"]["running"] == true || s["jobs"]["running"].as_array().is_some_and(|j| j.iter().any(|j| j["verb"] == "index"))
 }
 
 /// How waiting for the hub ends.
@@ -337,15 +362,16 @@ impl Watch {
     }
 
     /// Has the hub's index this push? The counts say so (`agree`), but the hub writes them at the beginning of a run and the
-    /// search tables after it: so only when nothing runs. Counts that agree from the start prove nothing when month files went
-    /// out (`went`): rows may have changed and not their number.
+    /// search tables after it: so only when nothing runs. Counts that agree from the start prove nothing when files went out
+    /// (`went`): rows may have changed and not their number, and nobody counts notes here.
     fn index(&mut self, t: f64, status: Option<&Value>, agree: bool, went: bool) -> Option<End> {
-        let Some(q) = status.map(|s| &s["queue"]["index"]) else {
+        let Some(s) = status else {
             self.quiet = None;
             return None;
         };
+        let q = &s["queue"]["index"];
         self.behind |= !agree;
-        let running = q["running"] == true;
+        let running = indexing(s);
         let settled = since(&mut self.quiet, !running, t) >= SETTLE;
         if running {
             return None;
@@ -356,9 +382,9 @@ impl Watch {
         if agree {
             return (self.behind || !went || settled).then_some(End::Done);
         }
-        // it has run, or has nothing left to do, and still counts otherwise: waiting changes nothing, the sync says what is off
-        let ran = q["last"]["at"] != self.last || q["months"].as_array().is_some_and(|m| m.is_empty());
-        (settled && ran).then_some(End::Done)
+        // it has nothing left to do and still counts otherwise: waiting changes nothing, the sync says what is off. That it ran
+        // is not enough: what came while it ran waits for the next run
+        (settled && nothing_waits(q)).then_some(End::Done)
     }
 
     /// Have the texts of this push their vectors? Asked after the index, which counts anew what has none (no_vector): from the
@@ -370,7 +396,7 @@ impl Watch {
         };
         let later = self.first.get_or_insert_with(|| s.clone()) != s;
         let q = &s["queue"]["embed"];
-        let running = q["running"] == true || s["queue"]["index"]["running"] == true;
+        let running = q["running"] == true || indexing(s);
         let settled = since(&mut self.quiet, !running, t) >= SETTLE;
         let left = no_vector(s, machine);
         if running || !settled && left != Some(0) {
@@ -399,7 +425,7 @@ fn waiting(status: Option<&Value>, lane: &str) -> String {
     if lane == "embed" {
         return format!("{} texts wait for a vector", commas(&q["pending"]));
     }
-    let months: Vec<&str> = q["months"].as_array().map(|m| m.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+    let months: Vec<&str> = ["months", "also"].iter().filter_map(|k| q[k].as_array()).flatten().filter_map(|x| x.as_str()).collect();
     match q["running"] == true {
         true => "its index is still running".into(),
         false => format!("no index of {} yet", if months.is_empty() { "this push".into() } else { months.join(", ") }),
@@ -426,14 +452,17 @@ fn follow(lane: &str, mut ask: impl FnMut() -> (f64, Option<Value>), mut look: i
 }
 
 /// What the box says of an import that ends at the push. Its sync is never "OK": the counts can agree only after the index.
-fn queued(cut: &str, went: Option<(i64, i64)>, push_rc: i32, total: &str) -> Vec<String> {
+/// `rest`: nothing waits on the hub, from before either.
+fn queued(cut: &str, went: Option<Sent>, rest: bool, push_rc: i32, total: &str) -> Vec<String> {
+    let files = |n: i64, of: &str| format!("{n} {of}file{}", if n == 1 { "" } else { "s" });
     let what = match went {
-        Some((0, _)) => "no month file to push".to_string(),
-        Some((f, b)) => format!("pushed {f} month file{}, {:.1} MB", if f == 1 { "" } else { "s" }, b as f64 / 1e6),
+        Some(Sent { months: 0, beside: 0, .. }) => "nothing new to push".to_string(),
+        Some(Sent { months: 0, beside, .. }) => format!("pushed {} of notes, settings and git history", files(beside, "")),
+        Some(Sent { months, bytes, .. }) => format!("pushed {}, {:.1} MB", files(months, "month "), bytes as f64 / 1e6),
         None => "pushed".into(),
     };
     let (what, hub, sync) = match (push_rc, went) {
-        (0, Some((0, _))) => (what, "nothing new for the hub to index".to_string(), "queued"),
+        (0, Some(Sent { months: 0, beside: 0, .. })) if rest => (what, "nothing new for the hub to index".to_string(), "queued"),
         (0, _) => (what, "the hub indexes it now".into(), "queued"),
         (rc, _) => (format!("push FAILED rc={rc}"), "the hub indexes only what arrived: run it again".into(), "not checked"),
     };
@@ -589,7 +618,7 @@ pub fn main(args: &[String]) -> i32 {
         let n = |i: usize| pushed[i].map_or("?".into(), |n| commas(&n.into()));
         let to = hub_name(st.as_ref(), &hub_url);
         let mut lines = vec![format!("{machine} -> hub {to}: text {} · thinking {} · tools {}", n(0), n(1), n(2)), scan_line];
-        lines.extend(queued(&cut, went, push_rc, &secs(t0)));
+        lines.extend(queued(&cut, went, st.as_ref().is_some_and(|s| nothing_waits(&s["queue"]["index"])), push_rc, &secs(t0)));
         lines.push(format!("▸ relic5 search …   ▸ {hub_url}"));
         if let Some(s) = &sk {
             lines.insert(3, stays(s));
@@ -612,7 +641,7 @@ pub fn main(args: &[String]) -> i32 {
         }
         let mut w = Watch::new("index", st.as_ref());
         match follow("index", &mut ask, |t, s| {
-            w.index(t, s, agree(&pushed, &rows(s, &machine), || without(mine(c), sk.as_ref())), went.is_none_or(|(files, _)| files > 0))
+            w.index(t, s, agree(&pushed, &rows(s, &machine), || without(mine(c), sk.as_ref())), went.is_none_or(|s| s.months + s.beside > 0))
         }) {
             End::Done => (0, String::new()),
             End::Failed(why) => (1, why),
@@ -899,21 +928,26 @@ mod tests {
     fn what_was_pushed_is_read_from_the_push() {
         let out = "skip list      none (x)\nstream text     files=1 sent=1500000\nstream thinking files=0 sent=100\nstream tools    files=2 sent=400000\n\
                    stream meta     files=2 sent=97866\nstream git      files=9 sent=1346\n";
-        assert_eq!(sent(out), Some((3, 1900100)));
-        assert_eq!(sent("stream text     files=0 sent=80\nstream meta     files=1 sent=9\n"), Some((0, 80)));
+        assert_eq!(sent(out), Some(Sent { months: 3, bytes: 1900100, beside: 9 }));
+        assert_eq!(sent("stream text     files=0 sent=80\nstream meta     files=1 sent=9\n"), Some(Sent { months: 0, bytes: 80, beside: 0 }));
+        assert_eq!(sent("stream vault    files=1 sent=8\nstream memory   files=2 sent=9\nstream config   files=1 sent=9\n").map(|s| s.beside), Some(4));
         assert_eq!((sent(""), sent("cannot reach the hub\n")), (None, None));
     }
 
     #[test]
     fn the_short_box_says_queued_and_never_ok() {
-        let b = |went, rc| queued("3 part(s) cut in 1.5s", went, rc, "7.8s").join("\n");
-        let all = b(Some((3, 1_900_100)), 0);
+        let some = |months, beside| Some(Sent { months, bytes: months * 633_367, beside });
+        let b = |went, rc| queued("3 part(s) cut in 1.5s", went, true, rc, "7.8s").join("\n");
+        let all = b(some(3, 9), 0);
         assert_eq!(all, "3 part(s) cut in 1.5s · pushed 3 month files, 1.9 MB\nthe hub indexes it now\nsync queued · total 7.8s");
         assert!(b(None, 0).contains("pushed\nthe hub indexes it now\nsync queued"));
-        assert!(b(Some((0, 80)), 0).contains("no month file to push\nnothing new for the hub to index\nsync queued"));
-        let failed = b(Some((1, 80)), 23);
+        assert!(b(some(0, 0), 0).contains("nothing new to push\nnothing new for the hub to index\nsync queued"));
+        // a month that an earlier lazy push brought is indexed now, and notes that came alone are too
+        assert!(queued("0 parts cut", some(0, 0), false, 0, "2s").join("\n").contains("nothing new to push\nthe hub indexes it now"));
+        assert!(b(some(0, 2), 0).contains("pushed 2 files of notes, settings and git history\nthe hub indexes it now"));
+        let failed = b(some(1, 0), 23);
         assert!(failed.contains("push FAILED rc=23") && failed.contains("sync not checked") && !failed.contains("indexes it now"), "{failed}");
-        for x in [all, failed, b(None, 0), b(Some((0, 0)), 0)] {
+        for x in [all, failed, b(None, 0), b(some(0, 0), 0)] {
             assert!(!x.contains("OK"), "{x}");
         }
     }
@@ -948,9 +982,24 @@ mod tests {
 
     #[test]
     fn counts_that_can_never_agree_are_for_the_sync_to_say() {
-        let ran = [("/queue/index/last/at", Value::from("2026-12-24T09:30:00Z"))];
-        assert_eq!(index(&[Some(status(300, 0)), Some(with(status(300, 0), &ran))], true), (End::Done, 30.0));
-        assert_eq!(index(&[Some(with(status(300, 0), &[("/queue/index/months", serde_json::json!([]))]))], true), (End::Done, 30.0));
+        let rest = ("/queue/index/months", serde_json::json!([]));
+        assert_eq!(index(&[Some(with(status(300, 0), &[rest.clone()]))], true), (End::Done, 30.0));
+        // an index ended, and the month still waits: it came while that one ran, and the next one has it
+        let ran = ("/queue/index/last/at", Value::from("2026-12-24T09:30:00Z"));
+        let a = [Some(status(100, 0)), Some(with(status(100, 0), &[ran.clone()])), Some(with(status(100, 0), &[ran.clone()])),
+                 Some(with(status(100, 0), &[ran.clone()])), Some(with(status(100, 0), &[ran])), Some(status(105, 0))];
+        assert_eq!(index(&a, true), (End::Done, 50.0));
+        // so do notes, which nobody counts
+        let mut notes = with(status(300, 0), &[rest]);
+        notes["queue"]["index"]["also"] = serde_json::json!(["memory"]);
+        assert_eq!(index(&[Some(notes)], true).0, End::Failed("the hub is not done after 10 minutes: no index of memory yet".into()));
+    }
+
+    #[test]
+    fn an_index_that_somebody_started_by_hand_is_waited_for_too() {
+        let mut by_hand = status(105, 0);
+        by_hand["jobs"] = serde_json::json!({"running": [{"verb": "push"}, {"verb": "index"}]});
+        assert_eq!(index(&[Some(status(100, 0)), Some(by_hand.clone()), Some(by_hand), Some(status(105, 0))], true), (End::Done, 30.0));
     }
 
     #[test]
