@@ -82,13 +82,15 @@ nothing of that session and of every session under it (subagents, and theirs; al
 - its rows in `text`, `thinking` and `tools`, and the same messages in another session: a fork takes its parent's messages
   along. The push names such a session (`forks=`). What is new in a fork is its own, except its title: list the fork too if
   that should stay. Claude Code also writes down what it sends to the model (`api-request-blob`), and the first request of a
-  fork has the whole conversation again: of a session with messages of a listed one, these copies stay here, all of them. A
-  fork of a compacted session has only the summary of what was before; it is known by that, for it names the transcript.
-  A Codex fork and a Codex sub-agent stay whole, because their copies have a time of their own. An older
-  Claude Code began the file of a resumed session with the lines of the old one: when the resumed one is listed, these lines
-  stay here too, and the push names the old one like a fork;
+  fork has the whole conversation again: of a session with messages of a listed one, these copies stay here, all of them. So
+  does what came while the model was at work (`queued_command`): relic-scan has that in the listed session only as a part of
+  a request, so nobody can say of which of the two it is. A fork of a compacted session has only the summary of what was
+  before; it is known by that, for it names the transcript. A Codex fork and a Codex sub-agent stay whole, because their
+  copies have a time of their own. An older Claude Code began the file of a resumed session with the lines of the old one:
+  when the resumed one is listed, these lines stay here too, and the push names the old one like a fork;
 - its rows in the session table: title, folder, times;
-- its session readings, those of a fork, and the readings of each stretch of time in which it wrote something;
+- its session readings, those of a fork, and the readings of each stretch of time in which it wrote something, or in which a
+  fork sent it to the model again;
 - the memory notes and vault notes that have its id, or the first 8 characters of it, in them (`originSessionId` says who
   wrote a memory note, and a retrospective names its session), in their name or path, or in the name of their project; and the
   `MEMORY.md` of a folder with one.
@@ -132,27 +134,30 @@ and offsite copy from before still hold what they held.
 - a line is no session id, or the word is in the names of more than 20 sessions;
 - there is no session table, or relic-scan wrote a month after it: its last run died before it came to its end (or one is going
   on), and the table does not know yet who is new under a listed session. Run `relic-scan run`;
-- `~/.relic-scan` lacks a month in which a listed session wrote, or has no row of it there any more, or only what its subagents
-  wrote: the index is a new one, and the transcript is gone. The parts, or the hub, still have such rows. Only relic-scan's month
-  says which fork took messages along. `relic-scan run` does not make it again. Put the file back; or begin a new index and bring
-  the rows of the old ones in: move `~/.relic-scan` away, `relic-scan run`, and `relic-scan carry` with the one that you moved and
-  with the older one that has the month. (Do not carry into an index that goes on without the month: it would have less of the
-  other sessions there, and the push would take those rows off the hub.) If they are gone for good, say so once with
-  `RELIC5_SKIP_LOST="2026-10"` before the command, and list the forks of the session as well: nobody can find them any more. The
-  word is remembered for that month of those sessions (one that you give to a dry run is not, here and below).
+- `~/.relic-scan` lacks a month in which a listed session wrote, or has no row of it there any more, or only what its
+  subagents wrote: the index is a new one, and the transcript is gone. The parts, or the hub, still have such rows. Only
+  relic-scan's month says which fork took messages along. No run makes it again. Put the file back, and then `relic-scan
+  run`; or begin a new index and bring the rows of the old ones in: move `~/.relic-scan` away, `relic-scan run`, and
+  `relic-scan carry` with the one that you moved and with the older one that has the month. (Do not carry into an index that
+  goes on without the month: it would have less of the other sessions there, and the push would take those rows off the
+  hub.) If they are gone for good, say so once with `RELIC5_SKIP_LOST="2026-10"` before the command, and list the forks of
+  the session as well: nobody can find them any more. The word is remembered for that month of those sessions (one that you
+  give to a dry run is not, here and below).
   (Has relic-scan no month at all, then no word helps: move `~/.relic-scan` away and run `relic-scan run`);
-- a transcript of a listed session is gone, and somebody went on in a fork of it. That fork can have messages from after the last
-  `relic-scan run`, which look like its own. The push names the fork: list it too. If you know that it has none of those,
-  `RELIC5_SKIP_LOST` with its id lets it go, without the messages that are known to be of the listed one. (It can also be the
-  session from which the listed one was forked: let that go.) A Mac knows when a file was made, and a fork's is made after the
-  lines that it takes along. So there the push asks only about a fork with a line that is older than its file and that nobody
-  knows, or whose own file is gone or was moved here from another machine. No question is a fork that a push has seen while every
-  transcript of the listed session was there, nor one that has a message which somebody wrote in such a fork: it was made from
-  that one, and has no more of the listed session.
+- a transcript of a listed session is gone, or is longer than relic-scan knows it (its last run looked only at a part of the
+  disk, or the session is at work: then run the import again), and somebody went on in a fork of it. That fork can have
+  messages from after the last `relic-scan run`, which look like its own. The push names the fork: list it too. If you know
+  that it has none of those, `RELIC5_SKIP_LOST` with its id lets it go, without the messages that are known to be of the
+  listed one. (It can also be the session from which the listed one was forked: let that go.) A Mac knows when a file was
+  made, and a fork's is made after the lines that it takes along. So there the push asks only about a fork with a line that
+  is older than its file and that nobody knows, or whose own file is gone or was moved here from another machine. No
+  question is a fork that a push has seen while every transcript of the listed session was there, nor one that has a message
+  which somebody wrote in such a fork: it was made from that one, and has no more of the listed session.
   A copy of the listed transcript does not help, however new it is: in another home, or put in its place out of a backup or by
   `bin/claude-sync`. (Only a Mac can tell such a one from the first, and only until somebody goes on in it.) A transcript that was
   moved within its home is not gone;
 - the hub knows sessions under a listed one that this machine has lost sight of. It names them: list them too;
+- relic-scan wrote its index while the push was reading it: run it again;
 - it cannot write down who is held back, or what it wrote down is gone;
 - no python with DuckDB here or on the hub, or the hub is an `s3://` address.
 

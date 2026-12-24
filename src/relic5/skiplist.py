@@ -49,6 +49,9 @@ SHORT = re.compile(r"(?<![0-9a-z])[0-9a-f]{8}(?![0-9a-z]|-[0-9a-f]{4}-)")       
 PLAN = "read the full transcript at"   # Claude Code, to the session that it begins with another one's plan ("Yes, clear context"); and at the end of
 SUMMARY = "This session is being continued from a previous conversation"     # what it writes behind a compaction
 REQUEST = "api-request-blob"           # what Claude Code sent to the model, written down once more: with the first request of a fork the whole conversation
+# SQL: a row that says what another one says too. That is also one that came while the model was at work: relic-scan has it once, in the listed session as a
+# part of the next request, and in a fork, which takes no requests along, as it came
+AGAIN = f"(type = '{REQUEST}' OR starts_with(type, 'queued_command'))"
 KEPT = "-kept-import"  # "-import": to the hub, rows that came once, not a machine that should push again
 STREAMS = ("text", "thinking", "tools")
 COUNTED = (*STREAMS, "vault")
@@ -210,7 +213,7 @@ def rows_of(con: Any, path: str, ids: list[str]) -> tuple[str, str, list[str]]:
     note = " OR coalesce(path IN (SELECT path FROM notes), false)" if "path" in cols else ""
     own = f"({_says(cols, ids)} OR coalesce(sid IN (SELECT sid FROM kids), false){note})"
     copied = ["(sid, coalesce(ts, '')) IN (SELECT (sid, ts) FROM copies)"]
-    copied += [f"(type = '{REQUEST}' AND sid IN (SELECT sid FROM copies))"] if "type" in cols else []
+    copied += [f"({AGAIN} AND sid IN (SELECT sid FROM copies))"] if "type" in cols else []
     copied += ["(sid, concat(ts, '~', kind)) IN (SELECT (sid, ts) FROM copies)"] if "kind" in cols else []
     return own, f"(NOT {own} AND coalesce({' OR '.join(copied)}, false))" if "ts" in cols else "false", cols
 
@@ -361,6 +364,15 @@ def born(path: str) -> float:
 def put_there(path: str) -> bool:
     """Was it written in one go? A copy is (rsync, cp, tar), and a transcript grows."""
     return os.stat(path).st_mtime - born(path) < 0.01
+
+
+def look(path: str) -> tuple[int, ...]:
+    """How long a file is, and which one: relic-scan puts a new one in the place of the old one. Nothing: there is none."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return ()
+    return st.st_size, st.st_ino, st.st_mtime_ns
 
 
 class View:
@@ -612,7 +624,8 @@ class View:
         new = {(i, s) for i, s in set(con.execute(ask).fetchall()) - old if s not in self.kids}
         told = {(i, s) for i, s in new for w in self.word if is_id(w) and s.lower().startswith(w)}
         if new - told:
-            asks.append("a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). "
+            asks.append("a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say "
+                        "whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). "
                         f"List them too: {' '.join(sorted({s for _, s in new - told}))}; or, when you know that they have none (one can be the session that the listed one was forked from), "
                         "RELIC5_SKIP_LOST with their ids lets them go")
         if asks:
@@ -627,17 +640,23 @@ class View:
     def requests(self, months: list[str]) -> None:
         """Into `copies`: the tool calls that a session with messages of a listed one has sent to the model again. Claude Code writes its requests down as
         well. The first one of a fork has the whole conversation in it, with the fork's id and time; and a message can be there in a longer text. The words
-        have a type of their own (`rows_of`). A tool call has none, but it keeps its id: the first one with it is the call, and the later ones are requests."""
+        have a type of their own (`rows_of`). A tool call has none, but it keeps its id: the first one with it is the call, and the later ones are requests.
+        Into `times`: when that was. A model that made a reading of this quarter hour has read it all."""
         con = self.con
         con.execute("CREATE TEMP TABLE calls(sid VARCHAR, ts VARCHAR, kind VARCHAR, call VARCHAR)")
+        con.execute("CREATE TEMP TABLE sent(sid VARCHAR, ts VARCHAR, request BOOLEAN, words VARCHAR)")
         for p in months if con.execute("SELECT count(*) FROM copies").fetchone()[0] else ():
             con.execute(f"INSERT INTO calls SELECT DISTINCT sid, ts, kind, call_id FROM {_pq(p)} WHERE call_id <> '' AND (sid IN (SELECT sid FROM copies) OR sid IN (SELECT sid FROM kids))")
+            if "type" in (cols := columns(con, p)):
+                con.execute(f"INSERT INTO sent SELECT DISTINCT sid, ts, type = '{REQUEST}', {mark_of(cols)} FROM {_pq(p)} WHERE {AGAIN} AND sid IN (SELECT sid FROM copies)")
+        con.execute(f"INSERT INTO times SELECT DISTINCT id, {quarter('ts')} AS q FROM (SELECT *, min(ts) FILTER (WHERE request) OVER (PARTITION BY sid) AS first FROM sent) JOIN (SELECT DISTINCT sid, id FROM copies) USING (sid) "
+                    "WHERE q IS NOT NULL AND (NOT request OR ts = first OR (words, id) IN (SELECT (words, id) FROM own WHERE words <> ''))")
         con.execute("INSERT INTO copies SELECT DISTINCT a.sid, concat(a.ts, '~', a.kind), c.id FROM (SELECT *, min(ts) OVER (PARTITION BY kind, call) AS first FROM calls) a "
                     "JOIN (SELECT DISTINCT sid, id FROM copies) c USING (sid) WHERE a.ts > a.first EXCEPT SELECT * FROM copies")
 
     def whole(self, there: dict[str, str], files: str) -> None:
         """Which sessions relic-scan has read to their end, as far as anybody can know: every transcript of theirs that it ever read, or that a push saw,
-        is still there, and no shorter. (One that was moved in its home has its name still; relic-scan goes on naming the old place.) When one is gone, a
+        is still there, and as long as it was then. (One that was moved in its home has its name still; relic-scan goes on naming the old place.) When one is gone, a
         copy of it does not help, how new it may be: nobody knows what came into the first one after the last scan. A copy is a file in another home, or
         one that a push saw beside the first, or one that was put there: out of a backup, or by bin/claude-sync from the other home."""
         con = self.con
@@ -662,6 +681,11 @@ class View:
         for sid, paths in con.execute("SELECT sid, list(path) FROM places WHERE sid IN (SELECT sid FROM whole) GROUP BY 1").fetchall():
             if (put := [put_there(p) for p in paths if born(p)]) and all(put):
                 con.execute("DELETE FROM whole WHERE sid = ?", [sid])
+        # the table knows a file as it was when relic-scan looked. That can be long ago: its last run looked at a part of the disk (--only), or was stopped
+        if "size" in columns(con, files):
+            for sid, path, size in con.execute(f"SELECT sid, path, size FROM places JOIN {_pq(files)} USING (path) WHERE sid IN (SELECT sid FROM whole)").fetchall():
+                if look(path)[:1] != (size,):
+                    con.execute("DELETE FROM whole WHERE sid = ?", [sid])
 
     def sure_of(self, new: set[tuple[str, str]], old: set[tuple[str, str]], months: list[str], files: str) -> set[tuple[str, str]]:
         """About which of these new forks there is nothing to ask. One in which nobody went on: all that it has is marked, and stays here.
@@ -679,7 +703,9 @@ class View:
             for sid, t in sorted((sid, t) for sid, p in con.execute(of).fetchall() if (t := born(p))):       # the first one of its files, if there are copies
                 con.execute("UPDATE kin SET made = ? WHERE sid = ? AND made = 0", [int(t * 1000) - 500, sid])      # its first line is a tenth of a second older
         for p in months:
-            con.execute(f"CREATE OR REPLACE TEMP TABLE alone AS SELECT DISTINCT id, sid, known, made, ts, words FROM (SELECT sid, coalesce(ts, '') AS ts, {mark_of(columns(con, p))} AS words FROM {_pq(p)}) JOIN kin USING (sid) "
+            cols = columns(con, p)
+            go = f"NOT coalesce({AGAIN}, false)" if "type" in cols else "true"      # the others stay here in any case
+            con.execute(f"CREATE OR REPLACE TEMP TABLE alone AS SELECT DISTINCT id, sid, known, made, ts, words FROM (SELECT sid, coalesce(ts, '') AS ts, {mark_of(cols)} AS words FROM {_pq(p)} WHERE {go}) JOIN kin USING (sid) "
                         "WHERE words <> '' AND (ts, words, id) NOT IN (SELECT (ts, words, id) FROM own) AND (sid, ts, id) NOT IN (SELECT (sid, ts, id) FROM copies)")
             more |= set(con.execute("SELECT DISTINCT id, sid FROM alone WHERE known = 'no' AND (made = 0 OR coalesce(epoch_ms(try_cast(replace(ts, 'Z', '') AS TIMESTAMP)) < made, true))").fetchall())
             made |= set(con.execute("SELECT DISTINCT a.id, a.sid FROM alone a JOIN alone b USING (id, ts, words) WHERE ts <> '' AND a.known = 'no' AND b.known = 'yes'").fetchall())
@@ -837,7 +863,7 @@ class View:
             q = [f"starts_with(lower({c}), '{i}')" if b == "" else f"contains(lower({c}), '{b}{i}')" for c in WHO if c in have for b in begins[c] for i in self.ids]
             if "ts" in have and self.copies:
                 q += ["(sid, ts) IN (SELECT (sid, ts) FROM copies)"]
-                q += [f"(type = '{REQUEST}' AND sid IN (SELECT sid FROM copies))"] if "type" in have else []
+                q += [f"({AGAIN} AND sid IN (SELECT sid FROM copies))"] if "type" in have else []
                 q += ["(sid, ts || '~' || kind) IN (SELECT (sid, ts) FROM copies)"] if "kind" in have else []
             q += ["path IN (SELECT path FROM notes)"] if "path" in have else []
             total, n = self.con.execute(f"SELECT count(*), count(*) FILTER (WHERE {' OR '.join(q)} OR sid IN (SELECT sid FROM kids)) FROM {src}").fetchone()
@@ -892,6 +918,10 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
         if os.path.islink(os.path.join(out, s)):
             os.remove(os.path.join(out, s))      # what is written into the view must never land in an original
     table, theirs, months = os.path.join(out, ".sessions.parquet"), os.path.join(scan, "sessions.parquet"), os.path.dirname(os.path.abspath(scan))
+
+    def index() -> dict[str, tuple[int, ...]]:
+        return {p: look(p) for p in (theirs, os.path.join(scan, "files.parquet"), *months_in(months).values())}
+    begun = index()
     if not os.path.isfile(theirs):
         raise Stop(f"no {scan}/sessions.parquet: without it nobody knows which sessions run under a listed one")
     if late := [m for m, p in months_in(months).items() if os.stat(p).st_mtime_ns > os.stat(theirs).st_mtime_ns]:      # every run writes its tables last
@@ -909,6 +939,8 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
     v.who(table, src, months)
     note()
     v.forks(months, table)
+    if index() != begun:           # half of what was asked is from before it, and what is written down now would be believed for good
+        raise Stop("relic-scan wrote its index while this push was reading it, so nobody can say what belongs together. Nothing was sent; run it again")
     v.planned()
     v.vault(os.path.join(src, "vault", "notes.parquet"))
     now = {"version": VERSION, "ids": ids, "kids": sorted(v.kids),     # which rows stay

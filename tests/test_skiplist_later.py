@@ -92,7 +92,7 @@ def test_a_fork_made_since_the_last_push_of_a_session_that_is_gone(world, left, 
         scanned(scan, [*(message(i, FORK) for i in range(9)), *alone, row(f"{WORD} sub", MAIN, D + "10:03:00.000Z", f"/home/x/.claude/projects/-p/{MAIN}/subagents/agent-a1.jsonl")])
     if left == "a message in other words":               # the new relic-scan writes some of them in another way, or without a word
         scanned(scan, [*(message(i, FORK) for i in range(8)), {**message(8, FORK), "text": None}, *alone])
-    why = f"a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};"
+    why = f"a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};"
     for _ in range(2):
         refused(push(e), why)
     if way_out == "the list":
@@ -320,7 +320,7 @@ def test_a_transcript_that_was_put_back(world, tmp_path, again):
         grows(first)
     r = pushed([FORK])
     if again == "put there":
-        refused(r, f"or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        refused(r, f"or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
         r = push(dict(e, RELIC5_SKIP_LOST=FORK))
     assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 " in r.stdout, r.stderr
 
@@ -338,6 +338,7 @@ def made_at(p, ts):
 
 @pytest.mark.skipif(not hasattr(os.stat(__file__), "st_birthtime"), reason="only a Mac says when a file was made")
 @pytest.mark.parametrize("it_is,asked", [("the one it was made from", False), ("a fork of what was scanned", False), ("a fork, and it has more", True), ("a fork, and it has a line without a time", True),
+                                         ("a fork, and a message came while the model was at work", False),
                                          ("a fork, and a copy of it is there too", False), ("a fork of which only a subagent's file is there", True), ("a fork, and it is gone by now", True), ("a fork on a disk that does not know", True)])
 def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_is, asked):
     """Somebody asks something in a fork of his session, deletes the fork, and lists it then. The old session is no fork of it: its file is older than
@@ -349,6 +350,8 @@ def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_
         rows.append(row("HOMEBODIES later", FORK, D + "11:59:59.500Z"))
     if it_is.endswith("without a time"):
         rows.append({**row("HOMEBODIES later", FORK, D + "11:00:00.000Z"), "ts": None})
+    if it_is.endswith("at work"):         # it stays here in any case
+        rows += [came(f"{WORD} and one more thing", FORK, "11:00:00.000Z"), {**row(f"{WORD} once more", FORK, D + "11:00:01.000Z"), "type": "api-request-blob"}]
     pq(f"{src}/text/2026-10.parquet", COLS, [r for r in rows if r["ts"]])
     scanned(scan, rows)
     at = tmp_path / "x/projects/-p"
@@ -369,6 +372,59 @@ def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_
         return
     assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 " in r.stdout, r.stderr
     assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
+
+
+@pytest.mark.parametrize("it", ["is as it was", "went on", "is gone"])
+def test_the_transcript_itself_is_looked_at(world, tmp_path, it):
+    """relic-scan's table has a file as it was when relic-scan looked at it. A run can look at a part of the disk only (`--only`), or be stopped: then it knows
+    a new fork, and of the listed one not what was written since, nor that it was deleted."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    rows = [message(i, s) for i in range(9) for s in (MAIN, FORK)] + [row("HOMEBODIES later", FORK, D + "11:59:59.500Z"), row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z")]
+    at = {s: tmp_path / f"x/projects/-p/{s}.jsonl" for s in (MAIN, FORK)}
+    rows = [{**r, "src_path": str(at.get(r["sid"], r["src_path"]))} for r in rows]
+    pq(f"{src}/text/2026-10.parquet", COLS, rows)
+    scanned(scan, rows)
+    pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT, size BIGINT",
+       [{"path": made_at(at[s], D + t), "engine": "claude", "file_sid": s, "lines": 9, "size": at[s].stat().st_size} for s, t in ((MAIN, "09:59:59"), (FORK, "12:00:00"))])
+    if it == "went on":
+        with open(at[MAIN], "a") as f:
+            f.write("3\n")
+    if it == "is gone":
+        at[MAIN].unlink()
+    sessions(scan, session(MAIN), session(FORK), session(OTHER))
+    listed(e)
+    r = push(e)
+    if it != "is as it was":
+        refused(r, f"went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        return
+    assert r.returncode == 0 and " forks=1 " in r.stdout, r.stdout + r.stderr       # all that the listed one has is known: the rest is the fork's own
+    assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "HOMEBODIES later", "hello"]
+
+
+@pytest.mark.parametrize("new", ["2026-10.parquet", "meta/files.parquet", "meta/sessions.parquet", ""])
+def test_a_run_of_relic_scan_beside_the_push(world, monkeypatch, tmp_path, new):
+    """What was asked before it and what was asked after it do not belong together, and what a push has settled is believed for good."""
+    e, src, scan, _ = world
+    listed(e)
+    assert push(e).returncode == 0
+    had, real = open(known(e)).read(), skiplist.View.forks
+
+    def beside(self, *a):
+        real(self, *a)
+        if new:
+            shutil.copy2(scan / new, tmp_path / "new")          # as relic-scan does it: the new one is written beside the old one, and takes its place
+            os.replace(tmp_path / "new", scan / new)
+    monkeypatch.setattr(skiplist.View, "forks", beside)
+    if not (scan / "meta/files.parquet").exists():
+        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [])
+    ask = lambda: skiplist.view(["4c1d0e5f"], str(src), str(scan / "meta"), str(src / "report"), str(src / ".push"), [], known=known(e))
+    if not new:
+        ask()
+        return
+    with pytest.raises(skiplist.Stop, match="relic-scan wrote its index while this push was reading it"):
+        ask()
+    assert json.loads(open(known(e)).read())["held"].keys() == json.loads(had)["held"].keys()
 
 
 def test_a_run_of_relic_scan_that_died(world):
@@ -416,13 +472,13 @@ def test_a_word_answers_what_it_names(world):
     scanned(scan, [*theirs, *fork, hello])
     sessions(scan, session(FORK), session(OTHER))
     for word in ("", "2026-10"):                         # that was the answer to another question
-        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"skip list: a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"skip list: a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
     listed(e, f"{MAIN}\n{CHILD}\n")
     pq(f"{src}/text/2026-10.parquet", COLS, [*fork, message(1, CHILD), hello])
     both = "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md); a transcript of a listed session is gone, "
     refused(push(e), both)
     refused(push(dict(e, RELIC5_SKIP_LOST=FORK)), "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md);")
-    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"skip list: a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"skip list: a transcript of a listed session is gone, or went on since relic-scan read it (then run the import again), or only a copy of it is there; and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
     for word in (f"2026-10,{FORK}", ""):
         r = push(dict(e, RELIC5_SKIP_LOST=word))
         assert r.returncode == 0, r.stderr
@@ -1011,11 +1067,56 @@ def test_what_a_session_sent_to_the_model_again(world):
     assert push(e).returncode == 0 and nothing_of_it(hub) == [] and there("m5") == left
 
 
-@pytest.mark.parametrize("again", ["a word", "a call"])
+def came(text, sid, at, who="human"):
+    """A message that came while the model was at work, as relic-scan has it when no request beside it says it too."""
+    return {**row(text, sid, D + at), "type": f"queued_command/{who}"}
+
+
+def test_a_message_that_came_while_the_model_was_at_work(world):
+    """relic-scan has it once: in the listed session as a part of the next request, and in a fork, which takes no requests along, as it came. So no row of
+    the two is the same, and the last one can be behind everything that they have in common. All of them stay that such a session has; those of others go."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    asks = f"The user sent a new message while you were working:\n{WORD} and one more thing\n\nThis is how it goes on"
+    rows = [message(0, MAIN), message(0, FORK), {**row(asks, MAIN, D + "10:00:06.000Z"), "type": "api-request-blob"}, came(f"{WORD} and one more thing", FORK, "10:00:05.000Z"),
+            came(f"{WORD} and the last thing", FORK, "10:00:20.000Z", "peer"), row("0f0f went on alone", FORK, D + "12:00:00.000Z"),
+            row("hello", OTHER, D + "10:00:30.000Z"), came("other, and one more thing", OTHER, "10:00:31.000Z")]
+    pq(f"{src}/text/2026-10.parquet", COLS, rows)
+    scanned(scan, rows)
+    sessions(scan, session(MAIN), session(FORK), session(OTHER))
+    assert push(e).returncode == 0
+    before = texts(hub / "relic5/parts/m5/text/2026-10.parquet")
+    listed(e)
+    r = push(e)
+    assert r.returncode == 0 and " forks=1 text=5 " in r.stdout and "(3 rows)" in r.stderr, r.stdout + r.stderr
+    left = texts(hub / "relic5/parts/m5/text/2026-10.parquet")
+    assert left == ["0f0f went on alone", "hello", "other, and one more thing"]
+    assert sorted(left + texts(hub / "relic5/parts/m5-kept-import/text/2026-10.parquet")) == before
+
+
+def test_the_readings_of_the_times_at_which_it_was_sent_again(world):
+    """A model that made a reading of a quarter hour has read the requests in it: the first one of a fork has the whole conversation, in the same words or
+    in others, and a later one can have a part of it once more. What a fork sent beside that is its own."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    sent = lambda text, at, sid=FORK: {**row(text, sid, D + at), "type": "api-request-blob"}
+    rows = [row(f"{WORD} one", s, D + "10:00:00.000Z") for s in (MAIN, FORK)] + [came(f"{WORD} and one more thing", FORK, "10:20:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z"),
+            sent(f"{WORD} one, and what the fork asks", "12:00:00.000Z"), sent("what the fork asks", "13:00:00.000Z"), sent(f"{WORD} one", "14:00:00.000Z"), sent(f"{WORD} one", "15:00:00.000Z", OTHER)]
+    pq(f"{src}/text/2026-10.parquet", COLS, rows)
+    scanned(scan, rows)
+    sessions(scan, session(MAIN), session(FORK), session(OTHER))
+    units = {f"2026-10-15 {t} 15m": stays for t, stays in (("16:45-17:00", False), ("17:00-17:15", True), ("17:15-17:30", True), ("19:00-19:15", True), ("20:00-20:15", False), ("21:00-21:15", True), ("22:00-22:15", False))}
+    (src / "report/readings.jsonl").write_text("".join(reading(u, WORD if stays else "other") for u, stays in units.items()))
+    listed(e)
+    assert push(e).returncode == 0
+    assert [json.loads(x)["unit"] for x in (hub / "relic5/readings/m5.jsonl").read_text().splitlines()] == [u for u, stays in units.items() if not stays]
+
+
+@pytest.mark.parametrize("again", ["a word", "a call", "a message that came at work"])
 def test_the_last_look_knows_what_was_sent_again(world, monkeypatch, again):
     e, src, scan, _ = world
     nobody(e, src)
-    request = {**row(f"{WORD} again", FORK, D + "12:00:00.000Z"), **({"type": "api-request-blob"} if again == "a word" else {"kind": "call", "call_id": "toolu_1"})}
+    request = {**row(f"{WORD} again", FORK, D + "12:00:00.000Z"), **{"a word": {"type": "api-request-blob"}, "a call": {"kind": "call", "call_id": "toolu_1"}}.get(again, {"type": "queued_command/human"})}
     rows = [message(0, MAIN), message(0, FORK), {**row(f"{WORD} again", MAIN, D + "10:00:01.000Z"), "kind": "call", "call_id": "toolu_1"}, request, row("hello", OTHER, D + "10:00:30.000Z")]
     pq(f"{src}/text/2026-10.parquet", COLS, rows)
     scanned(scan, rows)
