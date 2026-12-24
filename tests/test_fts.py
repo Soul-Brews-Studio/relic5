@@ -64,6 +64,20 @@ def test_a_text_table_in_spans_is_the_whole_in_its_order(root, monkeypatch, span
     assert fts.spans(con, []) == [] and list(fts._rows(con, parts, "discord", months)) == []
 
 
+def test_commits_and_notes_in_spans_stand_once(root, monkeypatch):
+    """They are folded before (gitlog.py, memory.py …): one file, read by its spans too."""
+    con, parts = duckdb.connect(), Parts(root)
+    os.makedirs(os.path.join(root, "index/_git"))
+    con.execute(f"""COPY (SELECT 'k' || (99 - i) AS msgkey, 0::BIGINT AS chunk, 'key' AS key, '2026-10' AS month, 's' AS sid,
+        CASE WHEN i < 48 THEN '2026-10-' || lpad((1 + i // 24)::VARCHAR, 2, '0') || 'T' || lpad((i % 24)::VARCHAR, 2, '0') || ':00:00Z' END AS ts, '' AS ts_th, 'assistant' AS role,
+        'git' AS engine, 'neo' AS cat, 'git' AS layer, ['m5', 'mba'] AS machines, 'commit ' || i AS text, 'a title' AS title FROM range(50) t(i)) TO '{root}/index/_git/commits.parquet' (FORMAT parquet)""")
+    monkeypatch.setattr(fts, "SPAN", 1500)
+    got = [r for b in fts._rows(con, parts, "git", ["2026-10", "history"]) for r in b.to_pylist()]
+    assert [r["text"] for r in got] == [f"commit {i}" for i in (*range(48), 49, 48)] and got[0]["machines"] == ["m5", "mba"]
+    assert len(fts.spans(con, [f"{root}/index/_git/commits.parquet"])) > 20
+    assert fts._files(parts, "git", ["2026-10"]) == {}, "they belong to the history table"
+
+
 def test_tables_nobody_reads_go_before_new_ones_come(root, monkeypatch):
     """A generation stays while one of its tables is published. What else is in it goes, and before the next tables come: a
     small hub may have no room for both (#426)."""
