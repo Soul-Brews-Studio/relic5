@@ -5,6 +5,7 @@ counts so a relic3 consumer that reads weeks.total still gets a number. Watermar
   index     the newest manifest (`relic5 index`) and the rows it counted, after the fold
   machines  per machine and stream: the newest ts it pushed (its watermark: every row at or before it is here)
   vectors   nothing embedded yet (embed milestone): pending = every folded text row
+`queue` is what the hub still has to index and embed by itself (queuestate.py, #442).
 """
 import json, os, time
 from datetime import datetime as _datetime
@@ -12,6 +13,7 @@ from datetime import datetime as _datetime
 from . import __version__
 from .parts import MONTH_STREAMS, Parts, this_month
 from .types_ import JobEvent, Json
+from . import queuestate as QS
 from . import store as rfs
 
 
@@ -80,12 +82,31 @@ def _sessions(root: str) -> int | None:
         return None
 
 
+def unindexed(queue: Json, now: float) -> list[str]:
+    """One warning for each month whose new parts the hub will not index by itself soon, with the reason (#447). A month
+    that only waits its turn is no warning: a lazy push may wait every() seconds, so twice that is too long, and never
+    less than 10 minutes, for a run needs its time too. A month that the loop has not looked at yet has no `since`."""
+    lane, why = queue["index"], None
+    if not queue["auto"]:
+        why = "the hub's index loop is " + ("not running" if QS.on() else "off (RELIC5_AUTO_INDEX=0)")
+    elif lane["error"]:
+        why = f"the hub's last index failed: {str(lane['error'])[:200]}"
+    elif lane["since"]:
+        try:
+            waits = now - _datetime.fromisoformat(lane["since"].replace("Z", "+00:00")).timestamp()
+        except (AttributeError, ValueError):   # a file that somebody wrote by hand
+            waits = float("inf")
+        if waits >= 2 * max(QS.every(), 300):
+            why = f"it waits since {lane['since']}, longer than the hub's index loop should take"
+    return [f"month {m}: parts newer than its manifest; {why} (run relic5 index)" for m in lane["months"]] if why else []
+
+
 def status(root: str, now: _datetime | None = None) -> Json:
     p = Parts(root)
     mans = p.manifests()
     months = p.months()
     stale = p.stale()
-    warnings = [f"month {m}: parts newer than its manifest (run relic5 index)" for m in stale]
+    warnings: list[str] = []
     machines: dict[str, dict[str, Json]] = {}
     for mon, man in mans.items():
         for s, v in man["streams"].items():
@@ -192,6 +213,8 @@ def status(root: str, now: _datetime | None = None) -> Json:
     vs = rfs.read_json(vp) if rfs.exists(vp) else {"at": None, "models": {}}
     vectors = {"at": vs["at"], "pending": sum(v["pending"] for w in vs["models"].values() for v in w.values()) if vs["models"] else rows["text"],
                "models": vs["models"], "tables": {k: v["rows"] for k, v in fst.items() if k in live and k.startswith("vec_")}}
+    queue = QS.view(p.root, stale, vectors["pending"])
+    warnings[:0] = unindexed(queue, now.timestamp() if now else time.time())
     # freshness: how far behind each machine and each index is (imports are manual since 2026-10-26)
     fresh: Json = {"machines": fresh_machines, "fts": {"at": fts["at"]}, "vectors": {"at": vectors["at"]}}
     warnings += [f"machine {m}: {f['sync']}" for m, f in fresh_machines.items() if f.get("state") == "mismatch"]
@@ -212,6 +235,7 @@ def status(root: str, now: _datetime | None = None) -> Json:
         "code": {"name": "relic5", "version": __version__},
         "watermarks": {"archive": {"at": None}, "index": {"at": built, "rows": rows["text"]}, "fts": fts,
                        "vectors": vectors},
+        "queue": queue,
         "months": {"total": len(months), "sealed": len(sealed), "open": cur if cur in months else None,
                    "list": [{"month": m, "sealed": m in sealed, "rows": {s: v["rows"] for s, v in mans.get(m, {}).get("streams", {}).items()}}
                             for m in months]},

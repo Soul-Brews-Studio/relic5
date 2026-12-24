@@ -823,8 +823,10 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "pending":   # relic3 `pending`: what is not searchable yet, by lane
         st = call("/api/status", {})
         f, v = st.get("freshness", {}), st["watermarks"]["vectors"]
+        lane = (st.get("queue") or {}).get("index")   # a hub before #447 only warns of them
+        waits = lane["months"] if lane else [w.split()[1].rstrip(":") for w in st["warnings"] if w.startswith("month ")]
         print(f"BM25: index {st['watermarks']['fts']['at']} ({(f.get('fts') or {}).get('age_s')} s ago); stale months: "
-              + (", ".join(w.split()[1].rstrip(":") for w in st["warnings"] if w.startswith("month ")) or "none"))
+              + (", ".join(waits) or "none"))
         for model, per in (v.get("models") or {}).items():
             print(f"vectors {model}: " + ", ".join(f"{m} {x['pending']:,} pending (embedded to {x['at']})" for m, x in sorted(per.items())))
         for m, x in sorted(f.get("machines", {}).items()):

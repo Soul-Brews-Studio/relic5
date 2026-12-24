@@ -136,15 +136,21 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
                          run or f"ssh {m} 'RELIC5_MACHINE={m} ~/.local/bin/relic5 import'", "here" if mine else m) | {"state": state})
     fts = ((s.get("freshness") or {}).get("fts") or {}).get("age_s")
     pusher = me in names   # this machine pushes: its import pushes its newest history first, then indexes
-    late = fts is not None and fts > HOUR and not copy   # a copy's index is as old as the copy
+    # the hub indexes and embeds by itself (#442): what waits its turn there needs nobody (GlancePage.tsx `selfDone`)
+    q = s.get("queue") or {}
+    qi, qe = q.get("index") or {}, q.get("embed") or {}
+    indexes = bool(q.get("auto")) and not qi.get("error") and (not qi.get("months") or bool(qi.get("since"))) and \
+        not any(re.match(r"month \S+: parts newer", w) for w in s.get("warnings") or [])
+    embeds = bool(q.get("auto")) and bool(qe.get("embedder")) and not qe.get("error")
+    late = fts is not None and fts > HOUR and not copy and not indexes   # a copy's index is as old as the copy
     out.append(check("index", "Search index", "failed" if fts is None else "warning" if late else "ok",
                      "no BM25 index is published" if fts is None else f"rebuilt {_age(fts)} ago; every push before that is searchable",
                      None if fts is not None and not late else "relic5 import" if pusher else "relic5 index --wait",
                      "here" if pusher else "hub"))
     pend = ((s.get("watermarks") or {}).get("vectors") or {}).get("pending")
-    out.append(check("vectors", "Vectors", "unknown" if pend is None else "warning" if pend else "ok",
-                     f"{pend:,} messages wait to be embedded" if pend else "every message long enough to embed has a vector",
-                     "relic5 embed" if pend else None, "here"))
+    out.append(check("vectors", "Vectors", "unknown" if pend is None else "warning" if pend and not embeds else "ok",
+                     f"{pend:,} messages wait to be embedded" + (", the hub does it by itself" if embeds else "") if pend else
+                     "every message long enough to embed has a vector", "relic5 embed" if pend and not embeds else None, "here"))
     if not copy:
         b = s.get("backup") or {}
         stale = not b.get("at") or (b.get("age_s") or 0) > 36 * HOUR

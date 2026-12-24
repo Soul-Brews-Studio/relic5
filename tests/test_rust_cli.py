@@ -84,6 +84,15 @@ def test_same_as_python(hub, args):
     assert rs == py
 
 
+def test_pending_names_the_months_that_wait(hub, root):
+    """#447: also while the hub does not warn of them, for its own loop takes them up. The other lines hold ages."""
+    from relic5 import queuestate as Q
+    Q.note(root, "index", loop=os.getpid(), since=Q.utc())
+    py, rs = both(hub, "pending")
+    assert py[0] == rs[0] == 0 and rs[1].splitlines()[0] == py[1].splitlines()[0]
+    assert rs[1].splitlines()[0].endswith("; stale months: 2026-09, 2026-10")
+
+
 def test_context_with_the_hub_down(hub):
     """#352: the hub down and no store: both print nothing on stdout and exit 0 (the reason, on stderr, is each client's own)."""
     env = hub | {"RELIC5_URL": "http://127.0.0.1:9", "RELIC5_ROOT": "/nonexistent", "RELIC5_CONTEXT_TIMEOUT": "2"}
