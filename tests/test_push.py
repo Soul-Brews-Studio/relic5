@@ -232,6 +232,32 @@ def test_git_logs_of_every_ghq_repo(env, tmp_path):
     assert os.path.getmtime(cache / "github.com/acme/widget.log") == before
 
 
+@pytest.mark.parametrize("missing", ["ghq", "git"])
+def test_a_machine_without_git_pushes_the_rest(env, tmp_path, missing):
+    """Its messages and its own config files go, no git logs, and the push does not fail."""
+    src, hub, e = env
+    tools, root = tmp_path / "tools", tmp_path / "ghq"
+    tools.mkdir()
+    for d in e["PATH"].split(":")[1:]:   # all of this machine's tools but the two
+        for f in os.listdir(d) if os.path.isdir(d) else []:
+            if f not in ("ghq", "git") and not (tools / f).is_symlink():
+                (tools / f).symlink_to(os.path.join(d, f))
+    if missing == "git":
+        (root / "github.com/acme/widget").mkdir(parents=True)
+        (root / "github.com/acme/CLAUDE.md").write_text("rules of the org")
+        (tools / "ghq").write_text(f"#!/bin/sh\n[ \"$1\" = root ] && echo {root} && exit 0\n[ \"$2\" = -p ] && echo {root}/github.com/acme/widget || echo github.com/acme/widget\n")
+        (tools / "ghq").chmod(0o755)
+    e = dict(e, PATH=f"{e['PATH'].split(':')[0]}:{tools}", RELIC5_GIT="1", RELIC5_GIT_CACHE=str(tmp_path / "c"), RELIC5_CONFIG="1", RELIC5_CONFIG_STAGE=str(tmp_path / "stage"))
+    (tmp_path / "home/.claude").mkdir()
+    (tmp_path / "home/.claude/CLAUDE.md").write_text("my rules")
+    r = push(e)
+    assert r.returncode == 0, r.stderr
+    base = hub / "relic5/parts/m5"
+    sent = {str(p.relative_to(base / "config")).split("/", 1)[1] for p in (base / "config").rglob("*.md")}
+    assert (base / "text/2026-10.parquet").exists() and not list(base.rglob("*.log"))
+    assert sent == {"home/claude/CLAUDE.md"} | ({"ghq/github.com/acme/CLAUDE.md"} if missing == "git" else set())
+
+
 def test_git_repo_paths_always_carry_the_host(env, tmp_path):
     """mba's ghq root is ~/Code/github.com: its repos still land as github.com/<org>/<repo>.log."""
     src, hub, e = env

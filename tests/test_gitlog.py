@@ -1,5 +1,5 @@
 """gitlog.py: git commits as the "git" layer: parse, fold across machines and clones, role, index, search, show, status."""
-import fnmatch, hashlib, os, random
+import fnmatch, hashlib, json, os, random
 from datetime import timedelta
 
 import duckdb
@@ -28,7 +28,8 @@ def put(root, machine, repo, *recs):
 
 
 def table(root):
-    return pq.read_table(gitlog.build(root)).to_pylist()
+    assert gitlog.build(root) == gitlog.table(root)
+    return pq.read_table(gitlog.table(root)).to_pylist() + pq.read_table(gitlog.open_table(root)).to_pylist()
 
 
 def test_parse_fold_role(tmp_path):
@@ -119,10 +120,12 @@ def in_memory(root, own):
     return sorted(out.values(), key=lambda r: (r["ts"], r["msgkey"]))
 
 
+@pytest.mark.parametrize("now", ["2026-12-24T03:00:00Z", "2025-02-20T03:00:00Z", "2025-01-10T03:00:00Z"], ids=["all old", "cut in two", "few old"])
 @pytest.mark.parametrize("own", [[], ["me@x", "*@us.dev"]], ids=["every commit", "ours only"])
-def test_the_logs_read_in_pieces_fold_as_the_whole_logs_do(tmp_path, monkeypatch, own):
+def test_the_logs_read_in_pieces_fold_as_the_whole_logs_do(tmp_path, monkeypatch, own, now):
     """Machines, forks, the same commit in many logs and twice in one, equal times, no time, bytes that are no UTF-8,
     broken records, a log without its last mark, an empty one: the same table as the fold in memory, in the same order."""
+    monkeypatch.setenv("RELIC5_NOW", now)
     monkeypatch.setenv("RELIC5_GIT_OWN", str(tmp_path / "git-own"))
     (tmp_path / "git-own").write_text("".join(f"{p}\n" for p in own))
     rnd = random.Random(429)
@@ -148,17 +151,93 @@ def test_the_logs_read_in_pieces_fold_as_the_whole_logs_do(tmp_path, monkeypatch
     (tmp_path / "index/_git/.tmp/sort").mkdir(parents=True)      # a run was killed here
     want, root = in_memory(str(tmp_path), own), str(tmp_path)
     spans = []
-    monkeypatch.setattr(fts, "spans", lambda *a, real=fts.spans: spans.extend(real(*a)) or spans)
-    got = pq.read_table(gitlog.build(root))
-    assert got.to_pylist() == want and got.schema.equals(pa.Table.from_pylist(want).schema)
+    def counted(*a, real=fts.spans):
+        spans.extend(got := real(*a))
+        return got
+    monkeypatch.setattr(fts, "spans", counted)
+    gitlog.build(root)
+    older, newer = pq.read_table(gitlog.table(root)), pq.read_table(gitlog.open_table(root))
+    cut = {"2026": "2026-12", "2025-02": "2025-02", "2025-01": "2024-12"}[now[:7] if now < "2026" else "2026"]
+    assert older.to_pylist() == [r for r in want if r["month"] < cut] and newer.to_pylist() == [r for r in want if r["month"] >= cut]
+    assert older.schema.equals(newer.schema) and older.schema.equals(pa.Table.from_pylist(want).schema)
     assert len(want) > (300 if not own else 100) and len(spans) > 5 and max(len(r["repos"]) for r in want) >= 4
-    assert sorted(os.listdir(tmp_path / "index" / "_git")) == ["commits.parquet", "sig.json"]
+    assert sorted(os.listdir(tmp_path / "index" / "_git")) == ["commits.parquet", "open.parquet", "sig.json"]
     c = gitlog.counts(root)
     by = lambda what: sum(r["role"] == what for r in want)
     assert (c["commits"], c["ours"], c["claude"], c["codex"], c["repos"]) == (
         len(want), sum(r["ours"] for r in want), by("commit-claude"), by("commit-codex"), len({r["repo"] for r in want}))
     assert c["first_claude"] == min(r["ts_th"] for r in want if r["role"] == "commit-claude")
     assert list(c["months"]) == sorted({r["month"] for r in want}) and sum(m["codex"] for m in c["months"].values()) == c["codex"]
+
+
+def stamp(root):
+    return {f: os.stat(os.path.join(root, "index/_git", f)).st_ino for f in ("commits.parquet", "open.parquet")}
+
+
+def test_new_commits_do_not_make_the_old_ones_again(root, monkeypatch):
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-24T03:00:00Z")
+    con, repo, said = duckdb.connect(), "github.com/org/app", []
+    build = lambda: fts.build(root, con, log=said.append)
+    Parts(root).index(con, log=lambda s: None)
+    old, new, late = rec(H1, "2025-03-25T16:28:00+07:00", "an old pelican"), rec(H2, "2026-10-20T09:00:00Z", "a new heron"), rec(H3, "2026-08-02T09:00:00Z", "a late stork")
+    put(root, "m5", repo, old)
+    assert "git_history" in build() and "git_open" not in fts.current(root)
+    assert fts.unseen(root) == []
+    was, gen = stamp(root), fts.current(root)["git_history"]
+    put(root, "m5", repo, old, new)
+    assert fts.unseen(root) == ["git"] and build() == ["git_open"] and any("those before 2026-10 stay" in s for s in said)
+    assert stamp(root)["commits.parquet"] == was["commits.parquet"] and fts.current(root)["git_history"] == gen and fts.unseen(root) == []
+    r = Relic5(root, duckdb.connect())
+    found = lambda q: [h["repo_key"] for h in r.search(q, with_="git")["hits"]]
+    assert found("pelican") == found("heron") == [repo] and r.show(r.search("heron", with_="git")["hits"][0]["link"])["target"]["hash"] == H2
+    assert gitlog.counts(root)["commits"] == 2
+    put(root, "m5", repo, old, new, late)                                        # an old branch that is pushed now
+    assert sorted(build()) == ["git_history", "git_open"] and found("stork") == [repo]
+    put(root, "white", repo, old)                                                # an old commit on one more machine
+    assert "git_history" in build() and table(root)[0]["machines"] == ["m5", "white"]
+    put(root, "m5", repo, new, late)
+    put(root, "white", repo)
+    build()                                                                      # its branch is gone everywhere
+    assert found("pelican") == [] and [x["hash"] for x in table(root)] == [H3, H2]
+    monkeypatch.setenv("RELIC5_NOW", "2026-11-05T03:00:00Z")
+    assert not {"git_history", "git_open"} & set(build())                        # last month is open for two more weeks
+    monkeypatch.setenv("RELIC5_NOW", "2026-11-16T03:00:00Z")
+    assert "git_history" in build() and found("heron") == [repo] and "git_open" not in fts.current(root)
+
+
+def test_a_run_that_was_stopped_and_a_hub_from_before_are_made_whole(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-24T03:00:00Z")
+    root, repo = str(tmp_path), "github.com/org/app"
+    recs = [rec(H1, "2025-03-25T16:28:00+07:00", "old"), rec(H2, "2026-10-20T09:00:00Z", "new")]
+    put(root, "m5", repo, *recs)
+    real = gitlog.rfs.replace
+    def stopped(a, b):
+        if b.endswith("open.parquet"):
+            raise KeyboardInterrupt
+        real(a, b)
+    monkeypatch.setattr(gitlog.rfs, "replace", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        gitlog.build(root)
+    monkeypatch.setattr(gitlog.rfs, "replace", real)
+    assert [r["title"] for r in table(root)] == ["old", "new"]
+    pq.write_table(pa.Table.from_pylist(table(root)), gitlog.table(root))        # as before #456: one file, and a list in sig.json
+    os.remove(gitlog.open_table(root))
+    with open(os.path.join(root, "index/_git/sig.json"), "w") as f:
+        json.dump(gitlog.sig(root), f)
+    assert gitlog.counts(root)["commits"] == 2                                   # what reads it reads the one file
+    assert [r["title"] for r in table(root)] == ["old", "new"] and gitlog.counts(root)["commits"] == 2
+
+
+def test_no_git_is_needed_here(root, monkeypatch):
+    """A hub reads the pushed logs, and one without any has no git tables: neither runs git."""
+    monkeypatch.setenv("PATH", "/no/such/folder")
+    con = duckdb.connect()
+    Parts(root).index(con, log=lambda s: None)
+    fts.build(root, con, log=lambda s: None)
+    assert not [k for k in fts.current(root) if k.startswith("git")] and gitlog.counts(root) is None and gitlog.source(root) is None
+    assert Relic5(root, duckdb.connect()).search("pelican", with_="git")["hits"] == []
+    put(root, "m5", "github.com/org/app", rec(H1, "2025-03-25T16:28:00+07:00", "an old pelican"))
+    assert fts.build(root, con, log=lambda s: None) == ["git_history"]
 
 
 def test_logs_that_change_while_they_are_read_and_logs_without_a_commit(tmp_path, monkeypatch):

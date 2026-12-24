@@ -241,11 +241,10 @@ def at(relic: "Relic5", moment: str, span: str | int | None = "30m", limit: int 
     out["sessions"] = sess
     # commits inside the span
     from . import gitlog
-    from . import store as rfs
-    p = gitlog.table(relic.parts.root)
+    src = gitlog.source(relic.parts.root)
     commits: list[Json] = []
-    if rfs.exists(p):
-        for r in relic._rows(f"""SELECT ts, ts_th, repo, title, hash, author FROM read_parquet('{p}')
+    if src:
+        for r in relic._rows(f"""SELECT ts, ts_th, repo, title, hash, author FROM {src}
                                  WHERE ts >= ? AND ts <= ? ORDER BY ts LIMIT ?""", [_iso(lo), _iso(hi), limit]):
             commits.append({"at_th": (r["ts_th"] or "")[:16].replace("T", " "), "repo": r["repo"], "title": r["title"],
                             "hash": (r["hash"] or "")[:12], "author": r["author"]})

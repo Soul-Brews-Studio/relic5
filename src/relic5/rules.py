@@ -35,6 +35,7 @@ answer ends with the rule's state over a window, the proposals that follow and t
 import os, re
 from typing import Any
 
+from . import gitlog
 from . import store as rfs
 from .types_ import Json
 
@@ -143,23 +144,23 @@ def _link(r: Json) -> str:
 def commits(root: str, terms: list[str]) -> list[Json]:
     """The git commits (gitlog.py's table) whose text names any of the terms, read whole: never a snippet, since the
     sentence that matters can sit anywhere in a message."""
-    p = os.path.join(root, "index", "_git", "commits.parquet")
-    if not terms or not rfs.exists(p):
+    src = gitlog.source(root)
+    if not terms or not src:
         return []
     import duckdb
     con = rfs.duck(duckdb.connect(), root)
     where = " OR ".join(["contains(lower(text), ?)"] * len(terms))
-    cur = con.execute(f"SELECT msgkey, month, ts, repo, hash, title, text FROM read_parquet('{p}') WHERE {where}", [t.lower() for t in terms])
+    cur = con.execute(f"SELECT msgkey, month, ts, repo, hash, title, text FROM {src} WHERE {where}", [t.lower() for t in terms])
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
 def commit_total(root: str) -> int:
-    p = os.path.join(root, "index", "_git", "commits.parquet")
-    if not rfs.exists(p):
+    src = gitlog.source(root)
+    if not src:
         return 0
     import duckdb
-    return int(rfs.duck(duckdb.connect(), root).execute(f"SELECT count(*) FROM read_parquet('{p}')").fetchone()[0])  # type: ignore[index]
+    return int(rfs.duck(duckdb.connect(), root).execute(f"SELECT count(*) FROM {src}").fetchone()[0])  # type: ignore[index]
 
 
 def own_repos(root: str, notes: list[Json], dirs: set[str]) -> set[str]:
@@ -167,11 +168,10 @@ def own_repos(root: str, notes: list[Json], dirs: set[str]) -> set[str]:
     open-source clones) or one an agent's memory folder names."""
     out = {str(cwd) for n in notes if (cwd := cwd_of(str(n["sid"] or "")[len("memory:"):], dirs)) and cwd.count("/") >= 2}
     out = {"/".join(c.split("/")[:3]) for c in out}
-    p = os.path.join(root, "index", "_git", "commits.parquet")
-    if rfs.exists(p):
+    if src := gitlog.source(root):
         import duckdb
         con = rfs.duck(duckdb.connect(), root)
-        out |= {str(r[0]) for r in con.execute(f"SELECT DISTINCT repo FROM read_parquet('{p}')").fetchall() if r[0]}
+        out |= {str(r[0]) for r in con.execute(f"SELECT DISTINCT repo FROM {src}").fetchall() if r[0]}
     return out
 
 

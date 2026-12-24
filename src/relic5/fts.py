@@ -45,7 +45,8 @@ FTS_SETTINGS = FtsSettings(base_tokenizer="icu", stem=False, remove_stop_words=F
                     with_position=True)   # positions: exact-phrase hits rank first (eval 2026-10-23: common-word misses)
 LAYERS = {"prose": ("text", "vault"), "tools": ("tools",), "self": ("tools",), "thinking": ("thinking",), "memory": ("memory",), "git": ("git",), "discord": ("discord",), "config": ("config",)}
 SIDE = {"memory": ("_memory", "notes.parquet"), "config": ("_config", "sections.parquet"), "git": ("_git", "commits.parquet"), "discord": ("_discord", "messages.parquet")}
-"""Layers built from a table the hub folds itself (memory.py, config.py, gitlog.py, discord.py), not from month parts: history only."""
+"""Layers built from a table the hub folds itself (memory.py, config.py, gitlog.py, discord.py), not from month parts: history only,
+but git, which has a file for each of the two (gitlog.py, #456)."""
 COLS = ["uid", "msgkey", "chunk", "key", "month", "sid", "ts", "ts_th", "role", "engine", "cat", "layer", "machines", "text", "title"]
 HOME_COLS = ["home", "homes", "agent"]
 """Which .claude (or .codex) a row came from (Nat, 2026-10-25: "can we separate like .claude from user nat / .claude
@@ -178,10 +179,14 @@ def _columns(con: "duckdb.DuckDBPyConnection | None", files: list[str]) -> set[s
 
 
 def _files(parts: Parts, layer: str, months: Collection[str]) -> dict[str, list[str]]:
-    """{stream: its files} of one layer over some months (vault, a single file, goes to history; so do memory and git,
-    already folded by memory.py and gitlog.py)."""
+    """{stream: its files} of one layer over some months (vault, a single file, goes to history; so do the layers of
+    SIDE, folded before; git has a file for each of the two)."""
     if layer in SIDE:
         p = os.path.join(parts.root, "index", *SIDE[layer])
+        if layer == "git" and "history" not in months:
+            from .gitlog import open_table
+            p = open_table(parts.root)
+            return {layer: [p]} if rfs.exists(p) else {}
         return {layer: [p]} if "history" in months and rfs.exists(p) else {}
     out = {s: [p for _, mon, p in parts.files(s) if (s == "vault" and "history" in months) or mon in months] for s in LAYERS[layer]}
     return {s: fs for s, fs in out.items() if fs}
@@ -265,7 +270,8 @@ def unseen(root: str) -> list[str]:
     manifest tells it (Parts.stale). It looks at every such file, half a second for 20,000: once after a push, not all the time."""
     p = os.path.join(search_dir(root), "state.json")
     state = rfs.read_json(p) if rfs.exists(p) else {}
-    was = {k: (state.get(f"{k}_history") or {}).get("sig") or {} for k in (*SIDE, "prose")}
+    was = {k: (state.get(f"{k}_{'open' if k == 'git' else 'history'}") or {}).get("sig") or {} for k in (*SIDE, "prose")}
+    was["git"] = {"logs": was["git"].get("logs")}   # without its cut: that is no push
     sigs = json.loads(json.dumps(_side_sigs(root)))
     out = [k for k, sig in sigs.items() if any(sig.values()) and sig != was[k]]
     vault = [rfs.getmtime(f) for _, _, f in Parts(root).files("vault")]
@@ -294,7 +300,7 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
     if lane == "fts":
         memory.build(root)
         config.build(root)
-        gitlog.build(root)
+        gitlog.build(root, now, log)
         discord.build(root)
     side_sig = _side_sigs(root)
     plan: dict[str, tuple[str, list[str], Json]] = {}
@@ -303,9 +309,9 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
             name = f"{layer}_{part}"
             sig = _sig(parts, layer, ms) | ({"vault": [rfs.getmtime(p) for p in vault]} if layer == "prose" and part == "history" else {})
             if layer in SIDE:
-                if part != "history" or not next(iter(side_sig[layer].values())):   # no notes / no logs pushed: no table
+                if (part != "history" and layer != "git") or not next(iter(side_sig[layer].values())):   # no notes / no logs pushed: no table
                     continue
-                sig = side_sig[layer]
+                sig = gitlog.part_sig(root, part) if layer == "git" else side_sig[layer]
             sig = json.loads(json.dumps(sig))
             was = state.get(name, {})   # rows 0: built from these inputs and empty, so no table is right (a hub nobody asked yet)
             if force or was.get("sig") != sig or (name not in current(root) and was.get("rows") != 0):

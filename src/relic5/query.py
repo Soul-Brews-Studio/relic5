@@ -485,7 +485,7 @@ class Relic5:
                 layer = s
                 break
         # a memory note (memory.py) or a git commit (gitlog.py): its own table, no session neighbours
-        for side, (d, f), what in (("memory", ("_memory", "notes.parquet"), "memory note"), ("config", ("_config", "sections.parquet"), "config section"), ("git", ("_git", "commits.parquet"), "git commit"),
+        for side, (d, f), what in (("memory", ("_memory", "notes.parquet"), "memory note"), ("config", ("_config", "sections.parquet"), "config section"), ("git", ("_git", "commits.parquet"), "git commit"), ("git", ("_git", "open.parquet"), "git commit"),
                                    ("discord", ("_discord", "messages.parquet"), "Discord message")):
             mp = os.path.join(self.parts.root, "index", d, f)
             if parts or not rfs.exists(mp):

@@ -373,8 +373,11 @@ if groot and os.path.isdir(groot):
         if r.split("/")[0].startswith(("_", ".")):
             continue
         top = os.path.join(groot, r)
-        out = subprocess.run(["git", "-C", top, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-                              ":(glob)**/CLAUDE.md", ":(glob)**/AGENTS.md"], capture_output=True, text=True).stdout
+        try:
+            out = subprocess.run(["git", "-C", top, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                                  ":(glob)**/CLAUDE.md", ":(glob)**/AGENTS.md"], capture_output=True, text=True).stdout
+        except OSError:   # no git on this machine: nobody can say which files are a repo's own, and the rest still goes
+            break
         for f in sorted(set(x for x in out.split("\0") if x)):
             if os.path.basename(f) in NAMES and not f.startswith(("wt/", "node_modules/")) and "/node_modules/" not in f:
                 if os.path.isfile(os.path.join(top, f)):
@@ -414,7 +417,7 @@ fi
 # Claude Code co-wrote commits from 2025-03-25, but the oldest transcript left is 2025-09-19 (Claude Code deletes
 # transcripts after 30 days by default). One `git log --all` per repo of `ghq list` -> parts/<machine>/git/<host>/<org>/<repo>.log,
 # fields split by 0x1f, commits by 0x1e. Re-read at most every RELIC5_GIT_EVERY seconds (default 3600), and a repo only
-# when its refs moved, so a push between costs nothing. RELIC5_GIT=0 turns it off.
+# when its refs moved, so a push between costs nothing. RELIC5_GIT=0 turns it off; a machine without ghq or git sends none.
 GITC="${RELIC5_GIT_CACHE:-$HOME/.cache/relic5/git}"
 if [ "${RELIC5_GIT:-1}" != 0 ] && command -v ghq >/dev/null 2>&1; then
   mkdir -p "$GITC"
