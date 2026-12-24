@@ -299,4 +299,4 @@ since the hub moved to m5 and then arra, see #357). On that host only `/mcp`, `/
   log in `logs/requests/<day>.jsonl`.
 - swr.py: the heavy GET answers (status, sessions, memory, map, oracles, homes, tail, ...) come from memory and refresh
   behind the reader; a start asks them once (`RELIC5_WARM=0` turns it off).
-- DuckDB has a memory limit (`RELIC5_DUCK_MEM`, 6 GB serve / 8 GB index); the image sets `MALLOC_ARENA_MAX=2`.
+- DuckDB has a memory limit (`RELIC5_DUCK_MEM`; without it 6 GB for serve, 8 GB for index and at most a quarter of the machine's memory); the image sets `MALLOC_ARENA_MAX=2`.

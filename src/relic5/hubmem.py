@@ -30,6 +30,15 @@ UNIT = {"mb": 2**20, "mib": 2**20, "gb": 2**30, "gib": 2**30, "tb": 2**40, "tib"
 LOW, HIGH = 512 * 2**20, 512 * 2**30   # below 512 MB the hub cannot answer a search; above 512 GB is a typo
 
 
+def for_index() -> str:
+    """DuckDB's cap for one `relic5 index` run: RELIC5_DUCK_MEM, else 8 GB and at most a quarter of the machine's memory,
+    for a hub is not alone on it (#426). What does not fit goes to a temp folder."""
+    if v := os.environ.get("RELIC5_DUCK_MEM"):
+        return v
+    quarter = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 4
+    return f"{min(8 * 10**9, quarter) // 10**6}MB"
+
+
 def parse(v: str) -> str:
     """'8GB', '8 gb', '7.5GiB' -> DuckDB's form ('8GB'); anything else, or outside 512 MB .. 512 GB, is a ValueError.
     The value goes into a SET statement, so only this shape ever reaches SQL."""

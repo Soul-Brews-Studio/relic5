@@ -16,17 +16,19 @@ current.json is never removed. Tokenizer settings are relic3's, as relic4 carrie
 src/relic4/embed.py FTS_SETTINGS, PR #6 @b399119): icu, no stemming, no stop words, max token 128.
 """
 import json, os, shutil, threading, time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from datetime import datetime
+from itertools import chain
 from typing import TYPE_CHECKING, TypedDict
 
 from .parts import LAYER_WHERE, Parts, sql_list, this_month
 from .types_ import Json
 from . import store as rfs
 
-if TYPE_CHECKING:   # for annotations only: duckdb and lancedb are loaded where they are used
+if TYPE_CHECKING:   # for annotations only: duckdb, pyarrow and lancedb are loaded where they are used
     import duckdb
     import lancedb.table
+    import pyarrow as pa
     from .vec import Matrix, VecFilter
 
 
@@ -62,6 +64,8 @@ HOME_SQL = (r"coalesce(nullif(regexp_extract(src_path, '^(.*/\.(?:claude|codex)[
             # ~/mba-claude-backup/-Users-nat-x, <repo>/accounts/2/projects/-home-nat-x
             r" nullif(regexp_extract(src_path, '^(/.*?)/(?:projects[^/]*/)?-(?:Users|home|opt|private|tmp|var|Volumes)-[^/]*/', 1), ''))")
 KEEP = 3
+SPAN = 200_000_000   # bytes of rows (their text and 500 each) that are folded and sorted at a time: about 0.6 GB of memory (spans)
+BATCH = 65_536   # rows of a text table handed on at a time
 
 
 def tokens(text: str) -> list[str]:
@@ -157,28 +161,56 @@ def _columns(con: "duckdb.DuckDBPyConnection | None", files: list[str]) -> set[s
         return set()
 
 
-def _select(parts: Parts, layer: str, months: Collection[str], con: "duckdb.DuckDBPyConnection | None" = None) -> str | None:
-    """SQL for the folded rows of one layer over some months (vault, a single file, goes to history; so do memory and
-    git, already folded by memory.py and gitlog.py)."""
+def _files(parts: Parts, layer: str, months: Collection[str]) -> dict[str, list[str]]:
+    """{stream: its files} of one layer over some months (vault, a single file, goes to history; so do memory and git,
+    already folded by memory.py and gitlog.py)."""
     if layer in SIDE:
         p = os.path.join(parts.root, "index", *SIDE[layer])
-        if "history" not in months or not rfs.exists(p):
-            return None
+        return {layer: [p]} if "history" in months and rfs.exists(p) else {}
+    out = {s: [p for _, mon, p in parts.files(s) if (s == "vault" and "history" in months) or mon in months] for s in LAYERS[layer]}
+    return {s: fs for s, fs in out.items() if fs}
+
+
+def spans(con: "duckdb.DuckDBPyConnection", files: list[str]) -> list[str]:
+    """The rows of some parts, about SPAN bytes at a time, as conditions on their time: in turn they are all rows in their order.
+    A fold needs no more than one of them, for the copies of a message have one time: its msgkey stands for one record
+    (docs/PARTS.md; the copies of a ψ note have not, see _select). All at once need 2.3 GB for 705,000 rows of tools, and
+    more with every month (#426)."""
+    if not files:
+        return []
+    cuts, n = [], 0
+    for hour, size in con.execute(f"""SELECT substr(ts, 1, 13), sum(500 + strlen(text))::BIGINT FROM read_parquet({sql_list(files)}, union_by_name = true)
+                                      WHERE ts IS NOT NULL AND text IS NOT NULL GROUP BY 1 ORDER BY 1""").fetchall():
+        if n and n + size > SPAN:
+            cuts.append("'" + hour.replace("'", "''") + "'")
+            n = 0
+        n += size
+    return [" AND ".join(["ts IS NOT NULL"] + [f"ts >= {a}"] * bool(a) + [f"ts < {b}"] * bool(b)) for a, b in zip(["", *cuts], [*cuts, ""])] + ["ts IS NULL"]
+
+
+def _select(parts: Parts, layer: str, months: Collection[str], con: "duckdb.DuckDBPyConnection | None" = None, when: str = "TRUE") -> str | None:
+    """SQL for the folded rows of one layer over some months; `when`: only one of its spans."""
+    files = _files(parts, layer, months)
+    if layer in SIDE:
         return f"""SELECT msgkey AS uid, msgkey, chunk, key, month, sid, ts, ts_th, role, engine, cat, '{layer}' AS layer,
                    machines, text, title, NULL::VARCHAR AS home, NULL::VARCHAR AS homes, NULL::VARCHAR AS agent
-                   FROM read_parquet({sql_list([p])}) ORDER BY ts, msgkey"""
+                   FROM read_parquet({sql_list(files[layer])}) WHERE {when} ORDER BY ts, msgkey""" if files else None
     only = f" AND {LAYER_WHERE[layer]}" if layer in LAYER_WHERE else ""
     srcs: list[str] = []
-    for s in LAYERS[layer]:
-        fs = [p for _, mon, p in parts.files(s) if (s == "vault" and "history" in months) or mon in months]
-        if fs:
-            title = "title" if s == "vault" else "NULL::VARCHAR AS title"
-            have = _columns(con, fs)
-            home = (f"{HOME_SQL} AS home" if "src_path" in have else "NULL::VARCHAR AS home") + ", " + \
-                   ("src_agent AS agent" if "src_agent" in have else "NULL::VARCHAR AS agent")
-            srcs.append(f"""SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, msgkey, chunk, key,
-                coalesce(month, substr(ts_th, 1, 7)) AS month, sid, ts, ts_th, role, engine, cat, '{layer}' AS layer, text, {title}, {home}
-                FROM read_parquet({sql_list(fs)}, union_by_name = true, filename = true) WHERE text IS NOT NULL AND text <> ''{only}""")
+    for s, fs in files.items():
+        title = "title" if s == "vault" else "NULL::VARCHAR AS title"
+        have = _columns(con, fs)
+        home = (f"{HOME_SQL} AS home" if "src_path" in have else "NULL::VARCHAR AS home") + ", " + \
+               ("src_agent AS agent" if "src_agent" in have else "NULL::VARCHAR AS agent")
+        machine = "regexp_extract(filename, '/parts/([^/]+)/', 1)"
+        src, at = f"read_parquet({sql_list(fs)}, union_by_name = true, filename = true)", when
+        if s == "vault":   # a note's msgkey is its path, and each machine's copy has the time of its own file: all go where the one that stays is
+            src += f""" SEMI JOIN (SELECT * FROM (SELECT msgkey, chunk, arg_min_null(ts, {machine}) AS ts FROM {src}
+                        WHERE text IS NOT NULL AND text <> '' GROUP BY 1, 2) WHERE {when}) USING (msgkey, chunk)"""
+            at = "TRUE"
+        srcs.append(f"""SELECT {machine} AS machine, msgkey, chunk, key,
+            coalesce(month, substr(ts_th, 1, 7)) AS month, sid, ts, ts_th, role, engine, cat, '{layer}' AS layer, text, {title}, {home}
+            FROM {src} WHERE text IS NOT NULL AND text <> '' AND {at}{only}""")
     if not srcs:
         return None
     u = " UNION ALL BY NAME ".join(srcs)
@@ -259,6 +291,10 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
                 plan[name] = ("vec:" + model, ms, sig)
     if not plan:
         return []
+    # before the new tables come: a small hub may have no room for both. Not when the index stands apart from its store or
+    # has no current.json: it may just be coming down from a bucket (seed_local)
+    if sd == os.path.join(root, "index", "_search") and (published := current(root)):
+        _prune(sd, published)
     # UTC, always: the native venv and the container disagree on the local zone, and "newest" is by name
     gen = time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + f"-{os.getpid()}"   # unique even for two runs in one second
     gdir = os.path.join(sd, gen)
@@ -268,31 +304,19 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
     for name, (layer, ms, sig) in plan.items():
         t = time.time()
         is_vec = layer.startswith("vec:")
-        sql = V.table_sql(parts, root, layer[4:], ms) if is_vec else _select(parts, layer, ms, con)
-        tab = con.execute(sql).arrow() if sql else None
-        if tab is not None and hasattr(tab, "read_all"):
-            tab = tab.read_all()
-        if tab is None or tab.num_rows == 0:
+        with _own(con, root) as q:   # closed before the text index is made
+            tb = _write(db, name, V.pieces(q, parts, root, layer[4:], ms) if is_vec else _rows(q, parts, layer, ms))
+        if tb is None:
             cur.pop(name, None)
             state[name] = {"sig": sig, "rows": 0, "built": gen}
             continue
-        if is_vec:
-            import pyarrow as pa
-            dim = len(tab.column("vector")[0].as_py())
-            i = tab.schema.get_field_index("vector")
-            flat = tab.column("vector").combine_chunks().flatten().cast(pa.float32())
-            tab = tab.set_column(i, "vector", pa.FixedSizeListArray.from_arrays(flat, dim))
-        from .schema import check as check_schema
-        bad = check_schema(name, tab.schema)   # every table against its class (schema.py) before it is published
-        if bad:
-            raise ValueError("index table does not match its schema: " + "; ".join(bad[:5]))
-        tb = db.create_table(name, tab, mode="overwrite")
+        rows = tb.count_rows()
         if not is_vec:
             tb.create_index("text", config=FTS(**FTS_SETTINGS), replace=True)
         cur[name] = f"{gen}/{name}.lance"
-        state[name] = {"sig": sig, "rows": tab.num_rows, "built": gen, "seconds": round(time.time() - t, 1)}
+        state[name] = {"sig": sig, "rows": rows, "built": gen, "seconds": round(time.time() - t, 1)}
         done.append(name)
-        log(f"fts {name}: {tab.num_rows:,} rows ({time.time() - t:.1f}s)")
+        log(f"fts {name}: {rows:,} rows ({time.time() - t:.1f}s)")
     # the other lane may have published meanwhile: merge on the newest files, keep only this lane's tables from us
     cur = {k: v for k, v in current(root).items() if (k.startswith("vec_")) != (lane == "vectors")} | {k: v for k, v in cur.items() if (k.startswith("vec_")) == (lane == "vectors")}
     if rfs.exists(state_p):
@@ -303,14 +327,57 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
     return done
 
 
+def _own(con: "duckdb.DuckDBPyConnection", root: str) -> "duckdb.DuckDBPyConnection":
+    """A DuckDB for one table, with the settings of `con`: it gives the memory of a finished query back only when it is
+    closed, and what comes after, the text index or the next table, takes as much again (#426)."""
+    import duckdb
+    names = ("memory_limit", "threads", "preserve_insertion_order", "temp_directory")
+    row = con.execute("SELECT " + ", ".join(f"current_setting('{n}')" for n in names)).fetchone()
+    assert row is not None   # a SELECT without a FROM always answers one row
+    have = dict(zip(names, row))
+    if have["temp_directory"]:   # two of them must not write in the same folder
+        have["temp_directory"] += "-table"
+    return rfs.duck(duckdb.connect(config=have), root)
+
+
+def _rows(con: "duckdb.DuckDBPyConnection", parts: Parts, layer: str, months: Collection[str]) -> "Iterator[pa.RecordBatch]":
+    """The rows of a text table in their order, one span after the other."""
+    for when in spans(con, [p for fs in _files(parts, layer, months).values() for p in fs]):
+        yield from con.execute(_select(parts, layer, months, con, when) or "").to_arrow_reader(BATCH)
+
+
+def _write(db: "lancedb.DBConnection", name: str, batches: "Iterator[pa.RecordBatch]") -> "lancedb.table.Table | None":
+    """One table from its rows, written as they come: they are not held (#426). None when there are none."""
+    import pyarrow as pa
+    from .schema import check as check_schema
+    first = next(batches, None)
+    if first is None:
+        return None
+    bad = check_schema(name, first.schema)   # every table against its class (schema.py) before it is published
+    if bad:
+        raise ValueError("index table does not match its schema: " + "; ".join(bad[:5]))
+    return db.create_table(name, pa.RecordBatchReader.from_batches(first.schema, chain([first], batches)), mode="overwrite")
+
+
 def _prune(sd: str, cur: dict[str, str]) -> None:
-    live = {v.split("/")[0] for v in cur.values()}
+    """Delete what no search reads: every table that current.json (`cur`) does not name, except in the newest KEEP
+    generations. The large tables are published for weeks, and what else was built with them stayed as long: 5.5 of
+    21 GiB on a hub (#426)."""
     names = [d for d in rfs.listdir(sd) if d[:8].isdigit() and rfs.isdir(os.path.join(sd, d))]
     # by age on disk, not by name, where a folder has an age; on S3 a prefix has none, and the names are UTC times
-    gens = names if rfs.is_s3(sd) else sorted(names, key=lambda d: rfs.getmtime(os.path.join(sd, d)))
-    for g in sorted(gens)[:-KEEP] if rfs.is_s3(sd) else gens[:-KEEP]:
-        if g not in live:
-            rfs.rmtree(os.path.join(sd, g))
+    s3 = rfs.is_s3(sd)
+    for g in (sorted(names) if s3 else sorted(names, key=lambda d: rfs.getmtime(os.path.join(sd, d))))[:-KEEP]:
+        at = os.path.join(sd, g)
+        there = rfs.listdir(at)
+        dead = [f for f in there if cur.get(f.split(".")[0]) != f"{g}/{f.split('.')[0]}.lance"]   # <table>.lance, and its <table>.f32
+        if len(dead) == len(there):
+            rfs.rmtree(at)
+            continue
+        age = 0.0 if s3 else rfs.getmtime(at)
+        for f in dead:
+            (rfs.rmtree if rfs.isdir(os.path.join(at, f)) else rfs.remove)(os.path.join(at, f))
+        if dead and not s3:
+            os.utime(at, (age, age))   # or it would count as one of the newest
 
 
 class Index:
