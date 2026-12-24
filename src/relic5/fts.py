@@ -351,7 +351,7 @@ def _write(db: "lancedb.DBConnection", name: str, batches: "Iterator[pa.RecordBa
 
 def _prune(sd: str, cur: dict[str, str]) -> None:
     """Delete what no search reads: every table that current.json (`cur`) does not name, except in the newest KEEP
-    generations. The large tables are published for weeks, and what else was built with them stayed as long: 4.4 of
+    generations. The large tables are published for weeks, and what else was built with them stayed as long: 5.5 of
     21 GiB on a hub (#426)."""
     names = [d for d in rfs.listdir(sd) if d[:8].isdigit() and rfs.isdir(os.path.join(sd, d))]
     # by age on disk, not by name, where a folder has an age; on S3 a prefix has none, and the names are UTC times
