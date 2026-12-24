@@ -128,6 +128,16 @@ def sealed_months(scan: str) -> dict[str, tuple[str, str]]:
     return {m["month"]: (m["sealed_at"], m["sealed_keys"]) for m in ms if m.get("sealed") and m.get("sealed_at") and m.get("sealed_keys")}
 
 
+def keeps_gone_sessions(scan: str) -> bool:
+    """Whether the relic-scan that wrote this index keeps a session whose file is gone, with its title, folder and branch.
+    From v26.12.24-alpha.922 on it does, and its _state.tsv has the column tail_hash; before, the session's row went with its file."""
+    try:
+        with open(os.path.join(scan, "_state.tsv")) as f:
+            return "tail_hash" in f.readline().rstrip("\n").split("\t")
+    except OSError:
+        return False
+
+
 def scan_state(scan: str) -> dict[str, tuple[int, int]]:
     """{path: (size, offset)} from relic-scan's _state.tsv (path, dev, ino, size, offset, ...)."""
     out: dict[str, tuple[int, int]] = {}
@@ -442,6 +452,12 @@ def cli(cmd: str, args: list[str]) -> int:
             print(f"relic5 archive --apply: this machine has not opted in. Put {{\"apply\": true}} in {config_path()} "
                   "(docs/ARCHIVE.md). Nothing was changed.", file=sys.stderr)
             return 2
+        forgets = "" if keeps_gone_sessions(cfg.scan) else (
+            f"the index in {cfg.scan} is from a relic-scan before v26.12.24-alpha.922, which forgets title, folder and branch of every "
+            "session whose file moves away. Update relic-scan and let it run once.")
+        if apply and forgets:
+            print(f"relic5 archive --apply: {forgets} Nothing was changed.", file=sys.stderr)
+            return 2
         plans, waiting = plan(cfg, [a for a in args if not a.startswith("--")] or None)
         total = sum(p.bytes for p in plans)
         for m, why in sorted(waiting.items()):
@@ -451,7 +467,7 @@ def cli(cmd: str, args: list[str]) -> int:
             print(f"{pl.month}  {len(pl.files):>6} files  {human(pl.bytes):>9}{sk}")
         if not apply:
             print(f"dry run: {sum(len(p.files) for p in plans)} files, {human(total)} would move to {cfg.archive}/{HELD} "
-                  "(relic5 archive --apply, once this machine has opted in)")
+                  "(relic5 archive --apply, once this machine has opted in)" + (f"\nnot yet: {forgets}" if forgets else ""))
             return 0
         rc = 0
         os.makedirs(cfg.archive, exist_ok=True)
