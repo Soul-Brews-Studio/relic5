@@ -162,6 +162,124 @@ def test_an_open_month_shard_rebuilds_only_the_open_table(withvec):
     assert fts.build(root, con, log=lambda s: None, lane="vectors") == []                   # nothing new: nothing rebuilt
 
 
+def hub_with_vectors(root, n, dim, texts=None, shards=3):
+    """A store with n text rows from two machines and their vectors in overlapping shards, and what the table must be:
+    [(uid, key, machines, vector)] in its order. Every 11th text has no vector, every 7th row is on both machines."""
+    rng, con, texts = random.Random(5), duckdb.connect(), texts or n // 3
+    d = os.path.join(root, "vectors", M)
+    os.makedirs(d)
+    con.execute(f"""CREATE TABLE v AS SELECT 'k' || i AS key, [((i * 31 + j * 17) % 97)::FLOAT FOR j IN range({dim})]::FLOAT[] AS vector FROM range({texts}) t(i) WHERE i % 11 <> 0""")
+    for s in range(shards):   # one key in five is in two of them
+        con.execute(f"COPY (SELECT * FROM v WHERE hash(key) % {shards} = {s} OR hash(key) % {5 * shards} = {s}) TO '{d}/made-{s}.parquet' (FORMAT parquet)")
+    want, by = [], {"box-a": [], "box-b": []}
+    for i in range(n):
+        k, chunk = rng.randrange(texts), rng.choice([0, 0, 0, 1])
+        ts = f"2026-10-{rng.randint(1, 20):02d}T{rng.randint(0, 9):02d}:00:00.000Z"   # many rows of one hour: msgkey and chunk decide
+        r = {"msgkey": f"m{rng.randrange(10**9):09d}-{i}", "chunk": chunk, "key": f"k{k}", "month": "2026-10", "sid": "s1", "ts": ts, "ts_th": ts, "role": "user",
+             "engine": "claude", "cat": "neo", "text": f"text {k}"}
+        on = ["box-a", "box-b"] if i % 7 == 0 else [rng.choice(["box-a", "box-b"])]
+        for m in on:
+            by[m].append(r)
+        if k % 11:
+            want.append((ts, r["msgkey"], chunk, r["key"], on, [float((k * 31 + j * 17) % 97) for j in range(dim)]))
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    for m, rows in by.items():
+        p = os.path.join(root, "parts", m, "text")
+        os.makedirs(p)
+        pq.write_table(pa.Table.from_pylist(rows), os.path.join(p, "2026-10.parquet"))
+    Parts(root).index(con, log=lambda s: None)
+    return [(mk + (f":{c}" if c else ""), k, on, v) for _, mk, c, k, on, v in sorted(want, key=lambda r: r[:3])]
+
+
+@pytest.mark.parametrize("piece, span", [(1, 10**9), (7, 3000), (40, 1), (5000, 1), (5000, 10**9)])
+def test_a_vector_table_in_pieces_is_the_whole_table_in_order(tmp_path, monkeypatch, piece, span):
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")
+    monkeypatch.setattr(vec, "PIECE", piece)
+    monkeypatch.setattr(fts, "SPAN", span)
+    root = str(tmp_path)
+    want = hub_with_vectors(root, 150, 5)
+    sizes, real = [], vec.pieces
+    monkeypatch.setattr(vec, "pieces", lambda *a: (sizes.append(b.num_rows) or b for b in real(*a)))
+    name = f"vec_{vec.slug(M)}_open"
+    assert fts.build(root, duckdb.connect(), log=lambda s: None, lane="vectors") == [name]
+    import lancedb
+    gen, file = fts.current(root)[name].split("/")
+    tab = lancedb.connect(os.path.join(fts.search_dir(root), gen)).open_table(name).to_arrow()
+    assert list(zip(*(tab.column(c).to_pylist() for c in ("uid", "key", "machines", "vector")))) == want
+    assert set(sizes[:-1]) <= {piece} and 0 < sizes[-1] <= piece and sum(sizes) == len(want) > 100   # whatever the spans are
+    assert json.load(open(os.path.join(fts.search_dir(root), "state.json")))[name]["rows"] == len(want)
+    assert tab.schema.names == ["uid", "msgkey", "chunk", "key", "month", "sid", "ts", "ts_th", "role", "engine", "cat", "text", "layer", "title", "machines", "vector", "chars"]
+
+
+def test_a_vector_table_is_made_with_little_memory(tmp_path, monkeypatch):
+    """30 MB of vectors with 60 MB for DuckDB. One query for the whole table fails with 100 MB (#426)."""
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")
+    monkeypatch.setattr(vec, "PIECE", 4096)
+    root, con = str(tmp_path), duckdb.connect()
+    for d in (f"vectors/{M}", "parts/box/text"):
+        os.makedirs(os.path.join(root, d))
+    con.execute(f"COPY (SELECT 'k' || i AS key, [((i * 31 + j * 17) % 97)::FLOAT FOR j IN range(256)]::FLOAT[] AS vector FROM range(30000) t(i)) TO '{root}/vectors/{M}/a.parquet' (FORMAT parquet)")
+    con.execute(f"""COPY (SELECT 'm' || i AS msgkey, 0::BIGINT AS chunk, 'k' || i AS key, '2026-10' AS month, 's' AS sid, '2026-10-01T00:00:00.000Z' AS ts, '2026-10-01T07:00:00' AS ts_th,
+                    'user' AS role, 'claude' AS engine, 'neo' AS cat, 'text ' || i AS text FROM range(30000) t(i)) TO '{root}/parts/box/text/2026-10.parquet' (FORMAT parquet)""")
+    Parts(root).index(con, log=lambda s: None)
+    small = duckdb.connect(config={"memory_limit": "60MB", "threads": 2, "temp_directory": f"{root}/spill"})
+    fts.build(root, small, log=lambda s: None, lane="vectors")
+    assert json.load(open(os.path.join(fts.search_dir(root), "state.json")))[f"vec_{vec.slug(M)}_open"]["rows"] == 30000
+
+
+@pytest.mark.parametrize("threads", [1, 3])
+def test_a_look_up_has_two_threads_at_most(withvec, monkeypatch, threads):
+    seen, real = [], vec._with_vectors
+    monkeypatch.setattr(vec, "_with_vectors", lambda look, *a: seen.append(look.execute("SELECT current_setting('threads')").fetchone()[0]) or real(look, *a))
+    con = duckdb.connect(config={"threads": threads})
+    assert fts.build(withvec[0], con, log=lambda s: None, lane="vectors", force=True)
+    assert set(seen) == {min(threads, 2)} and con.execute("SELECT current_setting('threads')").fetchone() == (threads,)
+
+
+@pytest.mark.parametrize("rest, says", [("[0.0, 0.0, 1.0]", "without their vector"), ("NULL", "without their vector"), ("", "the shards of .* went away")])
+def test_a_shard_that_goes_away_during_the_build_stops_it(withvec, monkeypatch, rest, says):
+    root, _, have = withvec
+    before = fts.current(root)
+    if rest:
+        duckdb.execute(f"COPY (SELECT '{have[0]}' AS key, {rest}::FLOAT[] AS vector) TO '{root}/vectors/{M}/z-one.parquet' (FORMAT parquet)")
+    os.remove(os.path.join(root, "vectors", M, "seed-test.parquet"))
+    monkeypatch.setattr(vec, "models", lambda root: [M])   # both read while it was still there
+    monkeypatch.setattr(vec, "keys_sql", lambda *a: f"(SELECT unnest({have!r}) AS key)")
+    with pytest.raises(Exception, match=says):
+        fts.build(root, duckdb.connect(), log=lambda s: None, lane="vectors")
+    assert fts.current(root) == before   # what was published stays
+
+
+@pytest.mark.parametrize("keys, vector", [("all", "NULL"), ("all", "[]"), ("nobody's", "[0.6, 0.8]")])
+@pytest.mark.parametrize("name", ["a-first", "z-last"])
+def test_what_is_no_vector_in_one_shard_does_not_matter_when_another_has_it(withvec, keys, vector, name):
+    """The length of the vectors was read from the first row of the first shard, whosever it was."""
+    import lancedb
+    root, _, have = withvec
+    table = f"vec_{vec.slug(M)}_open"
+
+    def rows():
+        gen, file = fts.current(root)[table].split("/")
+        return lancedb.connect(os.path.join(fts.search_dir(root), gen)).open_table(table).to_arrow().select(["key", "vector"]).to_pylist()
+    before = rows()
+    duckdb.execute(f"COPY (SELECT unnest({['nobody', *have] if keys == 'all' else ['nobody']!r}) AS key, {vector}::FLOAT[] AS vector) TO '{root}/vectors/{M}/{name}.parquet' (FORMAT parquet)")
+    assert table in fts.build(root, duckdb.connect(), log=lambda s: None, lane="vectors", force=True)
+    assert rows() == before and before
+
+
+@pytest.mark.parametrize("piece", [1, 5000])   # found in a later piece, while the table is being written; and in the first one
+def test_a_vector_of_another_length_stops_the_build(withvec, monkeypatch, piece):
+    root, keys, have = withvec
+    before, con = fts.current(root), duckdb.connect()
+    monkeypatch.setattr(vec, "PIECE", piece)
+    left = [k for k in keys if k not in have]
+    con.execute(f"COPY (SELECT '{left[0]}' AS key, [0.6, 0.8]::FLOAT[] AS vector) TO '{root}/vectors/{M}/m5-other.parquet' (FORMAT parquet)")
+    with pytest.raises(Exception, match="vectors of different lengths"):
+        fts.build(root, con, log=lambda s: None, lane="vectors")
+    assert fts.current(root) == before   # what was published stays
+
+
 def test_parity_is_checked_once_a_day(tmp_path, monkeypatch):
     from relic5 import worker
     monkeypatch.setattr(worker, "PARITY", str(tmp_path / "parity.json"))
@@ -515,6 +633,10 @@ def test_the_file_goes_with_its_generation(tmp_path, monkeypatch):
         os.utime(tmp_path / g, (i + 1, i + 1))
     fts._prune(str(tmp_path), {"vec_made_up_history": f"{gens[0]}/vec_made_up_history.lance"})
     assert sorted(glob.glob("*/*.f32", root_dir=tmp_path)) == [f"{g}/{FILE}" for g in (gens[0], *gens[2:])]   # the published one and the newest three
+    vec_table(tmp_path / gens[0], made_up(20), "vec_made_up_open")   # published beside it, and the large one is built anew
+    os.utime(tmp_path / gens[0], (1, 1))
+    fts._prune(str(tmp_path), {"vec_made_up_open": f"{gens[0]}/vec_made_up_open.lance", "vec_made_up_history": f"{gens[4]}/vec_made_up_history.lance"})
+    assert os.listdir(tmp_path / gens[0]) == ["vec_made_up_open.lance"] and os.path.getmtime(tmp_path / gens[0]) == 1
 
 
 def test_a_hub_answers_the_same_from_the_file(withvec, monkeypatch):

@@ -434,7 +434,7 @@ def _main(argv: list[str] | None = None) -> None:
         import duckdb
         from .parts import MONTH, Parts
         root = os.path.expanduser(_opt(rest, "--root", ROOT))
-        from . import fts
+        from . import fts, hubmem
         force, vectors, wait = "--force" in rest, "--vectors" in rest, "--wait" in rest
         rest = [a for a in rest if a not in ("--force", "--vectors", "--wait")]
         if strange := [a for a in rest if not MONTH.match(a)]:   # each would be a month without parts, and nothing built
@@ -454,15 +454,13 @@ def _main(argv: list[str] | None = None) -> None:
             sys.exit(print("relic5 index: another index is running (exit 75; --wait to queue)", file=sys.stderr) or 75)
         # an in-memory DuckDB has no temp directory, so at its memory_limit it fails instead of spilling (white,
         # 2026-10-25: index-vectors OOM at 7.4 GiB in 7 s); give it one beside the lock
-        con = rfs.duck(duckdb.connect(config={"memory_limit": os.environ.get("RELIC5_DUCK_MEM", "8GB"),
+        con = rfs.duck(duckdb.connect(config={"memory_limit": hubmem.for_index(),
                                               "temp_directory": os.path.join(lock_dir, ".duck-tmp")}),
                          rfs.root_of(root))
         if vectors:   # the slow lane, on its own: vector tables and watermarks only
-            # the history vector table (~600 k rows of floats, deduplicated and sorted) does not fit 8 GB: it ran
-            # out at 7.4 GiB even spilling (white, 2026-10-25). Its own limit, and no insertion order to keep
-            # (table_sql ends in ORDER BY). RELIC5_DUCK_MEM_VECTORS overrides
-            con.execute(f"SET memory_limit = '{os.environ.get('RELIC5_DUCK_MEM_VECTORS', '20GB')}'")
-            con.execute("SET preserve_insertion_order = false")
+            if mem := os.environ.get("RELIC5_DUCK_MEM_VECTORS"):
+                con.execute(f"SET memory_limit = '{mem}'")
+            con.execute("SET preserve_insertion_order = false")   # table_sql ends in ORDER BY
             with job(root, "index-vectors") as j:
                 def echo(m: str) -> None:   # each line printed and kept as the job's progress
                     print(m)
