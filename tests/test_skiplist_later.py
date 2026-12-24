@@ -1106,16 +1106,19 @@ def test_a_message_that_came_while_the_model_was_at_work(world):
 
 def test_the_readings_of_the_times_at_which_it_was_sent_again(world):
     """A model that made a reading of a quarter hour has read the requests in it: the first one of a fork has the whole conversation, in the same words or
-    in others, and a later one can have a part of it once more. What a fork sent beside that is its own."""
+    in others, and a later one can have a part of it once more. What a fork sent beside that is its own. Each fork has a first one; one without a time is in
+    no quarter hour."""
     e, src, scan, hub = world
     nobody(e, src)
+    second = "2b2b2b2b-0000-4000-8000-000000000002"
     sent = lambda text, at, sid=FORK: {**row(text, sid, D + at), "type": "api-request-blob"}
-    rows = [row(f"{WORD} one", s, D + "10:00:00.000Z") for s in (MAIN, FORK)] + [came(f"{WORD} and one more thing", FORK, "10:20:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z"),
-            sent(f"{WORD} one, and what the fork asks", "12:00:00.000Z"), sent("what the fork asks", "13:00:00.000Z"), sent(f"{WORD} one", "14:00:00.000Z"), sent(f"{WORD} one", "15:00:00.000Z", OTHER)]
+    rows = [row(f"{WORD} one", s, D + "10:00:00.000Z") for s in (MAIN, FORK, second)] + [came(f"{WORD} and one more thing", FORK, "10:20:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z"),
+            sent(f"{WORD} one, and what the fork asks", "12:00:00.000Z"), sent("what the fork asks", "13:00:00.000Z"), sent(f"{WORD} one", "14:00:00.000Z"), sent(f"{WORD} one", "15:00:00.000Z", OTHER), sent(f"{WORD} one, and what the second one asks", "16:00:00.000Z", second)]
     pq(f"{src}/text/2026-10.parquet", COLS, rows)
-    scanned(scan, rows)
-    sessions(scan, session(MAIN), session(FORK), session(OTHER))
-    units = {f"2026-10-15 {t} 15m": stays for t, stays in (("16:45-17:00", False), ("17:00-17:15", True), ("17:15-17:30", True), ("19:00-19:15", True), ("20:00-20:15", False), ("21:00-21:15", True), ("22:00-22:15", False))}
+    scanned(scan, [*rows, {**sent(f"{WORD} one", "12:00:00.000Z"), "ts": None}])
+    sessions(scan, session(MAIN), session(FORK), session(second), session(OTHER))
+    units = {f"2026-10-15 {t} 15m": stays for t, stays in (("16:45-17:00", False), ("17:00-17:15", True), ("17:15-17:30", True), ("19:00-19:15", True), ("20:00-20:15", False), ("21:00-21:15", True), ("22:00-22:15", False),
+                                                            ("23:00-23:15", True))}
     (src / "report/readings.jsonl").write_text("".join(reading(u, WORD if stays else "other") for u, stays in units.items()))
     listed(e)
     assert push(e).returncode == 0

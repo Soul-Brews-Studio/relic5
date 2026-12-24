@@ -113,6 +113,8 @@ run after it says `parts re-cut under an unchanged seal`). Before that the hub p
 its own, `parts/<machine>-kept-import/`. It makes that folder from its own copy; nothing is sent for it. So a search finds
 what it found before, and nothing newer of the session arrives. A month of which this machine has no file any more is not
 replaced, so it stays as it is, and the push counts what it has of them (`hub also has`).
+What a store still has of the sessions on the list, `bin/relic5-where-rows ~/relic5 ~/relic5-backup` counts, for each snapshot
+of a backup too (`--ids 1234abcd` on a machine without that list). It only reads, and prints no id and no text.
 Whether those rows go too is a decision for you. If they should, on the hub:
 
 ```sh
