@@ -52,13 +52,14 @@ def sql_list(files: list[str]) -> str:
 
 
 def note_rows(files: list[str]) -> str:
-    """The rows of these vault/notes.parquet files, as SQL. What a skip list put aside (<machine>-kept-import, skiplist.py) is read only
-    for a note that no machine has any more: two versions of a note would become one text."""
-    kept = [f for f in files if "-kept-import/" in f]
-    now = f"read_parquet({sql_list([f for f in files if f not in kept] or files)}, union_by_name = true)"
-    if not kept or len(kept) == len(files):
-        return now
-    return f"(SELECT * FROM {now} UNION ALL BY NAME SELECT k.* FROM read_parquet({sql_list(kept)}, union_by_name = true) k ANTI JOIN {now} n USING (msgkey))"
+    """The rows of these vault/notes.parquet files, as SQL, each note (msgkey: its folder and path) from the one file where it is newest. Two
+    machines can hold a note at one path, in two versions or with two times, and both would become one text, chunk by chunk (#402). What a
+    skip list put aside (<machine>-kept-import, skiplist.py) is read only for a note that no machine has any more."""
+    if len(files) < 2:
+        return f"read_parquet({sql_list(files)}, union_by_name = true)"
+    rows = f"read_parquet({sql_list(files)}, union_by_name = true, filename = true)"
+    best = "max_by(filename, CASE WHEN contains(filename, '-kept-import/') THEN '0' ELSE '1' END || coalesce(ts, '') || filename)"
+    return f"(SELECT * EXCLUDE (filename) FROM {rows} SEMI JOIN (SELECT msgkey, {best} AS filename FROM {rows} GROUP BY msgkey) USING (msgkey, filename))"
 
 
 class Parts:

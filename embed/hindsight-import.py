@@ -132,19 +132,21 @@ def upgrade(a: argparse.Namespace, items: list, done: set, meta: dict, ledger, t
     """The LLM precision pass over one source, in its order (newest first): every item becomes a fully extracted
     document. Unchanged and held as embed-first chunks: retain it again without a strategy (the same content hash is
     skipped, and the document's stored strategy is reset), then reprocess (a real extraction; reprocess alone keeps
-    the stored embed-first). New or changed: one async full retain (replace). Already full: skipped. Paced on the
-    bank's open operations like a full import; --until stops sending at a time."""
+    the stored embed-first). New or changed: one async full retain (replace). Already full: skipped. In the ledger:
+    skipped, but with --recheck a changed one is sent again. Paced on the bank's open operations like a full import;
+    --until stops sending at a time."""
     import hashlib
     plan = {"new": 0, "changed": 0, "chunks": 0, "reset": 0, "full": 0, "queued": 0}
     todo = []
     for x in items:
-        if x["document_id"] in done:
+        h, strat = meta.get(x["document_id"], (None, None))
+        changed = h is not None and h != hashlib.sha256(x["content"].encode()).hexdigest()
+        if x["document_id"] in done and not changed:   # an id of the ledger is in meta only with --recheck
             plan["queued"] += 1
             continue
-        h, strat = meta.get(x["document_id"], (None, None))
         if h is None:
             kind = "new"
-        elif h != hashlib.sha256(x["content"].encode()).hexdigest():
+        elif changed:
             kind = "changed"
         elif strat:
             kind = "chunks"
@@ -243,10 +245,14 @@ def main() -> None:
     ap.add_argument("--upgrade", action="store_true", help="the LLM precision pass: full extraction for documents the bank "
                     "holds as embed-first chunks (retain without a strategy, then reprocess), new or changed ones retained "
                     "in full; documents already extracted in full are skipped; its own ledger")
+    ap.add_argument("--recheck", action="store_true", help="--upgrade: look up the ledger's documents too, and send those again "
+                    "whose text has changed since (#402)")
     ap.add_argument("--limit", type=int, default=0, help="--upgrade: only the first N to do (a test)")
     ap.add_argument("--until", default="", help="HH:MM (local): send nothing new after it, so the queue drains by a time "
                     "(Nat, 2026-10-26: done by 06:00)")
     a = ap.parse_args()
+    if a.recheck and not a.upgrade:
+        ap.error("--recheck needs --upgrade")
     if a.source not in ("memory", "vault", "git", "thinking", "sessions", "readings") and not a.source.startswith(("discord:", "readings-")):
         ap.error(f"unknown source {a.source}")
     if a.source.startswith("discord:"):   # one bank per server unless --bank names one
@@ -344,12 +350,12 @@ def main() -> None:
                 raise
             rp = d.get("retain_params") if isinstance(d.get("retain_params"), dict) else {}
             return x["document_id"], (d.get("content_hash") or "", rp.get("strategy"))
+        ask = [x for x in items if a.recheck or x["document_id"] not in done]
         with concurrent.futures.ThreadPoolExecutor(16) as ex_:
-            for k, v in ex_.map(look, [x for x in items if x["document_id"] not in done]):
+            for k, v in ex_.map(look, ask):
                 if v is not None:
                     meta[k] = v
-        print(f"{a.source}: looked up {len(items) - len(done & {x['document_id'] for x in items}):,} documents, "
-              f"{len(meta):,} in the bank", flush=True)
+        print(f"{a.source}: looked up {len(ask):,} documents, {len(meta):,} in the bank", flush=True)
         return upgrade(a, items, done, meta, ledger, tty)
     # every mode: one lookup per item that is not in the ledger yet. Paging a big bank by offset slowed with every page
     # (the readings into relic5, 427k documents: still paging after 15 min, 2026-10-27 09:06)
