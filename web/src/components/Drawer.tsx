@@ -15,8 +15,8 @@ export function Drawer({ open, title, note, onClose, onCopy, actions, children }
   }, [open]);
   return (
     <dialog ref={ref} onClose={onClose} onClick={e => e.target === ref.current && onClose()} aria-labelledby="drawer-title"
-      className="m-auto h-[min(84vh,920px)] w-[min(1000px,94vw)] rounded-2xl border border-line-strong bg-panel p-0 text-text shadow-[var(--shadow-pop)]">
-      <div className="grid h-full grid-rows-[auto_minmax(0,1fr)_auto]">
+      className="m-auto h-[min(84vh,920px)] w-[min(1000px,94vw)] overflow-hidden rounded-2xl border border-line-strong bg-panel p-0 text-text shadow-[var(--shadow-pop)]">
+      <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]">
         <header className="flex items-center gap-3 border-b border-line py-2 pr-2 pl-6">
           <h2 id="drawer-title" className="m-0 min-w-0 flex-1 truncate text-base font-bold">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="grid size-11 place-items-center rounded-lg text-muted hover:bg-raised hover:text-text"><Close size={18} /></button>

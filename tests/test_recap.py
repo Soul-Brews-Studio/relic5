@@ -100,3 +100,25 @@ def test_export_markdown_folds_tools_and_thinking(root):
     assert "<summary>Thinking</summary>" in md and "<summary>Tool: Bash</summary>" in md
     assert md.index("## User") < md.index("Thinking") < md.index("Tool: Bash") < md.index("## Assistant")
     assert "````\n" in md   # the tool call holds ``` inside, so its fence is longer
+
+
+def test_a_subagent_is_read_from_its_parents_rows(root):
+    """relic-scan files a sub-agent's rows under the session that started it; only the path of its file says whose they are.
+    The reader asked for the agent's own id and opened it empty (2026-12-24)."""
+    cols = COLS + ["src_path"]
+    at = lambda text, ts, path, **kw: dict(row(text, ts, sid="p1-main", **kw), src_path=path)
+    sub, other = "/h/.claude/projects/x/p1-main/subagents/agent-a1b2.jsonl", "/h/.claude/projects/x/p1-main/subagents/agent-a1b2c.jsonl"
+    write_parquet(f"{root}/parts/m5/text/2026-07.parquet", cols, [
+        at("the parent asks", "2026-07-01T10:00:00.000Z", "/h/.claude/projects/x/p1-main.jsonl"),
+        at("find the bug", "2026-07-01T10:01:00.000Z", sub),
+        at("it is in a.py", "2026-07-01T10:02:00.000Z", sub, role="assistant"),
+        at("another agent's task", "2026-07-01T10:01:30.000Z", other)])
+    write_parquet(f"{root}/parts/m5/tools/2026-07.parquet", cols, [dict(at('{"command": "rg bug"}', "2026-07-01T10:01:10.000Z", sub, role=""), name="Bash")])
+    write_parquet(f"{root}/parts/m5/thinking/2026-07.parquet", cols, [at("where could it be", "2026-07-01T10:01:05.000Z", sub, role="thinking")])
+    m = lambda sid, tier, parent: {"sid": sid, "tier": tier, "parent_sid": parent, "first_ts": "2026-07-01T10:00:00.000Z", "last_ts": "2026-07-01T10:02:00.000Z", "n_rows": 4, "base": sid + ".jsonl"}
+    write_parquet(f"{root}/parts/m5/meta/sessions.parquet", META, [m("p1-main", "main", None), m("a1b2", "subagent", "p1-main"), m("a1b2c", "subagent", "p1-main")], types=META_TYPES)
+    r = Relic5(root, duckdb.connect())
+    c = conversation(r, "relic5://session/a1b2", tools=True, thinking=True)
+    assert [(t["role"], t["text"]) for t in c["turns"]] == [("user", "find the bug"), ("thinking", "where could it be"), ("tool", "rg bug"), ("assistant", "it is in a.py")]
+    assert recap(r, "relic5://session/a1b2")["tools"] == {"Bash": 1}
+    assert len(conversation(r, "p1-main")["turns"]) == 4   # the parent reads as before

@@ -11,6 +11,7 @@ export function Reader({ sid }: { sid: string }) {
   const c = usePoll<Conversation>(`/api/conversation?id=${encodeURIComponent(sid)}&tools=1&thinking=1&limit=1000`);
   if (c.error && !c.data) return <State error>{c.error}</State>;
   if (!c.data) return <div className="p-5"><Loading label="Reading the session" /></div>;
+  if (!c.data.turns.length) return <State>The hub holds no text, thinking or tool call of this session.</State>;
   return <Turns turns={c.data.turns} more={c.data.next_offset !== null ? c.data.total - c.data.turns.length : 0} />;
 }
 

@@ -24,13 +24,27 @@ def _t(iso: str | None) -> float | None:
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() if iso else None
 
 
-def _turns(relic: "Relic5", sid: str) -> list[Json]:
+def _mine(relic: "Relic5", s: Json, src: str) -> tuple[str, list[str]]:
+    """Which rows of a stream are this session's: (where, its values). relic-scan files a sub-agent's rows under the
+    session that started it (their sid is the parent's), and only the path of its own transcript, .../agent-<id>.jsonl,
+    tells them from the parent's. Asked for by its own id alone, such a session came back empty (seen 2026-12-24: 6,097
+    of m5's 6,159 sub-agents of two months). A few have rows under their own id (a Codex sub-agent stays whole): both count."""
+    sid = s["uuid"]
+    if not s.get("parent") or s.get("tier") == "main":
+        return "sid = ?", [sid]
+    if "src_path" not in {r["column_name"] for r in relic._rows(f"DESCRIBE SELECT * FROM {src} LIMIT 0")}:
+        return "sid = ?", [sid]   # parts from before relic-scan wrote the path
+    return "(sid = ? OR (sid = ? AND ends_with(src_path, ?)))", [sid, s["parent"], f"/agent-{sid}.jsonl"]
+
+
+def _turns(relic: "Relic5", s: Json) -> list[Json]:
     src = relic.parts.source("text")
     if not src:
         return []
     from .query import folded
-    rows: list[Json] = relic._rows(f"""SELECT role, ts, ts_th, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, "sid = ?")}
-                           GROUP BY msgkey, role, ts, ts_th ORDER BY ts, min(msgkey)""", [sid])
+    where, sid = _mine(relic, s, src)
+    rows: list[Json] = relic._rows(f"""SELECT role, ts, ts_th, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, where)}
+                           GROUP BY msgkey, role, ts, ts_th ORDER BY ts, min(msgkey)""", sid)
     return _fold_repeats(rows)
 
 
@@ -69,7 +83,7 @@ def _resolve(relic: "Relic5", ident: str) -> tuple[str, Json]:
 
 def recap(relic: "Relic5", ident: str, limit: int = 20) -> Json:
     sid, s = _resolve(relic, ident)
-    turns = _turns(relic, sid)
+    turns = _turns(relic, s)
     user = [t for t in turns if t["role"] == "user"]
     shown = user if not limit else user[-limit:]
     tools: dict[str, int] = {}
@@ -77,7 +91,7 @@ def recap(relic: "Relic5", ident: str, limit: int = 20) -> Json:
     src = relic.parts.source("tools")
     if src:
         from .query import folded
-        for r in relic._rows(f"SELECT name, text FROM {folded(src, 'sid = ?')}", [sid]):
+        for r in relic._rows(f"SELECT name, text FROM {folded(src, _mine(relic, s, src)[0])}", _mine(relic, s, src)[1]):
             tools[r["name"] or "?"] = tools.get(r["name"] or "?", 0) + 1
             if (r["name"] or "") in EDITS:
                 for f in FILE.findall(r["text"] or ""):
@@ -96,7 +110,7 @@ def recap(relic: "Relic5", ident: str, limit: int = 20) -> Json:
 
 def handoff(relic: "Relic5", ident: str, user_only: bool = False) -> Json:
     sid, s = _resolve(relic, ident)
-    turns = _turns(relic, sid)
+    turns = _turns(relic, s)
     user = [i for i, t in enumerate(turns) if t["role"] == "user"]
     if not user:
         return {"uuid": sid, "text": "", "turns": 0}
@@ -163,14 +177,14 @@ def conversation(relic: "Relic5", ident: str, offset: int = 0, limit: int = 200,
     page when the text so far reaches it (at least one turn always comes), tool calls are one line each unless fold_tools is
     false, a cut turn can be read whole with max_message_chars=0, limit=1, offset=its "n", and every page ends with `hint`: "next: offset=N" or "End of transcript."."""
     sid, s = _resolve(relic, ident)
-    turns = [t | {"kind": "text"} for t in _turns(relic, sid)]   # "n" is set below, once filters have run
+    turns = [t | {"kind": "text"} for t in _turns(relic, s)]   # "n" is set below, once filters have run
     if tools:
         src = relic.parts.source("tools")
         if src:
             from .query import folded
             seen: set[tuple[str, str]] = set()
-            for r in relic._rows(f"""SELECT ts, ts_th, name, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, "sid = ?")}
-                                     GROUP BY msgkey, ts, ts_th, name ORDER BY ts""", [sid]):
+            for r in relic._rows(f"""SELECT ts, ts_th, name, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, _mine(relic, s, src)[0])}
+                                     GROUP BY msgkey, ts, ts_th, name ORDER BY ts""", _mine(relic, s, src)[1]):
                 line = _call(r["name"], r["text"])
                 if (r["ts"], line) in seen:
                     continue
@@ -180,8 +194,8 @@ def conversation(relic: "Relic5", ident: str, offset: int = 0, limit: int = 200,
         src = relic.parts.source("thinking")
         if src:
             from .query import folded
-            for r in relic._rows(f"""SELECT ts, ts_th, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, "sid = ?")}
-                                     GROUP BY msgkey, ts, ts_th ORDER BY ts""", [sid]):
+            for r in relic._rows(f"""SELECT ts, ts_th, string_agg(text, '' ORDER BY chunk) AS text FROM {folded(src, _mine(relic, s, src)[0])}
+                                     GROUP BY msgkey, ts, ts_th ORDER BY ts""", _mine(relic, s, src)[1]):
                 if (r["text"] or "").strip():
                     turns.append({"role": "thinking", "kind": "thinking", "ts": r["ts"], "ts_th": r["ts_th"], "text": r["text"]})
     if tools or thinking:
