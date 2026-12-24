@@ -222,21 +222,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
                         pass
         _th.Thread(target=_compact_loop, name="relic5-compact", daemon=True).start()
 
-        # nothing on an S3 hub's machine sees a push land (on a disk hub, relic-extract's after hook runs the index):
-        # look every 2 minutes, and when a part changed, run `relic5 index` as its own process (it locks itself)
-        def _index_loop() -> None:
-            import subprocess, sys as _sys
-            while True:
-                _time.sleep(120)
-                try:
-                    stale = relic.parts.stale()
-                except Exception:
-                    continue
-                if stale:
-                    subprocess.run([_sys.executable, "-m", "relic5.cli", "index", "--root", relic.parts.root, "--wait"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        if os.environ.get("RELIC5_AUTO_INDEX", "1") != "0":
-            _th.Thread(target=_index_loop, name="relic5-auto-index", daemon=True).start()
+    from . import autoindex   # what a push brings is indexed by the hub itself (#443)
+    autoindex.keep_indexed(relic.parts.root)
 
     if os.environ.get("RELIC5_WARM", "1") != "0":   # saved searches run as jobs (trace.py)
         from . import trace as _trace
