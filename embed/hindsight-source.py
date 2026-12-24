@@ -6,7 +6,7 @@ runs it over ssh and queues the items (Nat, 2026-10-26: "memory first then vault
 
   memory    every memory note (.md) under parts/<machine>/memory/, one item per file (MEMORY.md indexes skipped)
   vault     ψ vault notes (parts/*/vault/notes.parquet), one item per different text of a note, chunks joined in order
-  git       our commits (the hub's index/_git/commits.parquet: our orgs, our identities), per repo per day
+  git       our commits (the hub's index/_git: our orgs, our identities), per repo per day
   thinking  thinking blocks per session, in about 3,000-character blocks
   sessions  every session's user and assistant turns, de-duplicated across machines (msgkey, chunk), in ~3,000-character
             blocks, id "<session>#<n>" as `relic5 memory import <session>` writes them; newest sessions first
@@ -82,12 +82,14 @@ def vault() -> None:
 
 
 def git() -> None:
-    """our commits only: the hub's index/_git/commits.parquet (relic5 gitlog.py keeps every commit of the orgs our
-    identities wrote most of, and our own commits elsewhere; a name match let qemu, openai and others in, 2026-10-26)"""
+    """our commits only: the hub's index/_git (relic5 gitlog.py keeps every commit of the orgs our identities wrote most of,
+    and our own commits elsewhere; a name match let qemu, openai and others in, 2026-10-26). This month's are in a file of
+    their own (#456); a hub from before that has one file with all"""
     con = duck()
-    src = os.path.join(os.path.dirname(PARTS), "index", "_git", "commits.parquet")
+    d = os.path.join(os.path.dirname(PARTS), "index", "_git")
+    src = [p for f in ("commits.parquet", "open.parquet") if os.path.exists(p := os.path.join(d, f))]
     cur = con.execute(f"""SELECT repo, substr(ts_th, 1, 10) AS day, substr(ts_th, 12, 5) AS hm, hash, author, role, text
-                          FROM read_parquet('{src}') WHERE repo IS NOT NULL ORDER BY day DESC, repo, ts_th""")
+                          FROM read_parquet({src}, union_by_name = true) WHERE repo IS NOT NULL ORDER BY day DESC, repo, ts_th, hash""")
     key, lines = None, []
 
     def flush() -> None:

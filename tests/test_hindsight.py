@@ -1,11 +1,12 @@
 """#402: embed/hindsight-source.py vault makes one item per different text of a note, and embed/hindsight-import.py --upgrade
---recheck repairs a bank that was filled before that."""
+--recheck repairs a bank that was filled before that. And its git source reads both files of the commits (#456)."""
 import hashlib, importlib.util, json, os, subprocess, sys, urllib.error, urllib.parse
 from types import SimpleNamespace
 
-import pytest
+import duckdb, pytest
 
 from conftest import COLS, row, write_parquet
+from relic5 import gitlog
 
 EMBED = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "embed")
 
@@ -17,20 +18,43 @@ def note(path, *chunks, name="neo", kind="own", ts="2026-10-20T00:00:00.000Z", f
             for i, c in enumerate(chunks)][::-1]
 
 
-def feed(tmp_path, **machines):
-    """What the vault feed prints for the notes of these machines, in its order."""
-    for m, rows in machines.items():
-        write_parquet(str(tmp_path / "parts" / m / "vault/notes.parquet"), COLS + ["vault", "path", "title"], rows)
-    r = subprocess.run([sys.executable, os.path.join(EMBED, "hindsight-source.py"), "vault", "--parts", str(tmp_path / "parts")],
+def source(tmp_path, name):
+    """What the feed of one source prints, in its order."""
+    r = subprocess.run([sys.executable, os.path.join(EMBED, "hindsight-source.py"), name, "--parts", str(tmp_path / "parts")],
                        capture_output=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
     return [json.loads(l) for l in r.stdout.split("\n") if l]
+
+
+def feed(tmp_path, **machines):
+    """The vault feed for the notes of these machines."""
+    for m, rows in machines.items():
+        write_parquet(str(tmp_path / "parts" / m / "vault/notes.parquet"), COLS + ["vault", "path", "title"], rows)
+    return source(tmp_path, "vault")
 
 
 def texts(items):
     """{id: text}, and no id comes twice"""
     assert len({i["document_id"] for i in items}) == len(items)
     return {i["document_id"]: i["content"] for i in items}
+
+
+def test_git_has_this_months_commits_too(tmp_path, monkeypatch):
+    """They are in a file of their own (#456); a hub from before that has all in one."""
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-24T03:00:00Z")
+    root, log = str(tmp_path), tmp_path / "parts/m5/git/github.com/acme/widget.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("".join("\x1f".join([c * 40, day + "T10:00:00+07:00", day + "T10:00:00+07:00", "Someone", "s@example.org", subject, ""]) + "\x1e\n"
+                           for c, day, subject in (("a", "2026-08-03", "an old one"), ("c", "2026-10-20", "of the same second"), ("b", "2026-10-20", "a new one"))))
+    gitlog.build(root)
+    items = source(tmp_path, "git")
+    assert [i["document_id"] for i in items] == [f"git:github.com/acme/widget:{day}#1" for day in ("2026-10-20", "2026-08-03")]
+    assert [l[6:14] for l in items[0]["content"].split("\n")[1:]] == ["b" * 8, "c" * 8]   # the same at every run
+    one = str(tmp_path / "one.parquet")
+    duckdb.execute(f"COPY (SELECT * FROM {gitlog.source(root)}) TO '{one}' (FORMAT parquet)")
+    os.replace(one, gitlog.table(root))
+    os.remove(gitlog.open_table(root))
+    assert source(tmp_path, "git") == items
 
 
 def test_a_note_with_one_copy_is_the_item_it_always_was(tmp_path):
