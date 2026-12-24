@@ -57,8 +57,8 @@ def parts(src, month="2026-10", more=()):
 
 def scanned(scan, rows, month="2026-10"):
     """relic-scan's month: a row for each session that has the message, and every file that it stands in."""
-    pq(f"{scan}/{month}.parquet", "s, h BIGINT, idx BIGINT, engine, sid, ts, text, body, sources VARCHAR[]",
-       [{"s": "text", "h": i, "idx": 0, **{k: r.get(k) for k in ("engine", "sid", "ts", "text")}, "sources": r.get("sources") or [f"t@x:{r['src_path']}:{r['src_line']}"] if r.get("src_path") else []}
+    pq(f"{scan}/{month}.parquet", "s, h BIGINT, idx BIGINT, engine, type, kind, call_id, sid, ts, text, body, sources VARCHAR[]",
+       [{"s": "text", "h": i, "idx": 0, **{k: r.get(k) for k in ("engine", "type", "kind", "call_id", "sid", "ts", "text")}, "sources": r.get("sources") or [f"t@x:{r['src_path']}:{r['src_line']}"] if r.get("src_path") else []}
         for i, r in enumerate(rows)])
 
 

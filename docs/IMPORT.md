@@ -81,7 +81,10 @@ nothing of that session and of every session under it (subagents, and theirs; al
 
 - its rows in `text`, `thinking` and `tools`, and the same messages in another session: a fork takes its parent's messages
   along. The push names such a session (`forks=`). What is new in a fork is its own, except its title: list the fork too if
-  that should stay. A Codex fork and a Codex sub-agent stay whole, because their copies have a time of their own. An older
+  that should stay. Claude Code also writes down what it sends to the model (`api-request-blob`), and the first request of a
+  fork has the whole conversation again: of a session with messages of a listed one, these copies stay here, all of them. A
+  fork of a compacted session has only the summary of what was before; it is known by that, for it names the transcript.
+  A Codex fork and a Codex sub-agent stay whole, because their copies have a time of their own. An older
   Claude Code began the file of a resumed session with the lines of the old one: when the resumed one is listed, these lines
   stay here too, and the push names the old one like a fork;
 - its rows in the session table: title, folder, times;
@@ -136,8 +139,9 @@ and offsite copy from before still hold what they held.
   (one that you give to a dry run is not, here and below).
   (Has relic-scan no month at all, then no word helps: move `~/.relic-scan` away and run `relic-scan run`);
 - a transcript of a listed session is gone, and somebody went on in a fork of it. That fork can have messages from after the last
-  `relic-scan run`, which look like its own. (A copy does not help, in another home for example, however new it is. A transcript
-  that was moved within its home is not gone.) The push names the fork: list it too. If you know that it has none of those,
+  `relic-scan run`, which look like its own. (A copy does not help, however new it is: in another home, or put in its place out
+  of a backup or by `bin/claude-sync`. Only a Mac can tell such a one from the first, and only until somebody goes on in it. A
+  transcript that was moved within its home is not gone.) The push names the fork: list it too. If you know that it has none of those,
   `RELIC5_SKIP_LOST` with the id of the fork lets it go, without the messages that are known to be of the listed one. A fork that
   a push has seen while every transcript of the listed session was there is no question, nor one that has a message which somebody
   wrote in such a fork: it was made from that one, and has no more of the listed session;

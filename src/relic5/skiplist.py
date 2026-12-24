@@ -46,7 +46,9 @@ MONTH = re.compile(r"(\d{4}-\d\d|undated)\.parquet")
 START = re.compile(r"(?<![0-9a-z])(?=[0-9a-z])")     # every place where an id could begin: agent-<id> has two
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SHORT = re.compile(r"(?<![0-9a-z])[0-9a-f]{8}(?![0-9a-z]|-[0-9a-f]{4}-)")       # how people write a UUID, and this push too
-PLAN = "read the full transcript at"   # Claude Code, to the session that it begins with another one's plan ("Yes, clear context")
+PLAN = "read the full transcript at"   # Claude Code, to the session that it begins with another one's plan ("Yes, clear context"); and at the end of
+SUMMARY = "This session is being continued from a previous conversation"     # what it writes behind a compaction
+REQUEST = "api-request-blob"           # what Claude Code sent to the model, written down once more: with the first request of a fork the whole conversation
 KEPT = "-kept-import"  # "-import": to the hub, rows that came once, not a machine that should push again
 STREAMS = ("text", "thinking", "tools")
 COUNTED = (*STREAMS, "vault")
@@ -169,7 +171,8 @@ def connect(memory: str) -> Any:
     con.execute("SET temp_directory = ''")   # these rows are written nowhere else, not even for a moment
     con.execute("CREATE TEMP TABLE kids(sid VARCHAR)")                    # the listed sessions, and every one under them
     con.execute("CREATE TEMP TABLE links(sid VARCHAR, parent VARCHAR)")   # which session is under which
-    # where another session has a listed one's messages, and because of which id; the time - when only its title is theirs
+    # where another session has a listed one's messages, and because of which id; the time - when only its title is theirs, and <time>~call for the
+    # tool calls that it has sent to the model again at that time
     con.execute("CREATE TEMP TABLE copies(sid VARCHAR, ts VARCHAR, id VARCHAR)")
     con.execute("CREATE TEMP TABLE gone(msgkey VARCHAR)")                 # the messages that the view leaves out
     con.execute("CREATE TEMP TABLE notes(path VARCHAR)")                  # the vault notes that speak of them
@@ -199,13 +202,16 @@ def all_kids(con: Any) -> set[str]:
 
 def rows_of(con: Any, path: str, ids: list[str]) -> tuple[str, str, list[str]]:
     """(own, copied, columns) of a parquet file: SQL conditions, never NULL. own: a row of a listed session or of one under it.
-    copied: a row of another session that is one of its messages too (`copies`)."""
+    copied: a row of another session that is one of its messages too (`copies`), or that this one has sent to the model again (`requests`)."""
     cols = columns(con, path)
     if "sid" not in cols:
         raise Stop(f"{path} has no column sid")
     note = " OR coalesce(path IN (SELECT path FROM notes), false)" if "path" in cols else ""
     own = f"({_says(cols, ids)} OR coalesce(sid IN (SELECT sid FROM kids), false){note})"
-    return own, f"(NOT {own} AND coalesce((sid, coalesce(ts, '')) IN (SELECT (sid, ts) FROM copies), false))" if "ts" in cols else "false", cols
+    copied = ["(sid, coalesce(ts, '')) IN (SELECT (sid, ts) FROM copies)"]
+    copied += [f"(type = '{REQUEST}' AND sid IN (SELECT sid FROM copies))"] if "type" in cols else []
+    copied += ["(sid, concat(ts, '~', kind)) IN (SELECT (sid, ts) FROM copies)"] if "kind" in cols else []
+    return own, f"(NOT {own} AND coalesce({' OR '.join(copied)}, false))" if "ts" in cols else "false", cols
 
 
 def write_parquet(con: Any, sql: str, dst: str, sure: Callable[[str], None] | None = None) -> None:
@@ -339,6 +345,12 @@ def begins(con: Any, path: str) -> list[dict[str, Any]]:
         return said(r[0] for r in con.execute(f"SELECT json::VARCHAR FROM read_ndjson_objects({_lit(path)}, compression='zstd', ignore_errors=true) LIMIT 9").fetchall())
     with open(path, "rb") as f:
         return said(f)
+
+
+def put_there(path: str) -> bool:
+    """Was this file written in one go? A copy is (rsync, cp, tar), and a transcript grows. Only a Mac says when a file was made."""
+    st = os.stat(path)
+    return bool(st.st_mtime - getattr(st, "st_birthtime", 0) < 0.01)
 
 
 class View:
@@ -540,6 +552,13 @@ class View:
                 con.execute("INSERT INTO copies SELECT DISTINCT o.file, '-', t.id FROM stands o JOIN held t USING (sid) WHERE (o.file, t.id) NOT IN (SELECT (lower(sid), id) FROM held)")
                 con.execute(f"INSERT INTO stood SELECT DISTINCT o.sid, o.ts, t.id FROM stands o JOIN (SELECT id, lower(sid) AS file FROM held UNION SELECT id, id FROM listed) t ON starts_with(o.file, t.file) WHERE {another}")
                 con.execute("INSERT INTO copies SELECT * FROM stood EXCEPT SELECT * FROM copies")
+            # a fork of a compacted session has no line from before that, only the summary, and it names the transcript
+            if "text" in cols:
+                con.execute(f"CREATE OR REPLACE TEMP TABLE summed AS SELECT o.*, t.id, bool_or(t.sid IN (SELECT sid FROM whole)) AS read FROM (SELECT DISTINCT sid, coalesce(ts, '') AS ts, "
+                            f"lower(unnest(regexp_extract_all(text, '{PLAN}[^\\n]*/([^/\\n]+)[.]jsonl', 1))) AS file FROM {src} WHERE starts_with(text, '{SUMMARY}') AND sid <> '') o "
+                            f"JOIN (SELECT id, sid FROM held UNION SELECT id, id FROM listed) t ON starts_with(o.file, lower(t.sid)) WHERE {another} GROUP BY ALL")
+                con.execute("INSERT INTO copies SELECT DISTINCT sid, ts, id FROM summed EXCEPT SELECT * FROM copies")
+                con.execute("INSERT INTO forks SELECT id, sid, NOT read FROM summed")
             if not con.execute(f"SELECT count(*) FROM {src} WHERE {mine} OR sid IN (SELECT sid FROM copies) OR ts IN (SELECT ts FROM own)").fetchone()[0]:
                 continue
             con.execute(f"INSERT INTO seen SELECT DISTINCT sid, '{m}' FROM {src} WHERE {mine} AND sid NOT IN (SELECT sid FROM partly) EXCEPT SELECT * FROM seen")
@@ -583,21 +602,33 @@ class View:
         new = {(i, s) for i, s in set(con.execute(ask).fetchall()) - old if s not in self.kids}
         told = {(i, s) for i, s in new for w in self.word if is_id(w) and s.lower().startswith(w)}
         if new - told:
-            asks.append("a transcript of a listed session is gone, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). "
+            asks.append("a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). "
                         f"List them too: {' '.join(sorted({s for _, s in new - told}))}")
         if asks:
             raise Stop("; ".join(asks))
         for i, s in {*old, *con.execute(f"SELECT DISTINCT id, sid FROM forks EXCEPT {ask}").fetchall(), *(() if self.dry else told)}:     # a dry run takes no answer
             self.settled[i].add(s)
+        self.requests(list(there.values()))
         for sid, in con.execute("SELECT DISTINCT sid FROM copies WHERE sid <> '' AND sid NOT IN (SELECT sid FROM kids) ORDER BY 1").fetchall():
             self.copies[str(sid)] += 0
         self.hits |= {i for i, in con.execute("SELECT DISTINCT id FROM copies").fetchall()}
+
+    def requests(self, months: list[str]) -> None:
+        """Into `copies`: the tool calls that a session with messages of a listed one has sent to the model again. Claude Code writes its requests down as
+        well. The first one of a fork has the whole conversation in it, with the fork's id and time; and a message can be there in a longer text. The words
+        have a type of their own (`rows_of`). A tool call has none, but it keeps its id: the first one with it is the call, and the later ones are requests."""
+        con = self.con
+        con.execute("CREATE TEMP TABLE calls(sid VARCHAR, ts VARCHAR, kind VARCHAR, call VARCHAR)")
+        for p in months if con.execute("SELECT count(*) FROM copies").fetchone()[0] else ():
+            con.execute(f"INSERT INTO calls SELECT DISTINCT sid, ts, kind, call_id FROM {_pq(p)} WHERE call_id <> '' AND (sid IN (SELECT sid FROM copies) OR sid IN (SELECT sid FROM kids))")
+        con.execute("INSERT INTO copies SELECT DISTINCT a.sid, concat(a.ts, '~', a.kind), c.id FROM (SELECT *, min(ts) OVER (PARTITION BY kind, call) AS first FROM calls) a "
+                    "JOIN (SELECT DISTINCT sid, id FROM copies) c USING (sid) WHERE a.ts > a.first EXCEPT SELECT * FROM copies")
 
     def whole(self, there: dict[str, str], files: str) -> None:
         """Which sessions relic-scan has read to their end, as far as anybody can know: every transcript of theirs that it ever read, or that a push saw,
         is still there, and no shorter. (One that was moved in its home has its name still; relic-scan goes on naming the old place.) When one is gone, a
         copy of it does not help, how new it may be: nobody knows what came into the first one after the last scan. A copy is a file in another home, or
-        one that a push saw beside the first."""
+        one that a push saw beside the first, or one that was put there: out of a backup, or by bin/claude-sync from the other home."""
         con = self.con
         if not os.path.isfile(files) or not {"path", "lines", "file_sid", "engine"} <= set(columns(con, files)):
             con.execute("CREATE TEMP TABLE whole AS SELECT sid FROM living")
@@ -617,6 +648,9 @@ class View:
                     f"ON parse_filename(p.path) = parse_filename(f.path) WHERE f.lines >= p.lines AND (f.path = p.path OR {home.format('f')} <> '' AND {home.format('f')} = {home.format('p')} "
                     "AND ((p.sid, p.path) NOT IN (SELECT (sid, path) FROM before) OR (p.sid, f.path) NOT IN (SELECT (sid, path) FROM before))))")
         con.execute(f"DELETE FROM places WHERE sid IN (SELECT sid FROM whole) AND path NOT IN (SELECT path FROM {_pq(files)})")      # it was moved: from now on the new place counts
+        for sid, paths in con.execute("SELECT sid, list(path) FROM places WHERE sid IN (SELECT sid FROM whole) GROUP BY 1").fetchall():
+            if (put := [put_there(p) for p in paths if os.path.isfile(p)]) and all(put):
+                con.execute("DELETE FROM whole WHERE sid = ?", [sid])
 
     def sure_of(self, new: set[tuple[str, str]], old: set[tuple[str, str]], months: list[str]) -> set[tuple[str, str]]:
         """About which of these new forks there is nothing to ask. One in which nobody went on: all that it has is marked, and stays here.
@@ -785,7 +819,10 @@ class View:
             src = _pq(os.path.join(self.out, rel))
             have = columns(self.con, os.path.join(self.out, rel))
             q = [f"starts_with(lower({c}), '{i}')" if b == "" else f"contains(lower({c}), '{b}{i}')" for c in WHO if c in have for b in begins[c] for i in self.ids]
-            q += ["(sid, ts) IN (SELECT (sid, ts) FROM copies)"] if "ts" in have and self.copies else []
+            if "ts" in have and self.copies:
+                q += ["(sid, ts) IN (SELECT (sid, ts) FROM copies)"]
+                q += [f"(type = '{REQUEST}' AND sid IN (SELECT sid FROM copies))"] if "type" in have else []
+                q += ["(sid, ts || '~' || kind) IN (SELECT (sid, ts) FROM copies)"] if "kind" in have else []
             q += ["path IN (SELECT path FROM notes)"] if "path" in have else []
             total, n = self.con.execute(f"SELECT count(*), count(*) FILTER (WHERE {' OR '.join(q)} OR sid IN (SELECT sid FROM kids)) FROM {src}").fetchone()
             if n or (rel.startswith("meta/") and "title" in have and self.con.execute(f"SELECT count(title) FROM {src} WHERE sid IN (SELECT sid FROM copies)").fetchone()[0]):

@@ -92,7 +92,7 @@ def test_a_fork_made_since_the_last_push_of_a_session_that_is_gone(world, left, 
         scanned(scan, [*(message(i, FORK) for i in range(9)), *alone, row(f"{WORD} sub", MAIN, D + "10:03:00.000Z", f"/home/x/.claude/projects/-p/{MAIN}/subagents/agent-a1.jsonl")])
     if left == "a message in other words":               # the new relic-scan writes some of them in another way, or without a word
         scanned(scan, [*(message(i, FORK) for i in range(8)), {**message(8, FORK), "text": None}, *alone])
-    why = f"a transcript of a listed session is gone, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};"
+    why = f"a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};"
     for _ in range(2):
         refused(push(e), why)
     if way_out == "the list":
@@ -261,6 +261,48 @@ def test_only_its_own_transcript_counts(world):
         assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
 
 
+@pytest.mark.skipif(not hasattr(os.stat(__file__), "st_birthtime"), reason="only a Mac says when a file was made")
+@pytest.mark.parametrize("again", ["put there", "put there, and the other home has it from the first day", "gone on with"])
+def test_a_transcript_that_was_put_back(world, tmp_path, again):
+    """The listed one was deleted, and an older copy came to its place, as long as at the last scan or longer: out of a backup, or by bin/claude-sync
+    from the other home. The fork was made in between. Such a file was written in one go, and a transcript grows."""
+    e, src, scan, hub = world
+    first, second = (tmp_path / h / "projects/-p" / f"{MAIN}.jsonl" for h in ("one", "two"))
+    for p in (first, second):
+        p.parent.mkdir(parents=True)
+        p.write_text("1\n")
+    time.sleep(0.05)
+
+    def grows(p):
+        with open(p, "a") as f:
+            f.write("2\n")
+
+    def pushed(forks):
+        rows = [message(i, s) for i in range(9) for s in (MAIN, *forks)] + [row("0f0f went on alone", s, D + "12:00:00.000Z") for s in forks] + [row("hello", OTHER, D + "10:00:30.000Z")]
+        scanned(scan, [{**r, "sources": [f"t@x:{first}:{i + 1}"]} if r["sid"] == MAIN else r for i, r in enumerate(rows)])
+        pq(f"{src}/text/2026-10.parquet", COLS, rows)
+        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [{"path": str(p), "engine": "claude", "file_sid": MAIN, "lines": 99} for p in (first, second) if p.exists()])
+        sessions(scan, session(MAIN), session(OTHER), *(session(s, title=f"{WORD} title (Branch)") for s in forks))
+        return push(e)
+    for p in (first, second):
+        grows(p)
+    if not again.endswith("the first day"):
+        second.unlink()
+    listed(e)
+    assert pushed([]).returncode == 0 and nothing_of_it(hub) == []
+    first.unlink()
+    first.write_text("1\n2\n")
+    os.utime(first, (1.7e9, 1.7e9))
+    if again == "gone on with":                     # nobody can tell that any more (docs/IMPORT.md)
+        time.sleep(0.05)
+        grows(first)
+    r = pushed([FORK])
+    if again == "put there":
+        refused(r, f"or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        r = push(dict(e, RELIC5_SKIP_LOST=FORK))
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 " in r.stdout, r.stderr
+
+
 def test_an_index_without_the_table_of_files(world):
     """The session table has to do then: it says which sessions have a transcript."""
     e, src, scan, hub = world
@@ -291,13 +333,13 @@ def test_a_word_answers_what_it_names(world):
     scanned(scan, [*theirs, *fork, hello])
     sessions(scan, session(FORK), session(OTHER))
     for word in ("", "2026-10"):                         # that was the answer to another question
-        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"skip list: a transcript of a listed session is gone, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        refused(push(dict(e, RELIC5_SKIP_LOST=word)), f"skip list: a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
     listed(e, f"{MAIN}\n{CHILD}\n")
     pq(f"{src}/text/2026-10.parquet", COLS, [*fork, message(1, CHILD), hello])
     both = "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md); a transcript of a listed session is gone, "
     refused(push(e), both)
     refused(push(dict(e, RELIC5_SKIP_LOST=FORK)), "though the parts have some (is its index a new one?), and only there it says whether a fork took messages of a listed session along (docs/IMPORT.md);")
-    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"skip list: a transcript of a listed session is gone, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+    refused(push(dict(e, RELIC5_SKIP_LOST="2026-10")), f"skip list: a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
     for word in (f"2026-10,{FORK}", ""):
         r = push(dict(e, RELIC5_SKIP_LOST=word))
         assert r.returncode == 0, r.stderr
@@ -539,8 +581,10 @@ def test_parts_that_are_older_than_the_index(world):
     scanned(scan, [message(i, FORK) for i in range(9)] + [row("hello", OTHER, D + "10:00:30.000Z")])
     for _ in range(2):
         refused(push(e), "has no row of 1 sessions that stay here, or only what a subagent wrote, though the parts have some")
-    for word, args in (("2026-09, 2026-10", ["-n"]), ("", []), ("", [])):      # it is gone for good: a person says that once
-        r = push(dict(e, RELIC5_SKIP_LOST=word), *args)
+    assert push(dict(e, RELIC5_SKIP_LOST="2026-09, 2026-10"), "-n").returncode == 0
+    refused(push(e), "has no row of 1 sessions that stay here")       # a look at what would go is no answer
+    for word in ("2026-09, 2026-10", "", ""):            # it is gone for good: a person says that once
+        r = push(dict(e, RELIC5_SKIP_LOST=word))
         assert r.returncode == 0, r.stderr
     assert duckdb.sql(f"SELECT count(*) FROM '{hub}/relic5/parts/m5/text/2026-10.parquet' WHERE sid = '{MAIN}'").fetchone() == (0,)
     listed(e, f"4c1d0e5f\n{FORK}\n")                     # and says it of the one that was asked for
@@ -838,6 +882,96 @@ def test_a_short_id_that_only_the_hub_knows(world):
     refused(r, "List them too: 8c5dd3bd agent-a98c6ff agent-acfbdeab;")         # (one that has only letters could be a word)
     listed(e, "4c1d0e5f\n" + "\n".join(r.stderr.split("List them too: ")[1].split(";")[0].split()) + "\n")
     assert push(e).returncode == 0
+
+
+def test_what_a_session_sent_to_the_model_again(world):
+    """Claude Code writes its requests down as well: the first one of a fork has the whole conversation again, with the fork's id and time. The words
+    have a type of their own, a tool call has only its id. Of a session that has nothing of the listed one all of it goes."""
+    e, src, scan, hub = world
+    nobody(e, src)
+
+    def say(text, sid, at, typ="user"):
+        return {**row(text, sid, D + at), "type": typ}
+
+    def call(text, sid, at, cid, kind="call"):
+        return {**row(text, sid, D + at), "kind": kind, "call_id": cid}
+    words, thoughts, calls = [], [], [call(f"{WORD} cd", MAIN, "10:00:11.000Z", "toolu_cd"), call(f"{WORD} cd", FORK, "12:00:00.000Z", "toolu_cd")]     # in the fork only as a request
+    for sid, theirs in ((MAIN, WORD), (FORK, WORD), (OTHER, "other")):
+        words += [say(f"{theirs} one", sid, "10:00:00.000Z")]
+        calls += [call(f"{theirs} ls", sid, "10:00:10.000Z", f"toolu_{theirs}")]
+        if sid != MAIN:
+            words += [say(f"{sid[:4]} goes on", sid, "12:00:00.000Z"), say(f"{theirs} one, and {sid[:4]} goes on", sid, "12:00:00.000Z", "api-request-blob"),
+                      say(f"{theirs} answer", sid, "12:00:00.000Z", "api-request-blob")]
+            thoughts += [say(f"{theirs} thought", sid, "12:00:00.000Z", "api-request-blob"), say(f"{sid[:4]} thought", sid, "12:00:01.000Z", "assistant")]
+            calls += [call(f"{theirs} ls", sid, "12:00:00.000Z", f"toolu_{theirs}"), call(f"{sid[:4]} ls", sid, "12:00:02.000Z", f"toolu_{sid[:4]}"),
+                      call(f"{sid[:4]} ls again", sid, "12:00:03.000Z", f"toolu_{sid[:4]}"), call(f"{sid[:4]} result", sid, "12:00:03.000Z", f"toolu_{sid[:4]}", "result")]
+    for s, rows in (("text", words), ("thinking", thoughts), ("tools", calls)):
+        pq(f"{src}/{s}/2026-10.parquet", COLS, rows)
+    scanned(scan, [*words, *thoughts, *calls])
+    sessions(scan, session(MAIN), session(FORK), session(OTHER))
+
+    def there(name):
+        return {s: texts(hub / f"relic5/parts/{name}/{s}/2026-10.parquet") for s in STREAMS}
+    assert push(e).returncode == 0
+    everything_before = there("m5")
+    listed(e)
+    r = push(e)
+    assert r.returncode == 0 and " forks=1 text=4 thinking=1 tools=6 " in r.stdout and "(8 rows)" in r.stderr, r.stdout + r.stderr
+    left = there("m5")
+    assert left["text"] == ["0f0f goes on", "77cc goes on", "other answer", "other one", "other one, and 77cc goes on"]
+    assert left["thinking"] == ["0f0f thought", "77cc thought", "other thought"]
+    assert left["tools"] == ["0f0f ls", "0f0f result", "77cc ls", "77cc ls again", "77cc result", "other ls", "other ls"]
+    kept = there("m5-kept-import")                      # and nothing of it went off the hub
+    assert {s: sorted(left[s] + kept[s]) for s in STREAMS} == everything_before
+    scanned(scan, [r for r in (*words, *thoughts, *calls) if r["sid"] != FORK or not r.get("kind")])      # a later relic-scan does not have the calls any more
+    anew(hub)
+    assert push(e).returncode == 0 and nothing_of_it(hub) == [] and there("m5") == left
+
+
+@pytest.mark.parametrize("again", ["a word", "a call"])
+def test_the_last_look_knows_what_was_sent_again(world, monkeypatch, again):
+    e, src, scan, _ = world
+    nobody(e, src)
+    request = {**row(f"{WORD} again", FORK, D + "12:00:00.000Z"), **({"type": "api-request-blob"} if again == "a word" else {"kind": "call", "call_id": "toolu_1"})}
+    rows = [message(0, MAIN), message(0, FORK), {**row(f"{WORD} again", MAIN, D + "10:00:01.000Z"), "kind": "call", "call_id": "toolu_1"}, request, row("hello", OTHER, D + "10:00:30.000Z")]
+    pq(f"{src}/text/2026-10.parquet", COLS, rows)
+    scanned(scan, rows)
+    sessions(scan, session(MAIN), session(FORK, title=None), session(OTHER))
+    real = skiplist.rows_of
+
+    def blind(con, path, ids):
+        own, copied, cols = real(con, path, ids)
+        return own, copied if copied == "false" else f"(NOT {own} AND coalesce((sid, ts) IN (SELECT (sid, ts) FROM copies), false))", cols
+    monkeypatch.setattr(skiplist, "rows_of", blind)
+    with pytest.raises(skiplist.Stop, match="text/2026-10.parquet: 1 rows of a listed session are still in it"):
+        skiplist.view(["4c1d0e5f"], str(src), str(scan / "meta"), str(src / "report"), str(src / ".push"), [])
+
+
+@pytest.mark.parametrize("ids", [MAIN, MAIN[:8]])
+@pytest.mark.parametrize("still", ["there", "gone", "gone, and nothing knows it"])
+def test_a_fork_of_a_session_that_was_compacted(world, ids, still):
+    """It has no line from before that, and what is behind it no scan has seen in the listed one. Only the summary says of which transcript it is one."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    mine = [message(i, MAIN) for i in range(5)] if still != "gone, and nothing knows it" else []
+    said = f"This session is being continued from a previous conversation that ran out of context.\n{WORD} in short. An earlier summary: read the full transcript at: /p/{OTHER}.jsonl\n" \
+           f"If you need specific details from before compaction, read the full transcript at: /home/x y/.claude/projects/-p/{{}}.jsonl\nContinue from where it left off."
+    summary = [row(said.format(MAIN.upper()), FORK, D + "11:00:00.000Z"), row("HOMEBODIES after it", FORK, D + "11:01:00.000Z"), {**row(f"{WORD} in a request", FORK, D + "12:00:00.500Z"), "type": "api-request-blob"}]
+    others = [row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z"),
+              row(said.format(OTHER).replace(WORD, "other"), OTHER, D + "10:00:40.000Z"), row(f"what is read the full transcript at: /p/{MAIN}.jsonl", OTHER, D + "10:00:50.000Z")]
+    pq(f"{src}/text/2026-10.parquet", COLS, [*mine, *summary, *others])
+    theirs = [{**r, "sid": MAIN} for r in summary[:2]] if still == "there" else []
+    scanned(scan, [*mine, *theirs, *summary, *others, {**summary[0], "sid": None}])
+    sessions(scan, *([session(MAIN)] if still == "there" else []), session(FORK, title=f"{WORD} title"), session(OTHER))
+    listed(e, ids + "\n")
+    r = push(e)
+    if still != "there":
+        refused(r, f"nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
+        r = push(dict(e, RELIC5_SKIP_LOST=FORK))
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and " unmatched=0 " in r.stdout and " forks=1 " in r.stdout and "session 0f0f0f0f has messages of a listed one" in r.stderr, r.stdout + r.stderr
+    assert bool(nothing_of_it(hub, "HOMEBODIES")) == (still != "there")            # what the person has answered for
+    assert {s for s, _ in json.load(open(known(e)))["held"][ids]["copies"]} == {FORK}
+    assert len(texts(hub / "relic5/parts/m5/text/2026-10.parquet")) == 4 + (still != "there")
 
 
 def test_a_fork_whose_messages_relic_scan_has_in_other_words(world):
