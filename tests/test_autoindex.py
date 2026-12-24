@@ -50,6 +50,15 @@ def test_not_while_a_push_runs_and_not_for_ever_when_it_died():
     assert plan(ahead) == A.NOW
 
 
+def test_a_push_of_this_machine_whose_process_is_gone_is_not_waited_for():
+    p = subprocess.Popen([sys.executable, "-c", ""])
+    p.wait()
+    host = os.uname().nodename.split(".")[0]   # as `hostname -s` gives it
+    log = index(T - 9000) + [e | {"host": host, "pid": p.pid} for e in push(T, state="start")]
+    assert plan(log) == A.NOW
+    assert plan(index(T - 9000) + [e | {"host": host, "pid": os.getpid()} for e in push(T, state="start")]) is None
+
+
 def test_a_lazy_push_waits_for_its_hour():
     log = index(T - 600) + push(T - 300, "b", lazy=True) + push(T - 10, "c", lazy=True)
     assert plan(log) == T - 600 + HOUR

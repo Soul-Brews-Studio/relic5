@@ -49,6 +49,17 @@ def test_a_note_keeps_the_other_fields_and_the_other_lane(tmp_path):
     assert done["index"]["since"] is None and done["index"]["next_at"] is None
 
 
+def test_an_index_that_went_down_with_its_server_is_an_error_until_the_next_one(tmp_path):
+    """The manifests may be new and the search tables not: no month waits, the counts agree, and a search is old."""
+    root = str(tmp_path)
+    Q.note(root, "index", loop=os.getpid(), fails=1, worker=os.getpid(), error=None)
+    assert Q.view(root, [], 0)["index"]["error"] is None   # it runs
+    Q.note(root, "index", worker=dead_pid())
+    assert "stopped before its end" in Q.view(root, [], 0)["index"]["error"]
+    Q.note(root, "index", worker=None, fails=0)
+    assert Q.view(root, [], 0)["index"]["error"] is None
+
+
 def test_a_run_whose_process_died_is_not_running(tmp_path):
     Q.note(str(tmp_path), "embed", worker=dead_pid())
     assert Q.view(str(tmp_path), [], 5)["embed"]["running"] is False

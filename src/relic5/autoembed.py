@@ -20,7 +20,7 @@ from . import embedders as E
 from . import jobs
 from . import queuestate as Q
 from . import store as rfs
-from .autoindex import NOW, Lane, _at, _of, why
+from .autoindex import NOW, Lane, _at, _of, open_index, why
 from .fts import search_dir
 from .types_ import Json
 
@@ -64,17 +64,22 @@ def _missing(root: str, skip: set[str]) -> tuple[list[Json], set[str]]:
 def _usable(root: str) -> E.Embedder:
     """The embedder for this run; EmbedderError when none is good and answers. The first of the list is compared anew when
     that was a day ago, or when the store had no vectors then, so that a new hub goes on after its first ones."""
+    silent: E.EmbedderError | None = None
     for e in E.embedders():
         p = e.get("parity")
         if p and (not p.get("n") or time.time() - (_at(dict(p)) or 0.0) >= CHECK_S):
             try:
                 E.check(e, root)
-            except E.EmbedderError:   # pick() says why
+            except E.ParityRefused:
+                continue
+            except E.EmbedderError as ex:
+                if not p.get("n"):   # of this one pick() would only say that it was never compared
+                    silent = silent or ex
                 continue
         break
     found, passed_over = E.pick(root, E.MODEL)
     if found is None:
-        raise E.EmbedderError(passed_over)
+        raise silent or E.EmbedderError(passed_over)
     return found
 
 
@@ -105,10 +110,11 @@ def _publish(root: str, e: E.Embedder, got: list[tuple[str, list[float]]]) -> No
 
 
 def _tables_are_old(root: str) -> bool:
-    """Whether vectors came after the vector tables were made: a run was stopped before its end."""
+    """Whether vectors came after the vector tables were made: a run was stopped before its end. `at` has whole seconds; a
+    file from the future (a clock that was wrong) says nothing, or it would be old after every build."""
     from . import vec
     made = _at({"at": marks(root).get("at")}) or 0.0
-    return any(rfs.getmtime(f) >= made + 1 for f in vec.shards(root, E.MODEL))   # `at` has whole seconds
+    return any(made + 1 <= rfs.getmtime(f) <= time.time() for f in vec.shards(root, E.MODEL))
 
 
 def command(root: str) -> list[str]:
@@ -189,7 +195,7 @@ def due(left: int, new: bool, events: list[Json], now: float, counted: float, fa
         return None
     for _, n in _of(events, "embed").values():
         at = _at(events[n])
-        if events[n].get("state") not in ("done", "error") and at is not None and abs(now - at) < EMBEDDING:
+        if events[n].get("state") not in ("done", "error") and at is not None and abs(now - at) < EMBEDDING and not jobs.died(events[n]):
             return None   # somebody does it
     if fails:
         wait = RETRY[min(fails, len(RETRY)) - 1]
@@ -213,6 +219,8 @@ class AutoEmbed(Lane):
         """One look, and a run when it is time for one. True when it ran."""
         now = time.time() if now is None else now
         self.said = self.lane()
+        if self.said.get("worker") and not Q._pid(self.said["worker"]):   # a server before this one began it
+            self.say(worker=None)
         try:
             names = [e["name"] for e in E.embedders()]
         except E.EmbedderError as ex:   # a file that somebody broke by hand
@@ -226,9 +234,11 @@ class AutoEmbed(Lane):
         texts = sum(v["pending"] for w in m.get("models", {}).values() for v in w.values()) + m.get("notes", 0)
         if not m.get("models"):   # a store without vectors: nobody counted, and all wait
             texts = int(rfs.exists(os.path.join(search_dir(self.root), "current.json")))
-        at = _at({"at": m.get("counted_at")}) or 0.0
-        plan = due(texts - bad, m.get("counted_at", "") != self.none, self.events(), now, 0.0 if own else at, self.fails, self.tried)
-        if texts - bad <= 0:
+        at, events, old = _at({"at": m.get("counted_at")}) or 0.0, self.events(), _tables_are_old(self.root)
+        own = own and not open_index(events)   # one of somebody else began after it: an older client's import
+        left = max(texts - bad, int(old))      # nothing is missing, and the tables do not have it all
+        plan = due(left, old or m.get("counted_at", "") != self.none, events, now, 0.0 if own else at, self.fails, self.tried)
+        if left <= 0:
             self.fails, self.error = 0, None   # also when somebody did it by hand
             self.say(held=None)
         used = self.said.get("embedder")

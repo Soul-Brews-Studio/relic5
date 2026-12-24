@@ -183,6 +183,19 @@ def test_it_is_compared_again_after_a_day_and_after_the_first_vectors(hub, serve
     assert missing(hub) == 2
 
 
+def test_one_that_was_never_compared_and_is_off_now_is_said_to_be_off(hub, serve, reg):
+    s = serve()
+    add(hub, s)                                      # before the first vectors
+    M.run(hub)
+    d = json.loads(reg.read_text())
+    d["embed"][0]["parity"] |= {"n": 0, "p05": None}
+    d["embed"][0]["url"] = d["embed"][0]["parity"]["url"] = dead()
+    reg.write_text(json.dumps(d))
+    texts(hub, "2026-11", 2, "newer")
+    with pytest.raises(E.EmbedderError, match="m6-ane does not answer"):
+        M.run(hub)
+
+
 # ---- the lane ----
 def lane(root):
     return Q.view(root, [], 0 if not M.marks(root).get("models") else missing(root))["embed"]
@@ -247,10 +260,42 @@ def test_a_run_that_is_killed_is_taken_up_again(hub, serve, reg):
     left = missing(hub)
     assert 0 < left < 10 and table(hub) == {}
     s.answer = lambda ts: [vector(t) for t in ts]
-    em = M.AutoEmbed(hub)
-    assert em.look(own=True) is False                # its job is still open in the log: somebody may be at it
-    assert em.look(time.time() + M.EMBEDDING + 60) is True
+    [job] = lines(hub, "embed")
+    assert jobs.died(job) and M.due(7, True, [job | {"host": "elsewhere"}], time.time(), 0.0) is None   # of another machine nobody knows
+    assert M.AutoEmbed(hub).look(own=True) is True
     assert missing(hub) == 0 and sum(table(hub).values()) == 10
+
+
+def test_tables_that_were_not_finished_are_built_though_an_index_counts_nothing_missing(hub, serve, reg, monkeypatch):
+    add(hub, serve())
+    with monkeypatch.context() as m:
+        m.setattr(M.subprocess, "run", lambda *a, **kw: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            M.run(hub)
+    index(hub)                                       # it counts texts without a vector: none
+    em = M.AutoEmbed(hub)
+    assert sum(v["pending"] for w in M.marks(hub)["models"].values() for v in w.values()) == 0 and table(hub) == {}
+    assert em.look(own=True) is True and sum(table(hub).values()) == 10 and em.look(own=True) is False
+    f = vec.shards(hub, E.MODEL)[0]
+    os.utime(f, (time.time() + 9000,) * 2)           # from a machine whose clock is ahead: not a reason to build for ever
+    assert em.look(own=True) is False
+
+
+def test_it_leaves_the_texts_to_an_older_client_whose_index_runs_already(hub, serve, reg):
+    add(hub, serve())
+    jobs.emit(hub, {"job": "index-client", "verb": "index", "state": "start", "at": Q.utc()})
+    em = M.AutoEmbed(hub)
+    assert em.look(own=True) is False and Q.read(hub)["embed"]["next_at"]
+    jobs.emit(hub, {"job": "index-client", "verb": "index", "state": "done", "at": Q.utc()})
+    assert em.look(own=True) is True
+
+
+def test_a_worker_of_an_earlier_server_that_is_gone_is_not_running(hub, serve, reg):
+    p = subprocess.Popen([sys.executable, "-c", ""])
+    p.wait()
+    Q.note(hub, "embed", worker=p.pid)
+    M.AutoEmbed(hub).look()
+    assert Q.read(hub)["embed"]["worker"] is None
 
 
 def test_texts_that_cannot_be_done_do_not_start_it_again_and_again(hub, serve, reg):

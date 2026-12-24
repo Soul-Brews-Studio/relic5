@@ -77,7 +77,7 @@ def decide(waits: bool, events: list[Json], now: float, every: float, fails: int
     pushes = _of(events, "push").values()
     for _, n in pushes:
         at = _at(events[n])
-        if events[n].get("state") not in ("done", "error") and at is not None and abs(now - at) < PUSHING:
+        if events[n].get("state") not in ("done", "error") and at is not None and abs(now - at) < PUSHING and not jobs.died(events[n]):
             return None   # its files are still coming: one index for all of them
     if fails:
         wait = RETRY[min(fails, len(RETRY)) - 1]

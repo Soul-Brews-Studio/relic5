@@ -209,14 +209,14 @@ def main(args: list[str]) -> None:
     note("start", why or f"engine {engine} (asked)", engine=engine)
     # an engine ships into a model@hash folder only when its vectors match the ones there (relic3 6a6d9d8: an --also
     # engine is admitted at cos median >= 0.998, min >= 0.99); exit 3 = parity refused, as relic3 embed
-    if engine != "gb300" and not parity_fresh(model, engine):   # gb300 made the stored vectors: it is the reference
-        r = probe(URL, model, 50, engine)
-        if r["n"] and r["p05"] > 0.99:
-            parity_ok(model, engine, r["p05"])
-        if r["n"] and r["p05"] <= 0.99:
-            note("error", f"parity refused on {engine}: p05 {r['p05']}", rc=3)
-            sys.exit(print(f"parity refused: {model} here p05={r['p05']} (want > 0.99); use a model@hash of its own", file=sys.stderr) or 3)
-    try:
+    try:   # from here on every end writes its line: while a job is open, a hub that embeds by itself waits (autoembed.due)
+        if engine != "gb300" and not parity_fresh(model, engine):   # gb300 made the stored vectors: it is the reference
+            r = probe(URL, model, 50, engine)
+            if r["n"] and r["p05"] > 0.99:
+                parity_ok(model, engine, r["p05"])
+            if r["n"] and r["p05"] <= 0.99:
+                note("error", f"parity refused on {engine}: p05 {r['p05']}", rc=3)
+                sys.exit(print(f"parity refused: {model} here p05={r['p05']} (want > 0.99); use a model@hash of its own", file=sys.stderr) or 3)
         n = run(URL, model, limit, prefix, engine, rows=first["rows"] if first is not None and not prefix else None)
     except Exception as ex:
         note("error", f"{engine}: {type(ex).__name__}: {ex}"[:300], rc=1)

@@ -403,7 +403,7 @@ impl Watch {
             return None;
         }
         if left == Some(0) {   // an error that stands here is about somebody else's texts
-            return later.then_some(End::Done);
+            return (later || q["last"]["at"] != self.last).then_some(End::Done);
         }
         if let Some(e) = q["error"].as_str() {
             return Some(End::Failed(e.into()));
