@@ -109,6 +109,7 @@ def test_built_from_the_tag_tried_and_attached(m6):
     assert attached(m6) == [SUMS, FILE]
     at = m6 / "github" / TAG
     assert (at / SUMS).read_text() == f"{hashlib.sha256((at / FILE).read_bytes()).hexdigest()}  {FILE}\n"
+    assert (at / FILE).read_bytes()[4:8] == bytes(4)   # gzip keeps a time of its own: none
     with tarfile.open(at / FILE) as t:
         assert [(i.name, i.mode, i.uid, i.gid, i.uname, i.gname, i.mtime) for i in t] == [("relic5", 0o755, 0, 0, "", "", 0), ("LICENSE", 0o644, 0, 0, "", "", 0)]
         assert b"as released" in t.extractfile("relic5").read()
