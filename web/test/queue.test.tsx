@@ -62,6 +62,8 @@ test("nothing waits: one quiet line and no card", () => {
   expect(words(html)).toBe("|Queue: nothing waits. Last runs: index 12 min ago (took 18 s), vectors 11 min ago (took 2 s).|");
   expect(html).not.toMatch(/<section|<h2|<li/);
   expect(card(hub(queue({ last: null }, { last: null })))).toBe("|Queue: nothing waits.|");
+  expect(card(hub(queue({ last: null }, { last: null, failed: 1 })))).toBe("|Queue: nothing waits. 1 text stays without a vector: the embedder fails on it.|");
+  expect(card(hub(queue(waiting, { failed: 2 })))).toContain("|Idle|2 texts stay without a vector: the embedder fails on them.|Last run 11 min ago");
 });
 
 test("turned off: nobody goes on by itself, whatever the file says", () => {

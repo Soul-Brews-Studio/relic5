@@ -31,7 +31,7 @@ export interface QueueLane {
 export interface Queue {
   auto: boolean;   // the hub's own loop is on
   index: QueueLane & { months: string[]; also?: string[]; since: string | null };   // also: what waits and has no month (NOTES in Queue.tsx)
-  embed: QueueLane & { pending: number | null; embedder: string | null };
+  embed: QueueLane & { pending: number | null; failed?: number; embedder: string | null };   // failed: texts that the embedder cannot do; not in pending
 }
 
 export interface Status {
