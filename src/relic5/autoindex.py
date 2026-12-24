@@ -3,9 +3,10 @@
 A thread of the server looks every 10 seconds (a hub on S3: every 2 minutes, a listing there is a round trip). Nothing it
 needs lives in memory only: what waits is read off the store and the job log, and a restart goes on where the last one stopped.
 
-  waits    a month whose parts differ from its manifest (Parts.stale), or a newest index that never came to its end. The
-           second matters: an index writes the manifests first and the search tables after them, so one that was stopped in
-           between leaves nothing stale and a search that is old
+  waits    a month whose parts differ from its manifest (Parts.stale); after a push also what has no month: notes, settings,
+           git history (fts.unseen); or a newest index that never came to its end. That one matters: an index writes the
+           manifests first and the search tables after them, so one that was stopped in between leaves nothing stale and a
+           search that is old
   when     not while a push runs. After a normal push at once; after lazy ones only (RELIC5_PUSH_LAZY=1, the 5-minute send)
            once in RELIC5_AUTO_INDEX_EVERY seconds; after a failure 1, 5, 15 and then every 60 minutes later
   how      `relic5 index --wait` as a process of its own, niced: its memory goes back, the server keeps answering, and the
@@ -56,14 +57,20 @@ def open_index(events: list[Json]) -> Json | None:
     return last[0] if last and last[0].get("state") != "done" else None
 
 
+def since_index(events: list[Json]) -> tuple[Json | None, list[Json]]:
+    """-> (the last line of the newest index, the last line of each push that spoke after that index began). Told by the
+    order of the lines, for the hub appends them; the times in a push's lines are its own machine's, whose clock may be off."""
+    began, last = -1, None
+    for first, n in _of(events, "index").values():
+        began, last = first, events[n]
+    return last, [events[n] for _, n in _of(events, "push").values() if n > began]
+
+
 def decide(waits: bool, events: list[Json], now: float, every: float, fails: int = 0, tried: float = 0.0) -> str | float | None:
     """NOW, the time to go on, or None when there is nothing to do in this look.
 
     waits    whether anything is not indexed yet      events   the push and index lines of the job log, in its order
-    every    seconds between two indexes for lazy pushes      fails, tried   runs that failed since a good one, and the last
-
-    What came since the last index is told by the order of the lines, for the hub appends them; the times in a push's lines
-    are its own machine's, whose clock may be off."""
+    every    seconds between two indexes for lazy pushes      fails, tried   runs that failed since a good one, and the last"""
     if not waits:
         return None
     pushes = _of(events, "push").values()
@@ -76,10 +83,8 @@ def decide(waits: bool, events: list[Json], now: float, every: float, fails: int
         return tried + wait if now < tried + wait <= now + wait else NOW   # a time further off: the clock was set back
     if open_index(events):
         return NOW   # it was due when it began
-    began, last = -1, None
-    for first, n in _of(events, "index").values():   # the newest one, and it ended well
-        began, last = first, _at(events[n])
-    new = [events[n] for _, n in pushes if n > began]
+    ended, new = since_index(events)   # it ended well
+    last = _at(ended) if ended else None
     if last is None or not new or not all(e.get("lazy") is True for e in new):   # no push at all: a copy by hand
         return NOW
     return last + every if now < last + every <= now + every else NOW
@@ -104,13 +109,17 @@ class AutoIndex:
     def __init__(self, root: str) -> None:
         self.root = rfs.root_of(root)
         self.parts = Parts(self.root)   # its own, for the server's requests renew the listing of theirs
-        lane = Q.read(self.root).get("index")
-        self.said: Json = dict(lane) if isinstance(lane, dict) else {}   # what queue.json holds: only changes are written
+        self.said = self.lane()   # what queue.json holds: only changes are written
         fails = self.said.get("fails")
         self.fails: int = fails if isinstance(fails, int) else 0
         self.tried: float = _at({"at": self.said.get("tried")}) or 0.0
         self.error: str | None = self.said.get("error") if self.fails else None   # of the last run
         self._log: tuple[tuple[object, ...], list[Json]] | None = None
+        self._beside: tuple[object, list[str]] = (None, [])
+
+    def lane(self) -> Json:
+        lane = Q.read(self.root).get("index")
+        return dict(lane) if isinstance(lane, dict) else {}
 
     def say(self, **fields: object) -> None:
         """Into queue.json what differs from it. A disk that is full must not stop the work: the next look says it again."""
@@ -150,17 +159,30 @@ class AutoIndex:
             pass
         return False
 
+    def beside(self, events: list[Json]) -> list[str]:
+        """What the pushes since the last index brought that has no month (fts.unseen); looked at once after each push."""
+        came = [e for e in since_index(events)[1] if e.get("state") in ("done", "error")]
+        if not came:
+            return []
+        key = (len(came), came[-1]["job"])
+        if self._beside[0] != key:
+            from .fts import unseen
+            self._beside = key, unseen(self.root)
+        return self._beside[1]
+
     def look(self, now: float | None = None) -> bool:
         """One look, and the index when it is time for one. True when it ran."""
         now = time.time() if now is None else now
+        self.said = self.lane()   # another server on this store may have written its pid there, and be gone
         stale, events = self.parts.stale(), self.events()
         begun = open_index(events)
-        if not (stale or begun):
+        also = [] if stale or begun else self.beside(events)
+        if not (stale or begun or also):
             self.fails, self.error = 0, None   # also when somebody else's index did it
-            self.say(loop=os.getpid(), since=None, next_at=None, worker=None, error=None, fails=0)
+            self.say(loop=os.getpid(), also=[], since=None, next_at=None, worker=None, error=None, fails=0)
             return False
         plan = decide(True, events, now, Q.every(), self.fails, self.tried)
-        self.say(loop=os.getpid(), since=self.said.get("since") or Q.utc(now), error=self.error,
+        self.say(loop=os.getpid(), also=also, since=self.said.get("since") or Q.utc(now), error=self.error,
                  next_at=Q.utc(plan) if isinstance(plan, float) else None)
         if plan != NOW:
             return False
@@ -176,7 +198,7 @@ class AutoIndex:
     def run(self, stale: list[str]) -> None:
         """One index, to its end."""
         before, start = self.sigs(stale), time.time()
-        self.fails, self.tried = self.fails + 1, start
+        self.fails, self.tried, self.error = self.fails + 1, start, None
         self.say(fails=self.fails, tried=Q.utc(start))
         env = os.environ | {"PYTHONUNBUFFERED": "1"}   # or what it printed first is written after its error
         with tempfile.TemporaryFile() as out:   # not a pipe: an index that outlives this server can still print
@@ -199,7 +221,7 @@ class AutoIndex:
         if not self.error:
             self.fails = 0
         self.say(worker=None, last={"at": Q.utc(end), "seconds": round(end - start, 1), "rc": rc}, error=self.error,
-                 fails=self.fails, tried=Q.utc(end), since=self.said.get("since") if self.error else None)
+                 fails=self.fails, tried=Q.utc(end), **({} if self.error else {"since": None, "also": []}))
 
     def loop(self) -> None:
         self.say(loop=os.getpid())
@@ -208,7 +230,10 @@ class AutoIndex:
             try:
                 self.look()
             except Exception as ex:   # a store that is away for a moment, a file that went while it was read
-                self.say(error=f"the hub could not look for new parts: {type(ex).__name__}: {ex}"[:400])
+                said = f"the hub could not look for new parts: {type(ex).__name__}: {ex}"[:400]
+                if self.fails and not self.error:   # it broke off in run(): the reason stays until the next try
+                    self.error = said
+                self.say(error=said)
 
 
 def keep_indexed(root: str) -> threading.Thread | None:

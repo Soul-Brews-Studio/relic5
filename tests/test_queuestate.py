@@ -5,7 +5,7 @@ import pytest
 
 from relic5 import queuestate as Q
 
-KEYS = {"index": {"months", "since", "running", "next_at", "last", "error"},
+KEYS = {"index": {"months", "also", "since", "running", "next_at", "last", "error"},
         "embed": {"pending", "embedder", "running", "next_at", "last", "error"}}
 
 
@@ -35,13 +35,16 @@ def test_auto_is_said_only_while_a_server_looks_after_it(tmp_path, monkeypatch):
 
 def test_a_note_keeps_the_other_fields_and_the_other_lane(tmp_path):
     root = str(tmp_path)
-    Q.note(root, "index", since="2026-12-24T09:25:16Z", next_at="2026-12-24T10:25:51Z", worker=os.getpid())
+    Q.note(root, "index", since="2026-12-24T09:25:16Z", next_at="2026-12-24T10:25:51Z", worker=os.getpid(),
+           loop=os.getpid())
     Q.note(root, "embed", embedder="m6-ane", error="m6-ane does not answer")
     Q.note(root, "index", last={"at": Q.utc(0), "seconds": 18.4, "rc": 0}, worker=None)
     v = Q.view(root, ["2026-12"], 31)
-    assert v["index"] == {"months": ["2026-12"], "since": "2026-12-24T09:25:16Z", "running": False, "next_at": "2026-12-24T10:25:51Z",
+    assert v["index"] == {"months": ["2026-12"], "also": [], "since": "2026-12-24T09:25:16Z", "running": False, "next_at": "2026-12-24T10:25:51Z",
                           "last": {"at": "1970-01-01T00:00:00Z", "seconds": 18.4, "rc": 0}, "error": None}
     assert v["embed"]["embedder"] == "m6-ane" and v["embed"]["pending"] == 31 and v["embed"]["error"] == "m6-ane does not answer"
+    Q.note(root, "index", loop=None, error="an old one")   # the loop is off: its last error is nobody's any more
+    assert Q.view(root, ["2026-12"], 31)["index"]["error"] is None and Q.view(root, [], 31)["embed"]["error"] is None
     done = Q.view(root, [], 0)   # nothing waits: no time since when, none when it goes on
     assert done["index"]["since"] is None and done["index"]["next_at"] is None
 

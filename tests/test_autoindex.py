@@ -270,6 +270,57 @@ def test_it_waits_for_an_index_that_somebody_else_started(root, monkeypatch):
     assert a.look() is False and lane(root)["running"] is False and len(runs(root)) == 1   # that one did it all
 
 
+def test_notes_that_came_without_a_month_file_are_indexed_too(root, monkeypatch):
+    """No manifest tells them: a push of a memory note alone was found by nobody until the next month file came (#442)."""
+    from relic5 import fts
+    a, now = A.AutoIndex(root), time.time()
+    assert a.look() and not a.look()
+    p = os.path.join(root, "parts/m5/memory/claude/p/memory/feedback_a.md")
+    os.makedirs(os.path.dirname(p))
+    with open(p, "w") as f:
+        f.write("---\nname: a\ndescription: the hub\n---\nwhat we said")
+    looks, real = [], fts.unseen
+    monkeypatch.setattr(fts, "unseen", lambda r: looks.append(1) or real(r))
+    assert a.look() is False and looks == []   # the files are looked at after a push only
+    emit(root, *push(now, "n", lazy=True))
+    assert a.look() is False and a.look() is False and looks == [1]
+    assert lane(root)["also"] == ["memory"] and lane(root)["months"] == [] and lane(root)["next_at"]
+    emit(root, *push(now, "o"))
+    assert a.look() is True and a.look() is False and lane(root)["also"] == [] and len(looks) == 2
+    assert "memory_history" in json.load(open(os.path.join(root, "index/_search/current.json"))) and fts.unseen(root) == []
+    emit(root, *push(now, "q"))   # one that brought nothing
+    assert a.look() is False and len(runs(root)) == 2
+
+
+def test_after_a_second_server_on_the_same_store_the_first_one_is_the_loop_again(root):
+    a = A.AutoIndex(root)
+    Parts(root).index(__import__("duckdb").connect())
+    a.look()
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    Q.note(root, "index", loop=gone.pid)
+    assert Q.view(root, [], 0)["auto"] is False
+    a.look()
+    assert Q.view(root, [], 0)["auto"] is True
+
+
+def test_a_run_that_breaks_off_keeps_its_reason_until_the_next_try(root, monkeypatch):
+    class Stop(BaseException):
+        pass
+    a, naps = A.AutoIndex(root), []
+
+    def nap(s):
+        naps.append(s)
+        if len(naps) == 4:
+            raise Stop
+    monkeypatch.setattr(A.time, "sleep", nap)
+    monkeypatch.setattr(A.tempfile, "TemporaryFile", lambda: (_ for _ in ()).throw(OSError("no space for a temp file")))
+    with pytest.raises(Stop):
+        a.loop()
+    q = Q.read(root)["index"]
+    assert "no space for a temp file" in q["error"] and q["fails"] == 1 and q["next_at"]   # looked three times, tried once
+
+
 def test_an_error_in_one_look_does_not_end_the_loop(root, monkeypatch):
     class Stop(BaseException):
         pass

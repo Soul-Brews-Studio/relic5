@@ -238,6 +238,24 @@ def _sig(parts: Parts, layer: str, months: Collection[str]) -> Json:
     return sig
 
 
+def _side_sigs(root: str) -> dict[str, Json]:
+    """What the tables without months were built from (SIDE)."""
+    from . import config, discord, gitlog, memory
+    return {"memory": {"notes": memory.sig(root)}, "config": {"files": config.sig(root)}, "git": {"logs": gitlog.sig(root)}, "discord": {"servers": discord.sig(root)}}
+
+
+def unseen(root: str) -> list[str]:
+    """What a push brought beside the month files and the tables do not have: memory, config, git, discord, vault. No
+    manifest tells it (Parts.stale). It looks at every such file, half a second for 20,000: once after a push, not all the time."""
+    p = os.path.join(search_dir(root), "state.json")
+    state = rfs.read_json(p) if rfs.exists(p) else {}
+    was = {k: (state.get(f"{k}_history") or {}).get("sig") or {} for k in (*SIDE, "prose")}
+    sigs = json.loads(json.dumps(_side_sigs(root)))
+    out = [k for k, sig in sigs.items() if any(sig.values()) and sig != was[k]]
+    vault = [rfs.getmtime(f) for _, _, f in Parts(root).files("vault")]
+    return out + (["vault"] if vault != was["prose"].get("vault", []) else [])
+
+
 def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], object] = print, now: datetime | None = None,
           force: bool = False, lane: str = "fts") -> list[str]:
     """Rebuild every table of one lane whose inputs changed; publish one new generation. Returns the tables rebuilt.
@@ -262,7 +280,7 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
         config.build(root)
         gitlog.build(root)
         discord.build(root)
-    side_sig = {"memory": {"notes": memory.sig(root)}, "config": {"files": config.sig(root)}, "git": {"logs": gitlog.sig(root)}, "discord": {"servers": discord.sig(root)}}
+    side_sig = _side_sigs(root)
     plan: dict[str, tuple[str, list[str], Json]] = {}
     for layer in (LAYERS if lane == "fts" else ()):
         for part, ms in groups.items():
