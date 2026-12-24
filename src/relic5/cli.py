@@ -22,6 +22,9 @@
   relic5 mcp                      stdio MCP on a Mac: forwards to the hub, embeds semantic queries here;
                                   no hub reachable (or RELIC5_LOCAL=1): reads the local store itself (#311)
   relic5 embed [--probe] [--limit 5000] [--prefix 0,1] [--engine mps]   client: embed missing chunks, ship a shard
+  relic5 embedders ls | add <name> <url> --model M | check [name] | rm <name>   on the hub: the embedders it may call by
+                                  itself (--root: its store). One is taken when its vectors match the stored ones (exit 3: they
+                                  do not); the texts of messages are sent to it, so only this machine or the tailnet
   relic5 gc [--json]              on the hub: what could be reclaimed (dry run only; nothing is deleted)
   relic5 eval [tests/eval/semantic.json] [--semantic]   recall@10 of a query file against the hub
   relic5 log [-n 30]              on the hub: the last event of each job (logs/jobs.jsonl, relic3's JobEvent)
@@ -534,6 +537,9 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "embed":
         from .worker import main as wm
         wm(rest)
+    elif cmd == "embedders":   # on the hub: whom it may ask for vectors by itself (#444)
+        from .embedders import main as em
+        sys.exit(em(rest, as_json))
     elif cmd == "gc":   # dry run only, on the hub
         from .gc import report
         r = report(os.path.expanduser(_opt(rest, "--root", ROOT)))
