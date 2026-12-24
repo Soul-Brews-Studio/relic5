@@ -262,7 +262,8 @@ between two Python calls; `recap.py` now breaks ties by name.
 
 ```sh
 just cli         # a client: uv tool install (relic5-core), then the Rust binary at ~/.local/bin/relic5, engine rs
-                 #   (~200 MB, first build ~25 min; relic5 --version ends "(engine rs)")
+                 #   (~200 MB; relic5 --version ends "(engine rs)"). An Apple-silicon Mac downloads it, see below
+just cli --build       # never download it (first build ~25 min)
 just cli --engine py   # the same with the small binary (~2.6 MB): every no-hub read through relic5-core
 just cli-bin     # the hub (white): the Rust binary only; its core is the hub venv's relic5-core
 just cli-test    # cargo test, then the Rust-vs-Python comparison
@@ -278,11 +279,35 @@ just cli-test    # cargo test, then the Rust-vs-Python comparison
 Which to pick:
 
 - **A machine with a store, searching often**: `just cli` (rs) and the defaults. 0.3–0.4 s a search, no serve.
-- **Always online to a hub, or no time for a 25 min build**: `just cli --engine py`. Through the hub it is the same
-  speed; only a no-hub search is slower (~1 s, Python's start).
+- **Always online to a hub, and no Apple-silicon Mac or no time for a 25 min build**: `just cli --engine py`. Through the
+  hub it is the same speed; only a no-hub search is slower (~1 s, Python's start).
 - **Need what another machine pushed a minute ago**: `--hub` (the store is as fresh as this machine's last index).
 
-`just cli` and `just cli-bin` build the new binary first and put it in place in one step at the end
+### The binary of a release (#425)
+
+At a release, `just cli` on an Apple-silicon Mac takes the release's own `relic5_<version>_macos-arm64.tar.gz` and runs no
+rustc. It takes it only when all of this holds, and otherwise says why and builds:
+
+- `cli/` in this checkout is the one of the release tag. After a later change to it the release's binary is too old.
+- The file's sha256 is the one in the release's `SHA256SUMS`. That finds a broken download. It is no signature: both files
+  come from the same release.
+- `relic5 --version` of the unpacked binary names this version and the rs engine.
+
+A release has no such file for its first half hour. `.github/workflows/release.yml` makes the release, and then somebody runs
+this on an Apple-silicon Mac with `cargo` and `uv`, in a checkout whose `gh` may write to the repo:
+
+```sh
+bin/relic5-release-cli v26.12.24-alpha.1112             # build the tag, try it, attach the file and SHA256SUMS
+bin/relic5-release-cli v26.12.24-alpha.1112 --dry-run   # the same, and attach nothing
+```
+
+It builds for the M1 and macOS 11, so that the file runs on every Apple-silicon Mac whatever machine built it. It attaches
+nothing when the binary names the machine it was built on, or when the tag's own comparison of the two engines
+(`tests/test_rust_cli.py`) fails: CI builds no Rust, so this is where that test runs. It never replaces a file of a release.
+
+### How it is put in place
+
+`just cli` and `just cli-bin` get the new binary first and put it in place in one step at the end
 (`bin/relic5-install-cli`, #408): until then the old `relic5` is there, so MCP servers and hooks can start it, and it stays
 when a step fails. The replaced file is kept as `relic5.bak-<version>`. `uv tool install` writes a Python `relic5` into
 `~/.local/bin` as well; the Rust one goes over it. After a plain `uv tool upgrade relic5` the Python one is back,

@@ -1,30 +1,34 @@
 #!/bin/sh
-# relic5 install-cli: build the Rust `relic5`, and only then put it at ~/.local/bin/relic5, in one mv (#408). While it
-# builds (minutes; ~25 for the rs engine) the old one is there and works, and when a step fails it stays.
+# relic5 install-cli: get the Rust `relic5`, and only then put it at ~/.local/bin/relic5, in one mv (#408). Until then the
+# old one is there and works, and when a step fails it stays.
 #
-#   bin/relic5-install-cli [--engine py|rs]           # the Rust binary only (`just cli-bin`; the hub has its core in a venv)
-#   bin/relic5-install-cli --core [--engine py|rs]    # and the Python core as relic5-core, a uv tool (`just cli`)
+#   bin/relic5-install-cli [--engine py|rs] [--build]           # the Rust binary only (`just cli-bin`; the hub has its core in a venv)
+#   bin/relic5-install-cli --core [--engine py|rs] [--build]    # and the Python core as relic5-core, a uv tool (`just cli`)
 #
+# With engine rs on an Apple-silicon Mac it downloads the binary of the release (#425, made by bin/relic5-release-cli). It
+# builds one (rs: 15 to 25 minutes) with --build, for engine py, on any other machine, and whenever the download does not
+# fit: the release has none, cli/ here is not the release's, or its sha256 or its version is wrong. It says which.
 # The replaced file is kept as ~/.local/bin/relic5.bak-<its version>.
 set -eu
-usage() { echo "usage: $0 [--core] [--engine py|rs]" >&2; exit 2; }
-engine=py core=""
+usage() { echo "usage: $0 [--core] [--engine py|rs] [--build]" >&2; exit 2; }
+engine=py core="" build=""
 while [ $# -gt 0 ]; do
   case $1 in
     --core) core=1; shift ;;
+    --build) build=1; shift ;;
     --engine) [ $# -gt 1 ] || usage; engine=$2; shift 2 ;;
     *) usage ;;
   esac
 done
 case $engine in
-  py) ;;
+  py) build=1 ;; # a release has the binary with both engines; the small one is built in a minute
   rs) set -- --profile native --features native ;;
   *) usage ;;
 esac
 PATH="$HOME/.cargo/bin:$PATH"
-for t in cargo ${core:+uv}; do
-  command -v "$t" >/dev/null || { echo "$t not found (not in ~/.cargo/bin nor on PATH): nothing was changed" >&2; exit 1; }
-done
+need() { command -v "$1" >/dev/null || { echo "$1 not found (not in ~/.cargo/bin nor on PATH): nothing was changed" >&2; exit 1; }; }
+[ -z "$core" ] || need uv
+[ -z "$build" ] || need cargo
 cd "$(dirname "$0")/.."
 bin=$HOME/.local/bin
 f=$bin/relic5
@@ -33,8 +37,40 @@ new=$(mktemp -d "$bin/.relic5-new.XXXXXX") # beside the old one: a mv within a d
 trap 'rm -r "$new"' EXIT
 trap 'exit 130' INT HUP TERM
 
-# cargo install, not a copy of cli/target: a machine may build elsewhere (white sets build.target-dir in ~/.cargo/config.toml)
-cargo install --quiet --locked --force --path cli "$@" --root "$new"
+# The release's own binary as $new/bin/relic5, or no and the reason in $why
+download() {
+  why="there is a ready one only for Apple-silicon Macs"
+  [ "$(uname -sm)" = "Darwin arm64" ] || return 1
+  ver=$(sed -nE 's/^version = "([0-9.]+)a([0-9]+)"$/\1-alpha.\2/p; s/^version = "([0-9.]+)"$/\1/p' pyproject.toml)
+  tag=v$ver
+  why="this checkout does not know the release $tag"
+  git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null 2>&1 ||
+    GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || return 1
+  why="cli/ here is not the one of $tag"
+  git diff --quiet "$tag" -- cli && [ -z "$(git ls-files --others --exclude-standard cli)" ] || return 1
+  file=relic5_${ver}_macos-arm64.tar.gz
+  from=${RELIC5_RELEASES:-https://github.com/Soul-Brews-Studio/relic5/releases/download}/$tag
+  for part in SHA256SUMS "$file"; do
+    why="could not get $from/$part (a release has none until bin/relic5-release-cli attached it)"
+    curl -fsSL --retry 2 --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$new/$part" "$from/$part" 2>/dev/null || return 1
+  done
+  why="the sha256 of $file is not the one in SHA256SUMS"
+  [ "$(shasum -a 256 "$new/$file" | cut -c1-64)" = "$(awk -v f="$file" '$2 == f { print $1 }' "$new/SHA256SUMS")" ] || return 1
+  why="$file does not hold relic5 $ver (engine rs)"
+  mkdir "$new/got" && tar -xzf "$new/$file" -C "$new/got" relic5 2>/dev/null || return 1
+  [ "$("$new/got/relic5" --version 2>/dev/null)" = "relic5 $ver (engine rs)" ] || return 1
+  mkdir "$new/bin" && mv "$new/got/relic5" "$new/bin/relic5"
+}
+if [ -z "$build" ] && download; then
+  echo "relic5 $ver from its release, sha256 checked: nothing to build" >&2
+else
+  if [ -z "$build" ]; then
+    echo "building relic5 here: $why" >&2
+    need cargo
+  fi
+  # cargo install, not a copy of cli/target: a machine may build elsewhere (white sets build.target-dir in ~/.cargo/config.toml)
+  cargo install --quiet --locked --force --path cli "$@" --root "$new"
+fi
 
 bak=""
 if [ -e "$f" ]; then

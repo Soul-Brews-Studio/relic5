@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Build the Rust `relic5` of a release once and attach it to that release (#425), so that an install downloads it
+(bin/relic5-install-cli) and runs no rustc. release.yml makes the release; this runs after it, on an Apple-silicon Mac:
+
+  bin/relic5-release-cli [TAG] [--dry-run] [--keep]
+
+  TAG         a release on GitHub; default: the version in this checkout's pyproject.toml
+  --dry-run   build, test and pack, and attach nothing (GitHub is not asked)
+  --keep      keep the build folder: the next build is faster, but the folder takes several GB
+
+It attaches relic5_<version>_macos-arm64.tar.gz (the binary with both engines, and the licence) and SHA256SUMS.
+- The source is the tag's, whatever this checkout holds. CI builds no Rust, so the tag's own comparison of the Rust
+  engine with the Python core has to pass here first.
+- The binary runs on every Apple-silicon Mac (built for the M1 and macOS 11), needs no library that macOS lacks, and
+  does not name this machine, its user or a folder of theirs.
+- Nothing on a release is ever replaced. When an upload breaks off, run it again: it attaches the files it has built,
+  and refuses when the release holds others.
+It works in ~/.cache/relic5-release-cli (RELIC5_RELEASE_DIR). `gh` needs a login that may write to the repo."""
+import fcntl, getpass, gzip, hashlib, json, os, re, shutil, socket, subprocess, sys, tarfile, time, zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+WORK = Path(os.environ.get("RELIC5_RELEASE_DIR") or Path.home() / ".cache/relic5-release-cli")
+TRIPLE, CPU, MACOS = "aarch64-apple-darwin", "apple-m1", "11.0"
+SUMS = "SHA256SUMS"
+# lance's build scripts run protoc. A machine without one gets this one, in WORK and for this build only
+PROTOC = "https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-osx-aarch_64.zip"
+PROTOC_SHA = "54960dc0dd71d714d653ec2050bd3f3b0e8393f4c3f174dffc89445e5cee601f"
+ENGINE_TEST = "test_native_engine_matches_the_core"
+
+
+def die(why):
+    sys.exit(f"relic5-release-cli: {why}")
+
+
+def out(*cmd, **kw):
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+    if r.returncode:
+        die(f"`{' '.join(str(c) for c in cmd[:4])}` failed: {(r.stderr or r.stdout).strip()[-600:]}")
+    return r.stdout.strip()
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def on_release(tag):
+    """{file: its digest} as GitHub has them. A file whose upload broke off has no digest."""
+    r = json.loads(out("gh", "api", f"repos/{{owner}}/{{repo}}/releases/tags/{tag}", cwd=REPO))
+    return {a["name"]: a.get("digest") or "none" for a in r["assets"]}
+
+
+def protoc():
+    have = os.environ.get("PROTOC") or shutil.which("protoc")
+    if have:
+        return have
+    at = WORK / "protoc-37.1"
+    if not at.exists():
+        got = WORK / "protoc.zip"
+        out("curl", "-fsSL", "--retry", "2", "-o", got, PROTOC)
+        if sha256(got) != PROTOC_SHA:
+            die(f"{PROTOC} is not the file it was: its sha256 is another one")
+        with zipfile.ZipFile(got) as z:
+            z.extractall(WORK / "protoc.new")
+        (WORK / "protoc.new/bin/protoc").chmod(0o755)
+        (WORK / "protoc.new").rename(at)
+        got.unlink()
+    return str(at / "bin/protoc")
+
+
+def source(tag, version):
+    """The tag's tree in WORK/src: always this path, or cargo keeps one more build of it for each release."""
+    out("git", "fetch", "-q", "--no-tags", "origin", f"refs/tags/{tag}:refs/tags/{tag}", cwd=REPO)   # refuses when the tag here is another one
+    src = WORK / "src"
+    if src.exists():
+        shutil.rmtree(src)
+    src.mkdir()
+    out("git", "archive", "-o", WORK / "src.tar", tag, cwd=REPO)
+    out("tar", "-xmf", WORK / "src.tar", "-C", src)   # -m: the files are from now. cargo goes by their time, and the tag may be older than the last build
+    (WORK / "src.tar").unlink()
+    if out(sys.executable, REPO / "bin/relic5-release", "plan", src / "pyproject.toml").splitlines()[1] != f"tag={tag}":
+        die(f"pyproject.toml of {tag} has another version than {version}")
+    return src
+
+
+def build(src):
+    home = str(Path.home())
+    env = {k: v for k, v in os.environ.items() if not re.match(r"CARGO_(BUILD|PROFILE|TARGET|ENCODED)_|RUSTFLAGS|RUSTC|[A-Z_]*(CFLAGS|CXXFLAGS|CPPFLAGS|LDFLAGS)", k)}
+    env.update(PATH=f"{home}/.cargo/bin:{env.get('PATH', '')}", PROTOC=protoc(), CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(WORK / "target"),
+               MACOSX_DEPLOYMENT_TARGET=MACOS, CFLAGS=f"-ffile-prefix-map={home}=/build -ffile-prefix-map={WORK}=/build",
+               # given here they also win over a `target-cpu=native` in ~/.cargo/config.toml. The paths are those that a panic prints
+               CARGO_ENCODED_RUSTFLAGS="\x1f".join(["-C", f"target-cpu={CPU}", f"--remap-path-prefix={home}=/build", f"--remap-path-prefix={WORK}=/build"]))
+    if "CARGO_BUILD_JOBS" in os.environ:
+        env["CARGO_BUILD_JOBS"] = os.environ["CARGO_BUILD_JOBS"]
+    r = subprocess.run(["nice", "-n", "15", "cargo", "build", "--locked", "--profile", "native", "--features", "native", "--target", TRIPLE], cwd=src / "cli", env=env)
+    if r.returncode:
+        die("the build failed, nothing was attached")
+    return WORK / "target" / TRIPLE / "native/relic5"
+
+
+def check(binary, version):
+    """What would make it fail, or tell something, on another machine."""
+    bad = []
+    said = subprocess.run([str(binary), "--version"], capture_output=True, text=True).stdout.strip()
+    if said != f"relic5 {version} (engine rs)":
+        bad.append(f"--version says {said!r}")
+    if out("lipo", "-archs", binary) != "arm64":
+        bad.append("it is not an arm64 binary")
+    libs = [line.split(" (compat")[0].strip() for line in out("otool", "-L", binary).splitlines()[1:]]
+    bad += [f"it needs {lib}, which not every Mac has" for lib in libs if not lib.startswith(("/usr/lib/", "/System/Library/"))]
+    needs = re.findall(r"^\s*minos (\S+)$", out("otool", "-l", binary), re.M)
+    if needs != [MACOS]:
+        bad.append(f"it needs macOS {needs}, not {MACOS}")
+    if subprocess.run(["codesign", "--verify", str(binary)], capture_output=True).returncode:
+        bad.append("its signature is not valid: macOS would kill it")
+    data = binary.read_bytes()
+    computer = subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True).stdout.strip()
+    names = {"the home folder": str(Path.home()), "the build folder": str(WORK), "the user": getpass.getuser(),
+             "the host": socket.gethostname().split(".")[0], "the computer": computer}
+    # a short name is a part of other words too; the folders are looked for in any case
+    bad += [f"the name of {what} is in it" for what, name in names.items() if (len(name) > 5 or "/" in name) and name.encode() in data]
+    if bad:
+        die("the binary is not one for other machines: " + "; ".join(bad))
+
+
+def test(src, binary):
+    """The tag's own tests of a built binary, against the Python core of the tag."""
+    at = src / "cli/target/native/relic5"   # where they look for the rs engine
+    at.parent.mkdir(parents=True)
+    shutil.copy2(binary, at)
+    out("uv", "sync", "-q", "--frozen", cwd=src)
+    # with a home of their own: this Mac may have a store and a hub, and an older tag's tests are not to find them
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RELIC5_")}
+    env.update(HOME=str(src / "home"), RELIC5_ROOT=str(src / "home/relic5"), RELIC5_RUST_BIN=str(at))
+    (src / "home").mkdir()
+    r = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-rA", "--show-capture=no", "-p", "no:cacheprovider", "tests/test_rust_cli.py",
+                        "-k", "not version_is_pyprojects"], cwd=src, env=env, capture_output=True, text=True)
+    if r.returncode or not re.search(rf"^PASSED \S+::{ENGINE_TEST}$", r.stdout, re.M):   # skipped is not passed
+        die(f"the binary does not answer as the Python core does, nothing was attached:\n{(r.stdout + r.stderr)[-3000:]}")
+    print(r.stdout.strip().splitlines()[-1])
+
+
+def pack(binary, licence, to):
+    """Written here and not by tar: no user name, no time and no extended attribute gets in, so the same binary gives the same file."""
+    with open(to, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz, tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for path, name, mode in ((binary, "relic5", 0o755), (licence, "LICENSE", 0o644)):
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = path.stat().st_size, mode
+            with open(path, "rb") as fh:
+                tar.addfile(info, fh)
+
+
+def main(argv):
+    flags, names = {a for a in argv if a.startswith("-")}, [a for a in argv if not a.startswith("-")]
+    if flags - {"--dry-run", "--keep"} or len(names) > 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if out("uname", "-sm") != "Darwin arm64":
+        die("this runs on an Apple-silicon Mac")
+    tag = names[0] if names else out(sys.executable, REPO / "bin/relic5-release", "plan", REPO / "pyproject.toml").splitlines()[1][4:]
+    if not re.fullmatch(r"v\d[\w.-]*", tag):
+        die(f"{tag!r} is not a release tag")
+    version, dry = tag[1:], "--dry-run" in flags
+    file = f"relic5_{version}_macos-arm64.tar.gz"
+    WORK.mkdir(parents=True, exist_ok=True)
+    lock = open(WORK / "lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        die(f"another one is at work in {WORK}")
+
+    have = {} if dry else on_release(tag)
+    done = WORK / "out" / tag   # both files, tested; it is there only when they are whole
+    if not done.exists():
+        for name in (file, SUMS):
+            if name in have:
+                die(f"{tag} already has {name}: not touching it")
+        src = source(tag, version)
+        binary = build(src)
+        check(binary, version)
+        test(src, binary)
+        new = WORK / "out/new"
+        if new.exists():
+            shutil.rmtree(new)
+        new.mkdir(parents=True)
+        pack(binary, src / "LICENSE", new / file)
+        (new / SUMS).write_text(f"{sha256(new / file)}  {file}\n")
+        new.rename(done)
+        shutil.rmtree(src)
+        if "--keep" not in flags:
+            shutil.rmtree(WORK / "target")
+    print(f"{(done / SUMS).read_text().strip()}  ({(done / file).stat().st_size / 1e6:.0f} MB)")
+    if dry:
+        print(f"not attached: {done}")
+        return 0
+    mine = {name: f"sha256:{sha256(done / name)}" for name in (file, SUMS)}   # the sums go last: until then an install finds none, and builds
+    for name in mine:
+        if name in have and have[name] != mine[name]:
+            die(f"{tag} already has another {name}: not touching it")
+    for name in mine:
+        if name not in have:
+            out("gh", "release", "upload", tag, done / name, cwd=REPO)
+    for wait in (0, 3):   # GitHub may need a moment for the digest
+        time.sleep(wait)
+        now = on_release(tag)
+        if all(now.get(name) == mine[name] for name in mine):
+            break
+    else:
+        die(f"{tag} does not have the files that were sent: {now}")
+    shutil.rmtree(done)
+    print(f"attached to {tag}: {file}, {SUMS}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
