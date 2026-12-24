@@ -244,6 +244,23 @@ def test_a_transcript_that_was_read_to_its_end(world, where):
         assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
 
 
+def test_only_its_own_transcript_counts(world):
+    """What its subagents wrote is cleaned away, and the file of a session that an older Claude Code resumed from it: it is still there itself."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    listed(e)
+    others = [f"{HOME}/{MAIN}/subagents/workflows/wf_1/journal.jsonl", f"{HOME}/{MAIN}/subagents/agent-a9c4830000000001.jsonl", f"{HOME}/agent-a9c4830000000002.jsonl", f"{HOME}/{RESUMED}.jsonl"]
+    theirs = [{**message(i, MAIN), "sources": [f"t@x:{p}:{i + 1}" for p in (FIRST, *others)]} for i in range(9)]
+    for n, there in enumerate(([FIRST, *others], [FIRST])):
+        fork = [*(message(i, FORK) for i in range(9)), row("0f0f went on alone", FORK, D + "12:00:00.000Z")] * n
+        scanned(scan, [*theirs, *fork, row("hello", OTHER, D + "10:00:30.000Z")])
+        pq(f"{src}/text/2026-10.parquet", COLS, [*({k: v for k, v in r.items() if k != "sources"} for r in theirs), *fork[9:], row("hello", OTHER, D + "10:00:30.000Z")])
+        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [{"path": p, "engine": "claude", "file_sid": MAIN, "lines": 9} for p in there])
+        sessions(scan, session(MAIN), session(OTHER))
+        r = push(e)
+        assert r.returncode == 0 and nothing_of_it(hub) == [], r.stderr
+
+
 def test_an_index_without_the_table_of_files(world):
     """The session table has to do then: it says which sessions have a transcript."""
     e, src, scan, hub = world
