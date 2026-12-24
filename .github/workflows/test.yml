@@ -19,7 +19,16 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
       # test_backup drives bin/relic5-backup against an installed build (rsync from a hub layout on a Mac)
-      - run: uv run pytest -q --deselect tests/test_backup.py
+      - run: uv run pytest -q --deselect tests/test_backup.py --ignore-glob='tests/test_skiplist*.py'
+  skiplist:
+    # each of these cases runs the real push, and there are some hundred: four at a time, beside the others
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run --with pytest-xdist pytest -q -n 4 tests/test_skiplist*.py
   web:
     # web/test: bun's own runner, no DOM and no browser (#353)
     runs-on: ubuntu-latest
