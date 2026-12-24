@@ -40,6 +40,30 @@ def test_rebuild_only_what_changed(built):
     assert fts.build(root, con, log=lambda s: None) == ["prose_open"]   # the sealed months are not touched
 
 
+@pytest.mark.parametrize("span", [1, 20_000, 10**9])
+def test_a_text_table_in_spans_is_the_whole_in_its_order(root, monkeypatch, span):
+    """One span after the other gives what one query over everything gives (#426): copies are folded, notes stand between the
+    messages by their time, and what has no time comes last."""
+    def at(ts, **more):
+        return {**row(ts=ts or "", **more), "ts": ts, "ts_th": ts}
+    times = [f"2026-{m:02d}-{d:02d}T{h:02d}:{s:02d}:00.000Z" for m in (8, 9, 10) for d in (1, 2) for h in (0, 16, 17, 23) for s in (0, 59)]
+    for month in ("2026-08", "2026-09", "2026-10", "undated"):   # a message has two parts, and every third row is on two machines
+        rows = [at(t, text=f"message {i} " + "x" * (i % 90), sid=f"s-{i % 5}", chunk=c, msgkey=f"{99 - i:032d}")
+                for i, t in enumerate([*times, None, None]) for c in (0, 1) if (t or "undated")[:7] == month]
+        write_parquet(os.path.join(root, f"parts/m5/text/{month}.parquet"), COLS, rows)
+        write_parquet(os.path.join(root, f"parts/mba/text/{month}.parquet"), COLS, rows[::3])
+    write_parquet(os.path.join(root, "parts/m5/vault/notes.parquet"), [*COLS, "title"],
+                  [{**at(t, text=f"note {i}", msgkey=f"n{i}"), "title": "a note"} for i, t in enumerate(["", "2020-01-01", *times[::2], "it's late", None])])
+    monkeypatch.setattr(fts, "SPAN", span)
+    con, parts = duckdb.connect(), Parts(root)
+    months = [*parts.months(), "history"]
+    want = con.execute(fts._select(parts, "prose", months, con)).fetchall()
+    assert [tuple(r.values()) for b in fts._rows(con, parts, "prose", months) for r in b.to_pylist()] == want and len(want) == 2 * 50 + 28
+    n = len(fts.spans(con, [p for fs in fts._files(parts, "prose", months).values() for p in fs]))
+    assert {1: n == 3 * 2 * 4 + 3 + 1, 20_000: 3 < n < 12, 10**9: n == 2}[span]   # an hour is never cut, and the last span is for the rows without a time
+    assert fts.spans(con, []) == [] and list(fts._rows(con, parts, "discord", months)) == []
+
+
 def test_a_tables_duckdb_is_closed_before_its_text_index_is_made(root, monkeypatch):
     """It gives a finished query's memory back only then (#426)."""
     from lancedb.table import LanceTable
@@ -48,7 +72,7 @@ def test_a_tables_duckdb_is_closed_before_its_text_index_is_made(root, monkeypat
     monkeypatch.setattr(fts, "_own", lambda c, r: seen.append(own(c, r)) or seen[-1])
     asked = lambda c: c.execute("SELECT current_setting('memory_limit'), current_setting('threads'), current_setting('temp_directory')").fetchone()
     rows, make = fts._rows, LanceTable.create_index
-    monkeypatch.setattr(fts, "_rows", lambda c, sql: indexed.append(asked(c)) or rows(c, sql))
+    monkeypatch.setattr(fts, "_rows", lambda c, *a: indexed.append(asked(c)) or rows(c, *a))
 
     def create_index(self, *a, **k):
         with pytest.raises(duckdb.ConnectionException):
@@ -65,7 +89,7 @@ def test_a_tables_duckdb_is_closed_before_its_text_index_is_made(root, monkeypat
 def test_a_table_with_a_wrong_column_is_not_made(built, monkeypatch):
     root, _ = built
     before, rows = fts.current(root), fts._rows
-    monkeypatch.setattr(fts, "_rows", lambda c, sql: rows(c, sql and f"SELECT * EXCLUDE (role), 1 AS role FROM ({sql})"))
+    monkeypatch.setattr(fts, "_rows", lambda *a: (b.set_column(b.schema.get_field_index("role"), "role", [1] * b.num_rows) for b in rows(*a)))
     with pytest.raises(ValueError, match="does not match its schema.*role"):
         fts.build(root, duckdb.connect(), log=lambda s: None, force=True)
     assert fts.current(root) == before

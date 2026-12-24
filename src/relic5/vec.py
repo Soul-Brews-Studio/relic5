@@ -191,8 +191,9 @@ def write_marks(root: str, con: "duckdb.DuckDBPyConnection", published: bool) ->
     return marks
 
 
-def table_sql(parts: Parts, root: str, model: str, months: Collection[str]) -> str | None:
-    """Folded prose text rows of some months, those that have a vector, in the table's order. Without the vectors: pieces adds them."""
+def table_sql(parts: Parts, root: str, model: str, months: Collection[str], when: str = "TRUE") -> str | None:
+    """Folded prose text rows of some months, those that have a vector, in the table's order; `when`: only one of their
+    spans (fts.spans). Without the vectors: pieces adds them."""
     src, have = text_sql(parts, months), keys_sql(root, model)
     if src is None or have is None:
         return None
@@ -202,24 +203,43 @@ def table_sql(parts: Parts, root: str, model: str, months: Collection[str]) -> s
                  list(machine) OVER (PARTITION BY msgkey, chunk ORDER BY machine
                    ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS machines,
                  row_number() OVER (PARTITION BY msgkey, chunk ORDER BY machine) AS rn
-               FROM {src} t WHERE length(t.text) >= {BUILD_MIN}) w
+               FROM {src} t WHERE length(t.text) >= {BUILD_MIN} AND {when}) w
                WHERE w.rn = 1 AND w.key IN {have} ORDER BY w.ts, w.msgkey, w.chunk"""
 
 
 def pieces(con: "duckdb.DuckDBPyConnection", parts: Parts, root: str, model: str, months: Collection[str]) -> "Iterator[pa.RecordBatch]":
-    """A vector table's rows in their order, PIECE at a time at most. The shards are read once for each piece, and only
-    that piece's vectors are held. One query for the whole table held every vector of every shard, in a GROUP BY that
-    cannot spill, and then the table twice: more than 7 GB for 207,000 rows (#426). Sets the threads of `con`."""
-    sql = table_sql(parts, root, model, months)
-    if sql is None:
+    """A vector table's rows in their order, PIECE at a time. The shards are read once for each piece, and only that
+    piece's vectors are held. One query for the whole table held every vector of every shard, in a GROUP BY that cannot
+    spill, and then the table twice: more than 7 GB for 207,000 rows (#426). Sets the threads of `con`."""
+    from .fts import spans
+    have = shards(root, model)
+    if not have:
         return
-    vectors = f"read_parquet({sql_list(shards(root, model))})"
+    vectors = f"read_parquet({sql_list(have)})"
+    # in a look-up each thread unpacks 300 MB of a large shard; one of them takes 2.8 s, two take 2.4 s
+    con.execute("SET threads = least(current_setting('threads'), 2)")
     with con.cursor() as text, con.cursor() as look:   # the rows are still being read while their vectors are looked up
         one = look.execute(f"SELECT len(vector) FROM {vectors} LIMIT 1").fetchone()
-        for i, rows in enumerate(text.execute(sql).to_arrow_reader(PIECE)):
-            if i == 0:   # the rows are sorted now. In a look-up each thread unpacks 300 MB of a large shard: one takes 2.8 s, two take 2.4 s
-                look.execute("SET threads = least(current_setting('threads'), 2)")
+        found = (b for when in spans(text, [p for _, mon, p in parts.files("text") if mon in months])
+                 for b in text.execute(table_sql(parts, root, model, months, when) or "").to_arrow_reader(PIECE))
+        for rows in _even(found, PIECE):
             yield _with_vectors(look, vectors, rows, one[0] if one else 0)
+
+
+def _even(batches: "Iterator[pa.RecordBatch]", size: int) -> "Iterator[pa.RecordBatch]":
+    """The same rows, `size` at a time."""
+    import pyarrow as pa
+    held: "list[pa.RecordBatch]" = []
+    n = 0
+    for b in batches:
+        while n + b.num_rows >= size:
+            yield pa.concat_batches([*held, b.slice(0, size - n)])
+            b, held, n = b.slice(size - n), [], 0
+        if b.num_rows:
+            held.append(b)
+            n += b.num_rows
+    if held:
+        yield pa.concat_batches(held)
 
 
 def _with_vectors(look: "duckdb.DuckDBPyConnection", vectors: str, rows: "pa.RecordBatch", dim: int) -> "pa.RecordBatch":

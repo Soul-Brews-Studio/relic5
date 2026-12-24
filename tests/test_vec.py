@@ -192,10 +192,11 @@ def hub_with_vectors(root, n, dim, texts=None, shards=3):
     return [(mk + (f":{c}" if c else ""), k, on, v) for _, mk, c, k, on, v in sorted(want, key=lambda r: r[:3])]
 
 
-@pytest.mark.parametrize("piece", [1, 7, 5000])
-def test_a_vector_table_in_pieces_is_the_whole_table_in_order(tmp_path, monkeypatch, piece):
+@pytest.mark.parametrize("piece, span", [(1, 10**9), (7, 3000), (40, 1), (5000, 1), (5000, 10**9)])
+def test_a_vector_table_in_pieces_is_the_whole_table_in_order(tmp_path, monkeypatch, piece, span):
     monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")
     monkeypatch.setattr(vec, "PIECE", piece)
+    monkeypatch.setattr(fts, "SPAN", span)
     root = str(tmp_path)
     want = hub_with_vectors(root, 150, 5)
     sizes, real = [], vec.pieces
@@ -206,7 +207,7 @@ def test_a_vector_table_in_pieces_is_the_whole_table_in_order(tmp_path, monkeypa
     gen, file = fts.current(root)[name].split("/")
     tab = lancedb.connect(os.path.join(fts.search_dir(root), gen)).open_table(name).to_arrow()
     assert list(zip(*(tab.column(c).to_pylist() for c in ("uid", "key", "machines", "vector")))) == want
-    assert max(sizes) <= piece and sum(sizes) == len(want) > 100
+    assert set(sizes[:-1]) <= {piece} and 0 < sizes[-1] <= piece and sum(sizes) == len(want) > 100   # whatever the spans are
     assert json.load(open(os.path.join(fts.search_dir(root), "state.json")))[name]["rows"] == len(want)
     assert tab.schema.names == ["uid", "msgkey", "chunk", "key", "month", "sid", "ts", "ts_th", "role", "engine", "cat", "text", "layer", "title", "machines", "vector", "chars"]
 
