@@ -3,6 +3,7 @@
 And it takes the binary of the release (#425) when that is the right one: a made-up checkout, a made-up release in a folder."""
 import hashlib
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -153,9 +154,9 @@ def mac(home):
     return home
 
 
-def get(home: Path, *args: str, **env: str):
+def get(home: Path, *args: str, at: str = "repo", **env: str):
     e = {"HOME": str(home), "PATH": f"{home}/stubs:/usr/bin:/bin", "RELIC5_RELEASES": f"file://{home}/releases", "MACHINE": "Darwin arm64", **env}
-    r = subprocess.run([str(home / "repo/bin/relic5-install-cli"), *(args or ("--engine", "rs"))], env=e, capture_output=True, text=True)
+    r = subprocess.run([str(home / at / "bin/relic5-install-cli"), *(args or ("--engine", "rs"))], env=e, capture_output=True, text=True)
     return r, (home / "log").read_text().splitlines() if (home / "log").exists() else []
 
 
@@ -250,6 +251,36 @@ def test_what_does_not_fit_is_built(mac, what, why):
 def test_only_for_apple_silicon(mac, machine):
     r, log = get(mac, MACHINE=machine)
     assert (r.returncode, is_now(mac)) == (0, "relic5 v2 (rust)") and "Apple-silicon" in r.stderr and "--features native" in log[0]
+
+
+@pytest.mark.parametrize("arm", ["1", "0"])
+def test_an_intel_terminal_on_apple_silicon(mac, arm):
+    """uname says x86_64 there, and the binary runs all the same."""
+    script(mac / "stubs/sysctl", f'#!/bin/sh\n[ "$*" = "-n hw.optional.arm64" ] && echo {arm}\n')
+    r, log = get(mac, MACHINE="Darwin x86_64")
+    assert (r.returncode, is_now(mac)) == (0, READY if arm == "1" else "relic5 v2 (rust)"), r.stderr
+
+
+def test_a_copy_inside_another_checkout_is_built(mac):
+    """A copy without .git in a folder that the checkout around it ignores: git would compare that checkout's cli/."""
+    shutil.copytree(mac / "repo", mac / "repo/target/copy", ignore=shutil.ignore_patterns(".git", "target"))
+    (mac / "repo/target/copy/cli/src/main.rs").write_text("fn main() { other }\n")
+    r, log = get(mac, at="repo/target/copy")
+    assert (r.returncode, is_now(mac)) == (0, "relic5 v2 (rust)") and "cli/ here is not" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("how, want", [("", "ssh -o"), ("env", "-p 2222"), ("config", "-i key")])
+def test_a_fetch_over_ssh_asks_nothing(mac, how, want):
+    """With an unknown host or a locked key ssh asks at the terminal and waits for ever (#425)."""
+    script(mac / "stubs/ssh", '#!/bin/sh\necho "ssh $*" >> "$HOME/log"\nexit 255\n')
+    git(mac / "repo", "remote", "add", "origin", "git@github.com:somebody/relic5.git")
+    if how == "config":
+        git(mac / "repo", "config", "core.sshCommand", "ssh -i key")
+    no_release(mac)
+    r, log = get(mac, **({"GIT_SSH_COMMAND": "ssh -p 2222"} if how == "env" else {}))
+    asked = [x for x in log if x.startswith("ssh ")]
+    assert asked and all("-o BatchMode=yes -o ConnectTimeout=10" in x and want in x for x in asked), log
+    assert (r.returncode, is_now(mac)) == (0, "relic5 v2 (rust)") and "does not know the release" in r.stderr
 
 
 def test_no_fit_and_no_cargo_changes_nothing(mac):

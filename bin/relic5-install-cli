@@ -40,13 +40,20 @@ trap 'exit 130' INT HUP TERM
 # The release's own binary as $new/bin/relic5, or no and the reason in $why
 download() {
   why="there is a ready one only for Apple-silicon Macs"
-  [ "$(uname -sm)" = "Darwin arm64" ] || return 1
+  case $(uname -sm) in
+    "Darwin arm64") ;;
+    "Darwin x86_64") [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || return 1 ;; # one of them too, from an Intel terminal
+    *) return 1 ;;
+  esac
   ver=$(sed -nE 's/^version = "([0-9.]+)a([0-9]+)"$/\1-alpha.\2/p; s/^version = "([0-9.]+)"$/\1/p' pyproject.toml)
   tag=v$ver
   why="this checkout does not know the release $tag"
+  # neither git nor ssh may ask something here: nobody may be there to answer
   git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null 2>&1 ||
-    GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || return 1
+    GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-$(git config core.sshCommand || echo ssh)} -o BatchMode=yes -o ConnectTimeout=10" \
+      git fetch -q --no-tags origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || return 1
   why="cli/ here is not the one of $tag"
+  git rev-parse -q --verify "$tag:./cli" >/dev/null 2>&1 || return 1 # a copy without .git inside another checkout: git would compare that one
   git diff --quiet "$tag" -- cli && [ -z "$(git ls-files --others --exclude-standard cli)" ] || return 1
   file=relic5_${ver}_macos-arm64.tar.gz
   from=${RELIC5_RELEASES:-https://github.com/Soul-Brews-Studio/relic5/releases/download}/$tag

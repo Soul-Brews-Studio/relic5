@@ -303,7 +303,9 @@ bin/relic5-release-cli v26.12.24-alpha.1112 --dry-run   # the same, and attach n
 
 It builds for the M1 and macOS 11, so that the file runs on every Apple-silicon Mac whatever machine built it. It attaches
 nothing when the binary names the machine it was built on, or when the tag's own comparison of the two engines
-(`tests/test_rust_cli.py`) fails: CI builds no Rust, so this is where that test runs. It never replaces a file of a release.
+(`tests/test_rust_cli.py`) fails: CI builds no Rust, so this is where that test runs. It never replaces or deletes a file of
+a release. It builds in `~/.cache/relic5-release-cli` (several GB, deleted at the end); `RELIC5_RELEASE_DIR=/Volumes/Big` puts
+that folder on another disk.
 
 ### How it is put in place
 
