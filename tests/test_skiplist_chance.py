@@ -158,6 +158,7 @@ def test_a_session_that_comes_with_the_very_run_that_pushes(world, tmp_path, fir
     shutil.copytree(src, tmp_path / "later-src")
     shutil.copytree(scan, tmp_path / "later-scan")
     before_it_came(src, scan)
+    (hub / "relic5/readings/sessions").mkdir(parents=True)       # any hub has it; a dry run makes no folder, and GNU rsync asks for one
     listed(e)
     r = push(e, *first)
     assert r.returncode == 0 and "ids=1 unmatched=1 sessions=0 forks=0 " in r.stdout and nothing_of_it(hub) == [], r.stdout + r.stderr
