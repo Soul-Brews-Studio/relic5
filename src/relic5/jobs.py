@@ -73,7 +73,7 @@ def _alive(pid: int) -> bool:
         return True
 
 
-def died(e: JobEvent) -> bool:
+def died(e: JobEvent | Json) -> bool:
     """Whether the process of an open job is gone, though it wrote no last line. Known for this machine's own only. A shell
     script gives the short name of its host."""
     here = socket.gethostname().split(".")[0]

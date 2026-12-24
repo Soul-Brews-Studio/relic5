@@ -10,25 +10,30 @@ Beside autoindex.py and built like it: a thread of the server that looks, and a 
   stopped  loses nothing: a text without a vector is still missing, and vectors that came after the tables are seen by
            their time
   failed   an embedder that is off: the reason stands in queue.json, and the next try is 1, 5 and then every 10 minutes
-           later. A text that it cannot do is tried in TRIES runs and then passed over, or it would hold up all the others
+           later; after vector tables that could not be built it is later still, as in autoindex.py. A text that it cannot
+           do is tried in TRIES runs and then passed over, or it would hold up all the others. Whose fault it is, says a text
+           that is known to work (Work)
 
 `relic5 embed` by hand goes on working; while one runs the hub waits. Should both do a text, either vector is right.
 """
 import json, os, subprocess, sys, threading, time, uuid
+from datetime import datetime, timezone
 
 from . import embedders as E
 from . import jobs
 from . import queuestate as Q
 from . import store as rfs
-from .autoindex import NOW, Lane, _at, _of, open_index, why
+from .autoindex import NOW, RETRY as DEAR, Lane, _at, _of, open_index, why
 from .fts import search_dir
 from .types_ import Json
 
 BATCH = 2000
 RUN_S = 3600.0
-TRIES, BAD = 3, 20    # runs in which one text may fail; texts that may fail in one run, more than that is the embedder's fault
+TRIES = 3             # runs in which one text may fail
+BAD = 20              # texts that may fail before any was done, where the store has none to ask with
+BACK_S = 20.0         # an embedder that a text brought down is asked again after this
 CHECK_S = 86400.0     # an embedder is compared again when its last comparison is older
-RETRY = (60, 300, 600)
+RETRY = (60, 300, 600)   # after an embedder that did not answer; other failures: autoindex.RETRY
 BY_HAND = 15.0        # after an index that the hub did not run itself: an older client embeds what it pushed, let it begin
 EMBEDDING = 600.0     # an embed job that said nothing for so long has died
 NO_EMBEDDER = 3       # exit code: the last line printed is a sentence for a person
@@ -62,41 +67,65 @@ def _missing(root: str, skip: set[str]) -> tuple[list[Json], set[str]]:
 
 
 def _usable(root: str) -> E.Embedder:
-    """The embedder for this run; EmbedderError when none is good and answers. The first of the list is compared anew when
-    that was a day ago, or when the store had no vectors then, so that a new hub goes on after its first ones."""
-    silent: E.EmbedderError | None = None
-    for e in E.embedders():
-        p = e.get("parity")
-        if p and (not p.get("n") or time.time() - (_at(dict(p)) or 0.0) >= CHECK_S):
-            try:
-                E.check(e, root)
-            except E.ParityRefused:
-                continue
-            except E.EmbedderError as ex:
-                if not p.get("n"):   # of this one pick() would only say that it was never compared
-                    silent = silent or ex
-                continue
-        break
-    found, passed_over = E.pick(root, E.MODEL)
+    """The embedder for this run, compared anew when that was a day ago; EmbedderError when none is good and answers."""
+    found, passed_over = E.pick(root, E.MODEL, CHECK_S)
     if found is None:
-        raise silent or E.EmbedderError(passed_over)
+        raise E.EmbedderError(passed_over)
     return found
 
 
-def _vectors(e: E.Embedder, rows: list[Json], bad: set[str]) -> list[tuple[str, list[float]]]:
-    """The vectors of rows. When they fail and the embedder still answers it is one of the texts: halve them until it is
-    found, put its key into `bad`, and give the others. EmbedderError when it is the embedder."""
-    try:
-        return list(zip((r["key"] for r in rows), E.encode(e, [r["text"] for r in rows]), strict=True))
-    except E.EmbedderError as ex:
-        E.ask(e)
-        if len(rows) == 1:
-            bad.add(rows[0]["key"])
-            if len(bad) > BAD:
-                raise E.EmbedderError(f"{e['name']} answers, and fails on more than {BAD} texts; the last time: {ex}") from None
+def _still_listed(e: E.Embedder) -> None:
+    """Somebody may take it off the list, or find that its vectors are wrong, while a long run goes on."""
+    now = next((x for x in E.embedders() if (x["name"], x["url"], x["model"]) == (e["name"], e["url"], e["model"])), None)
+    if now is None:
+        raise E.EmbedderError(f"{e['name']} was taken off the list, or changed, while it worked")
+    if bad := E.problem(now):
+        raise E.EmbedderError(f"{e['name']} {bad}")
+
+
+class Work:
+    """One embedder in one run. When a call fails, a text that is known to work says whose fault it is: if that one fails too
+    it is the embedder, and no text is blamed."""
+
+    def __init__(self, root: str, e: E.Embedder, until: float) -> None:
+        self.root, self.e, self.until = root, e, until   # until: on the monotonic clock
+        self.bad: set[str] = set()       # keys of the texts it cannot do
+        self.good: str | None = None     # a text that has a vector, of this run or of the store
+        self.looked = False
+
+    def _whose(self) -> None:
+        """EmbedderError when it is the embedder's fault. One that a text brought down gets some seconds to come back."""
+        if self.good is None and not self.looked:
+            self.looked = True
+            rows = E._stored(self.root, E.MODEL)
+            self.good = min((r["text"] for r in rows), key=len, default=None)
+        for last in (False, True):
+            try:
+                return E.ask(self.e, text=self.good or "relic5")
+            except E.EmbedderError:
+                if last:
+                    raise
+                time.sleep(BACK_S)
+
+    def vectors(self, rows: list[Json]) -> list[tuple[str, list[float]]]:
+        """The vectors of rows. After a failure they go in smaller parts, until the text is found that it cannot do. What is
+        not done by `until` is left out: it is still missing, and the next run does it."""
+        if time.monotonic() >= self.until:
             return []
-    half = len(rows) // 2
-    return _vectors(e, rows[:half], bad) + _vectors(e, rows[half:], bad)
+        batch, n = self.e["batch"], len(rows)
+        try:   # a part of a batch gets a part of its time, or a text on which it hangs would take an hour to find
+            got = E.encode(self.e, [r["text"] for r in rows], timeout=max(30.0, E.WORK_S * min(1.0, n / batch)))
+            self.good = self.good or rows[0]["text"]
+            return list(zip((r["key"] for r in rows), got, strict=True))
+        except E.EmbedderError as ex:
+            self._whose()
+            if n == 1:
+                self.bad.add(rows[0]["key"])
+                if self.good is None and len(self.bad) > BAD:
+                    raise E.EmbedderError(f"{self.e['name']} answers, and could do none of {len(self.bad)} texts; the last time: {ex}") from None
+                return []
+        step = batch if n > batch else (n + 1) // 2
+        return [v for i in range(0, n, step) for v in self.vectors(rows[i:i + step])]
 
 
 def _publish(root: str, e: E.Embedder, got: list[tuple[str, list[float]]]) -> None:
@@ -124,15 +153,15 @@ def command(root: str) -> list[str]:
 def run(root: str) -> Json:
     """Give the texts without a vector theirs. -> {"texts", "embedder"}; EmbedderError when that cannot go on. What was
     done until then stays, and is in the tables."""
-    root, begun = rfs.root_of(root), time.monotonic()
-    times, bad, n = failed(root), set[str](), 0
+    root, until = rfs.root_of(root), time.monotonic() + RUN_S
+    times, n = failed(root), 0
     over = {k for k, t in times.items() if t >= TRIES}
     stop: E.EmbedderError | None = None
-    e: E.Embedder | None = None
+    work: Work | None = None
     rows, left = _missing(root, over)
     old = _tables_are_old(root)
     try:   # before the job begins: an embedder that is off for days would fill the job log
-        e = _usable(root) if rows else None
+        work = Work(root, _usable(root), until) if rows else None
     except E.EmbedderError as ex:
         if not old:
             raise
@@ -140,18 +169,24 @@ def run(root: str) -> Json:
     if rows or old:
         with jobs.job(root, "embed") as j:
             try:
-                while rows and e:
-                    if got := _vectors(e, rows, bad):
+                while rows and work:
+                    if got := work.vectors(rows):
                         n += len(got)
-                        _publish(root, e, got)
-                        j.progress(done=n, unit="texts", message=f"{n:,} texts by {e['name']}")
-                    if time.monotonic() - begun > RUN_S:
+                        _publish(root, work.e, got)
+                        j.progress(done=n, unit="texts", message=f"{n:,} texts by {work.e['name']}")
+                    if time.monotonic() >= until:
                         break
-                    rows, left = _missing(root, over | bad)
+                    rows, left = _missing(root, over | work.bad)
+                    _still_listed(work.e)
+                if work and work.bad and work.good is None:
+                    raise E.EmbedderError(f"{work.e['name']} answers, and could do none of the texts")
             except E.EmbedderError as ex:
                 stop = ex
-                if len(bad) > BAD:   # not their fault
-                    bad.clear()
+            bad = work.bad if work and work.good is not None else set[str]()   # it did nothing at all: not the texts' fault
+            # one that has a vector by now is forgotten; a run that did not come to the end does not know which
+            now = (times if rows or stop else {}) | {k: t for k in left | bad if (t := times.get(k, 0) + (k in bad))}
+            if now != times:   # before the tables, which may fail
+                rfs.write_json(failed_path(root), now, indent=1)
             if n or _tables_are_old(root):
                 rc = subprocess.run(command(root), stdin=subprocess.DEVNULL).returncode
                 if rc < 0:
@@ -160,10 +195,9 @@ def run(root: str) -> Json:
                     sys.exit(rc)   # no traceback of our own: the last one printed is the reason (autoindex.why)
             if stop:
                 raise stop
-    now = {k: times.get(k, 0) + (k in bad) for k in left | bad}   # one that has a vector by now is forgotten
-    if now != times:
-        rfs.write_json(failed_path(root), now, indent=1)
-    return {"texts": n, "embedder": e["name"] if e else None}
+    elif left != set(times):
+        rfs.write_json(failed_path(root), {k: times[k] for k in left}, indent=1)
+    return {"texts": n, "embedder": work.e["name"] if work else None}
 
 
 def main(root: str) -> int:
@@ -186,11 +220,26 @@ def marks(root: str) -> Json:
     return d if isinstance(d, dict) else {}
 
 
-def due(left: int, new: bool, events: list[Json], now: float, counted: float, fails: int = 0, tried: float = 0.0) -> str | float | None:
+def waiting(root: str) -> tuple[int, str]:
+    """-> (texts and notes without a vector, when they were counted). In a store without vectors nobody counts: then all
+    wait, since its newest search tables were made."""
+    m = marks(root)
+    if m.get("models"):
+        return sum(v["pending"] for w in m["models"].values() for v in w.values()) + m.get("notes", 0), m.get("counted_at", "")
+    try:
+        t = rfs.getmtime(os.path.join(search_dir(rfs.root_of(root)), "current.json"))
+    except OSError:
+        return 0, ""
+    return 1, datetime.fromtimestamp(t, timezone.utc).isoformat()
+
+
+def due(left: int, new: bool, events: list[Json], now: float, counted: float, fails: int = 0, tried: float = 0.0,
+        retry: tuple[int, ...] = RETRY) -> str | float | None:
     """NOW, the time to go on, or None when there is nothing to do in this look.
 
     left     texts and notes without a vector      new   whether they were counted anew since a run found none of them
-    counted  when that was, 0.0 after an index of the hub's own      fails, tried   runs that failed since a good one, and the last"""
+    counted  when that was, 0.0 after an index of the hub's own      fails, tried   runs that failed since a good one, and the last
+    retry    the seconds to wait after the 1st, 2nd … failure"""
     if left <= 0:
         return None
     for _, n in _of(events, "embed").values():
@@ -198,7 +247,7 @@ def due(left: int, new: bool, events: list[Json], now: float, counted: float, fa
         if events[n].get("state") not in ("done", "error") and at is not None and abs(now - at) < EMBEDDING and not jobs.died(events[n]):
             return None   # somebody does it
     if fails:
-        wait = RETRY[min(fails, len(RETRY)) - 1]
+        wait = retry[min(fails, len(retry)) - 1]
         return tried + wait if now < tried + wait <= now + wait else NOW
     if not new:
         return None
@@ -213,7 +262,16 @@ class AutoEmbed(Lane):
     def __init__(self, root: str) -> None:
         super().__init__(root)
         self.wake = threading.Event()     # set when an index of the hub's own has ended
-        self.none: str | None = None      # the count in which the last run found nothing to do
+        self.none: tuple[int, str] | None = None   # the count (waiting) in which the last run left nothing that it could do
+        self._old: tuple[object, bool] = (None, False)
+
+    def tables_are_old(self) -> bool:
+        """_tables_are_old, asked again only when there are other files: on S3 it asks for each of them."""
+        from . import vec
+        key = (marks(self.root).get("at"), tuple(vec.shards(self.root, E.MODEL)))
+        if self._old[0] != key:
+            self._old = key, _tables_are_old(self.root)
+        return self._old[1]
 
     def look(self, now: float | None = None, own: bool = False) -> bool:
         """One look, and a run when it is time for one. True when it ran."""
@@ -230,19 +288,18 @@ class AutoEmbed(Lane):
             self.fails, self.error = 0, None
             self.say(embedder=None, error=None, held=None, next_at=None, worker=None, failed=0, fails=0)
             return False
-        m, bad = marks(self.root), len(failed(self.root))
-        texts = sum(v["pending"] for w in m.get("models", {}).values() for v in w.values()) + m.get("notes", 0)
-        if not m.get("models"):   # a store without vectors: nobody counted, and all wait
-            texts = int(rfs.exists(os.path.join(search_dir(self.root), "current.json")))
-        at, events, old = _at({"at": m.get("counted_at")}) or 0.0, self.events(), _tables_are_old(self.root)
+        texts, counted = waiting(self.root)
+        events, old = self.events(), self.tables_are_old()
         own = own and not open_index(events)   # one of somebody else began after it: an older client's import
-        left = max(texts - bad, int(old))      # nothing is missing, and the tables do not have it all
-        plan = due(left, old or m.get("counted_at", "") != self.none, events, now, 0.0 if own else at, self.fails, self.tried)
+        left = max(texts, int(old))            # nothing is missing, and the tables do not have it all
+        off = (self.said.get("last") or {}).get("rc") == NO_EMBEDDER
+        plan = due(left, old or (texts, counted) != self.none, events, now, 0.0 if own else _at({"at": counted}) or 0.0, self.fails, self.tried,
+                   RETRY if off else DEAR)
         if left <= 0:
-            self.fails, self.error = 0, None   # also when somebody did it by hand
+            self.fails, self.error, self._held = 0, None, None   # also when somebody did it by hand
             self.say(held=None)
         used = self.said.get("embedder")
-        self.say(embedder=used if used in names else names[0], error=self.error, fails=self.fails, failed=bad,
+        self.say(embedder=used if used in names else names[0], error=self.error, fails=self.fails, failed=len(failed(self.root)),
                  next_at=Q.utc(plan) if isinstance(plan, float) else None)
         if plan != NOW or self.held(now):
             return False
@@ -251,7 +308,7 @@ class AutoEmbed(Lane):
 
     def run(self) -> None:
         """One run, to its end."""
-        start = time.time()
+        start, before = time.time(), waiting(self.root)
         self.fails, self.tried, self.error = self.fails + 1, start, None
         self.say(fails=self.fails, tried=Q.utc(start))
         rc, text = self.work([sys.executable, "-m", "relic5.autoembed", self.root])
@@ -266,7 +323,8 @@ class AutoEmbed(Lane):
             self.error = said[0][:600] if rc == NO_EMBEDDER else why(rc, text, "embedding")
         else:
             self.fails = 0
-            self.none = None if did["texts"] else marks(self.root).get("counted_at", "")
+            now = waiting(self.root)   # more than the bad ones: an index brought new ones, or its hour was over
+            self.none = now if now[0] <= len(failed(self.root)) else None if did["texts"] else before
         self.tried = end
         self.say(worker=None, last={"at": Q.utc(end), "seconds": round(end - start, 1), "rc": rc, "texts": did.get("texts", 0)},
                  error=self.error, fails=self.fails, tried=Q.utc(end), failed=len(failed(self.root)),

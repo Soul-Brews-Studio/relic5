@@ -247,20 +247,20 @@ def _vectors(e: Embedder, texts: list[str], model: str, timeout: float) -> list[
     return out
 
 
-def ask(e: Embedder, model: str = MODEL) -> None:
+def ask(e: Embedder, model: str = MODEL, text: str = "relic5") -> None:
     """Does it answer now? One word that is nobody's is embedded, for a service can be up without its model. EmbedderError
     says why not."""
-    _vectors(e, [PROMPT["document"] + "relic5"], model, ASK_S)
+    _vectors(e, [PROMPT["document"] + text], model, ASK_S)
 
 
-def encode(embedder: Embedder, texts: list[str], model: str = MODEL) -> list[list[float]]:
+def encode(embedder: Embedder, texts: list[str], model: str = MODEL, timeout: float | None = None) -> list[list[float]]:
     """Unit vectors of stored texts (they get the model's document prompt here), one for each text, in their order.
     Anything else is an EmbedderError whose message can be shown to a person; then no vector of this call is given. It
-    waits up to WORK_S for each batch of the embedder's `batch` texts. Notes when it was used and how fast it was."""
+    waits up to `timeout`, else WORK_S, for each batch of the embedder's `batch` texts. Notes when it was used and how fast it was."""
     if not texts:
         return []
     t = time.monotonic()
-    out = _vectors(embedder, [PROMPT["document"] + x for x in texts], model, WORK_S)
+    out = _vectors(embedder, [PROMPT["document"] + x for x in texts], model, timeout or WORK_S)
     fields: Json = {"last_used": utc()}
     if len(texts) >= 8:   # fewer say nothing about its speed (embed-router.py)
         fields["texts_per_s"] = _rate(len(texts), t)
@@ -292,11 +292,11 @@ def _stored(root: str, model: str) -> list[Json]:
             with rfs.duck(duckdb.connect(config={"memory_limit": hubmem.for_index(), "temp_directory": tmp}), root) as con:
                 rows = vec.probe_rows(root, con, model, COMPARE)
                 rows = rows if len(rows) >= COMPARE // 2 else vec.probe_rows(root, con, model, COMPARE, few=True)
+                rows = rows or vec.probe_rows(root, con, model, COMPARE, few=True, chars=1)   # a new hub: short ones only
         except duckdb.Error as ex:   # a broken shard, no memory, a limit that is none
             raise EmbedderError(f"the store at {root} cannot be read to compare with it ({' '.join(str(ex).split())[:300]})") from None
     if not rows:
-        raise EmbedderError(f"the store has vectors, but no text of at least {vec.MIN_CHARS} characters was found that has one: "
-                            "nothing to compare with")
+        raise EmbedderError(f"the store has vectors, but no text was found that has one: nothing to compare with")
     return rows
 
 
@@ -337,10 +337,11 @@ def problem(e: Embedder, model: str = MODEL, root: str | None = None) -> str | N
     return None
 
 
-def pick(root: str, model: str = MODEL) -> tuple[Embedder | None, str]:
+def pick(root: str, model: str = MODEL, older: float | None = None) -> tuple[Embedder | None, str]:
     """The first embedder for the store at root, in the order of the list, whose last comparison was good and that answers
     now: (embedder, why) or (None, why). `why` is for a person and names each one that was passed over, with its reason; "" when none was.
-    Never raises for an embedder that is off or a file that is broken. A dead one costs up to CONNECT_S, a silent one ASK_S."""
+    With `older` the one that is about to be taken is compared anew when its last comparison is that many seconds old, or
+    was made when the store had no vectors. Never raises for an embedder that is off or a file that is broken. A dead one costs up to CONNECT_S, a silent one ASK_S."""
     try:
         es = embedders()
     except EmbedderError as ex:
@@ -349,10 +350,13 @@ def pick(root: str, model: str = MODEL) -> tuple[Embedder | None, str]:
         return None, "no embedder is registered (relic5 embedders add)"
     passed: list[str] = []
     for e in es:
-        if bad := problem(e, model, root):
-            passed.append(f"{e['name']} {bad}")
-            continue
+        p = e.get("parity")
         try:
+            if older is not None and p and (not p.get("n") or str(p.get("at")) <= utc(time.time() - older)):
+                return check(e, root), "; ".join(passed)
+            if bad := problem(e, model, root):
+                passed.append(f"{e['name']} {bad}")
+                continue
             ask(e, model)
             return e, "; ".join(passed)
         except EmbedderError as ex:

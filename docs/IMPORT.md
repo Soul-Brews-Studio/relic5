@@ -67,7 +67,7 @@ Exit code: 0 when every stage ran and the sync agreed; 1 when a stage failed; ot
   environment. The Live page needs no index: it has the rows as soon as they are pushed.
 - **To see it:** the Queue card on Home, `relic5 pending`, or `queue` in `/api/status`. The file behind it is `logs/queue.json`.
 - **When it stands still**, the card and the hub's warnings say why. A run that failed is tried again after 1, 5, 15 and then
-  every 60 minutes (embed: 1, 5 and then every 10), also after a restart. `relic5 index` by hand works at any time, and so does
+  every 60 minutes (an embedder that is off: 1, 5 and then every 10), also after a restart. `relic5 index` by hand works at any time, and so does
   `relic5 embed`; the hub sees that it was done.
   A text that the embedder fails on in three runs is passed over (`logs/embed-failed.json`; without that file all are tried again).
 - **On a machine that does other work too,** let the hub begin only when enough memory is free: `"index_free": "6GB"` in the

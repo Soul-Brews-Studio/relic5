@@ -27,6 +27,7 @@ def hub(tmp_path, monkeypatch):
     root = str(tmp_path / "hub")
     texts(root, "2026-10", 10)
     monkeypatch.setattr(M, "BATCH", 4)
+    monkeypatch.setattr(M, "BACK_S", 0.05)
     index(root)
     return root
 
@@ -127,16 +128,113 @@ def test_one_bad_text_holds_up_nobody_and_is_passed_over_after_three_runs(hub, s
 def test_an_embedder_that_fails_on_all_texts_blames_none_of_them(hub, serve, reg, monkeypatch):
     s = serve()
     add(hub, s)
-    monkeypatch.setattr(M, "BAD", 3)
 
     def only_a_word(ts):
-        if any("message" in t for t in ts):
+        if any("about the hub" in t for t in ts):
             raise ValueError
         return [vector(t) for t in ts]
     s.answer = only_a_word
-    with pytest.raises(E.EmbedderError, match="m6-ane answers, and fails on more than 3 texts"):
+    with pytest.raises(E.EmbedderError, match="m6-ane answers, and could do none of the texts"):
+        M.run(hub)
+    monkeypatch.setattr(M, "BAD", 3)
+    with pytest.raises(E.EmbedderError, match="could do none of 4 texts"):
         M.run(hub)
     assert M.failed(hub) == {} and missing(hub) == 10
+    s.answer = lambda ts: [vector(t) for t in ts]
+    M.run(hub)
+    texts(hub, "2026-11", 2, "newer")                # now the store has texts to ask with: two are enough to tell
+    s.answer = only_a_word
+    with pytest.raises(E.EmbedderError, match="m6-ane does not answer"):
+        M.run(hub)
+    assert M.failed(hub) == {} and missing(hub) == 2
+
+
+def test_many_bad_texts_hold_up_nobody(hub, serve, reg, monkeypatch):
+    monkeypatch.setattr(M, "BAD", 2)
+    s = serve()
+    add(hub, s)
+    M.run(hub)
+    texts(hub, "2026-11", 9, "newer")
+    s.answer = lambda ts: (_ for _ in ()).throw(ValueError) if any(t.startswith("newer") and int(t.split()[1]) < 7 for t in ts) else [vector(t) for t in ts]
+    assert M.run(hub)["texts"] == 2 and missing(hub) == 7 and sorted(M.failed(hub).values()) == [1] * 7
+
+
+def test_a_text_that_brings_the_embedder_down_for_a_moment_is_found(hub, serve, reg, monkeypatch):
+    s = serve()
+    add(hub, s)
+    M.run(hub)
+    texts(hub, "2026-11", 4, "newer")
+    monkeypatch.setattr(M, "BACK_S", 0.3)
+    down = [0.0]
+
+    def fragile(ts):
+        if any(t.startswith("newer 2 ") for t in ts):
+            down[0] = time.time() + 0.2
+        if time.time() < down[0]:
+            raise ConnectionError
+        return [vector(t) for t in ts]
+    s.answer = fragile
+    assert M.run(hub)["texts"] == 3 and missing(hub) == 1 and list(M.failed(hub).values()) == [1]
+
+
+def test_what_is_not_done_in_time_is_left_for_the_next_run(hub, serve, reg, monkeypatch):
+    s = serve()
+    add(hub, s)
+    e = E.embedders()[0]
+    w = M.Work(hub, e, time.monotonic() - 1)
+    n = len(s.seen)
+    assert w.vectors([{"key": "k", "text": "t"}]) == [] and w.bad == set() and len(s.seen) == n
+
+
+def test_one_that_is_taken_off_the_list_in_the_middle_stops(hub, serve, reg):
+    s = serve()
+    add(hub, s)
+
+    def last(ts):
+        if any("message" in t for t in ts) and E.embedders():
+            E.remove("m6-ane")
+        return [vector(t) for t in ts]
+    s.answer = last
+    with pytest.raises(E.EmbedderError, match="m6-ane was taken off the list"):
+        M.run(hub)
+    assert missing(hub) == 6
+
+
+def test_the_second_of_the_list_is_compared_before_it_is_used(hub, serve, reg):
+    a, b = serve(), serve()
+    add(hub, a, "a")
+    M.run(hub)
+    E.check(E.embedders()[0], hub)
+    add(hub, b, "b")
+    d = json.loads(reg.read_text())
+    d["embed"][0]["url"] = d["embed"][0]["parity"]["url"] = dead()
+    d["embed"][1]["parity"]["at"] = Q.utc(time.time() - 30 * 86400)
+    reg.write_text(json.dumps(d))
+    b.answer = lambda ts: [vector(t, "another model") for t in ts]
+    texts(hub, "2026-11", 2, "newer")
+    with pytest.raises(E.EmbedderError, match="a does not answer.*; b makes other vectors"):
+        M.run(hub)
+    assert missing(hub) == 2
+
+
+def test_bad_texts_are_written_down_also_when_the_run_ends_with_an_error(hub, serve, reg):
+    s = serve()
+    add(hub, s)
+
+    def bad_and_gone(ts):
+        if any(t.startswith("message 9 ") for t in ts) or any(t.startswith(f"message {i} ") for i in range(3) for t in ts):
+            raise ConnectionError
+        if s.gone:
+            raise ConnectionError
+        return [vector(t) for t in ts]
+    s.gone, s.answer = False, bad_and_gone
+    assert M.run(hub)["texts"] == 6 and sorted(M.failed(hub).values()) == [1] * 4
+    d = M.failed(hub)
+    texts(hub, "2026-11", 2, "newer")
+    s.gone = True
+    with pytest.raises(E.EmbedderError):
+        M.run(hub)
+    assert M.failed(hub) == d
 
 
 def test_one_that_goes_away_in_the_middle_loses_nothing(hub, serve, reg):
@@ -145,7 +243,7 @@ def test_one_that_goes_away_in_the_middle_loses_nothing(hub, serve, reg):
     s.seen.clear()
 
     def twice(ts):
-        if len(s.seen) > 4:   # a word for the comparison and one for pick(), and two batches
+        if len(s.seen) > 3:   # a word for the comparison, and two batches
             raise ConnectionError
         return [vector(t) for t in ts]
     s.answer = twice
@@ -306,6 +404,32 @@ def test_texts_that_cannot_be_done_do_not_start_it_again_and_again(hub, serve, r
     assert em.look(own=True) is True and em.look() is False
     q = Q.view(hub, [], 1)["embed"]
     assert (q["pending"], q["failed"], q["error"]) == (0, 1, None)
+
+
+def test_new_texts_are_not_hidden_by_old_failures(hub, serve, reg):
+    s = serve()
+    add(hub, s)
+    M.run(hub)
+    rfs_failed = M.failed_path(hub)
+    with open(rfs_failed, "w") as f:
+        json.dump({f"gone-{i}": 1 for i in range(4)}, f)   # they got their vectors by hand since
+    texts(hub, "2026-11", 3, "newer")
+    index(hub)
+    assert M.AutoEmbed(hub).look(own=True) is True and missing(hub) == 0 and M.failed(hub) == {}
+
+
+def test_a_new_hub_whose_first_index_held_no_text_goes_on(hub, serve, reg):
+    add(hub, serve())
+    em = M.AutoEmbed(hub)
+    em.none = M.waiting(hub)                         # it looked, and there was nothing
+    assert em.look(own=True) is False
+    texts(hub, "2026-11", 3, "newer")
+    index(hub)
+    assert em.look(own=True) is True and missing(hub) == 0
+
+
+def test_tables_that_fail_are_tried_less_and_less_often(hub):
+    assert M.due(7, True, [], T, 0.0, 9, T - 10, M.DEAR) == T + 3590
 
 
 def test_tables_that_cannot_be_built_say_why(hub, serve, reg):
