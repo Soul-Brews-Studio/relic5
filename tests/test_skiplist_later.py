@@ -204,11 +204,12 @@ def test_a_copy_does_not_say_what_the_first_one_had(world, left, remembered):
         assert push(e).returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["hello"]
 
 
-def test_a_transcript_that_is_moved_again_and_again(world):
-    """relic-scan goes on naming the first place, and a push has seen each: none of them was there beside another."""
+@pytest.mark.parametrize("written_out", [9, 1, 2, 3])
+def test_a_transcript_that_is_moved_again_and_again(world, written_out):
+    """relic-scan goes on naming the first place, and a push has seen each: none of them was there beside another. Also when somebody writes the whole
+    id into the list one day."""
     e, src, scan, hub = world
     nobody(e, src)
-    listed(e)
     for n, at in enumerate((FIRST, MOVED, MOVED, f"/home/x/.claude/projects/-newer/{MAIN}.jsonl", FIRST)):
         theirs = [{**message(i, MAIN), "src_path": FIRST, "src_line": i + 1} for i in range(9)]
         fork = [message(i, f"0f0f0f0{n}-1111-4222-8333-444455556666") for i in range(9)] + [row("0f0f went on alone", f"0f0f0f0{n}-1111-4222-8333-444455556666", D + "12:00:00.000Z")]
@@ -216,8 +217,29 @@ def test_a_transcript_that_is_moved_again_and_again(world):
         pq(f"{src}/text/2026-10.parquet", COLS, [*theirs, fork[-1], row("hello", OTHER, D + "10:00:30.000Z")])
         pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [{"path": at, "engine": "claude", "file_sid": MAIN, "lines": 9}])
         sessions(scan, session(MAIN), session(OTHER))
+        listed(e, MAIN if n >= written_out else MAIN[:8])
         r = push(e, *["-n"] * (n == 1))
         assert r.returncode == 0 and f" forks={n + 1} " in r.stdout, r.stderr      # each time there is one more
+
+
+@pytest.mark.parametrize("first", [MAIN, OTHER])
+def test_what_a_push_saw_holds_for_every_list(world, first):
+    """A push saw the transcript, and it is gone. Then another id comes on the list, and the session is one under that: the copy that is left says no more."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    for n, ids in enumerate((first, CHILD)):
+        theirs = [{**message(i, MAIN), "src_path": (FIRST, ELSEWHERE)[n], "src_line": i + 1} for i in range(5)]
+        fork = [*(message(i, FORK) for i in range(9)), row("0f0f went on alone", FORK, D + "12:00:00.000Z")] * n
+        scanned(scan, [*theirs, *fork, row("hello", OTHER, D + "10:00:30.000Z")])
+        pq(f"{src}/text/2026-10.parquet", COLS, [*theirs, *fork[5:], row("hello", OTHER, D + "10:00:30.000Z")])
+        pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [{"path": (FIRST, ELSEWHERE)[n], "engine": "claude", "file_sid": MAIN, "lines": 5}])
+        sessions(scan, session(MAIN, parent_sid=CHILD, tier="subagent"), session(OTHER))
+        listed(e, ids)
+        r = push(e)
+        if n and first == MAIN:
+            refused(r, f"List them too: {FORK};")
+        else:                                            # (nobody ever saw the first one, or a push had no reason to look at it)
+            assert r.returncode == 0, r.stderr
 
 
 @pytest.mark.parametrize("where", ["there", "moved", "called otherwise", "of another agent, and called after another id"])

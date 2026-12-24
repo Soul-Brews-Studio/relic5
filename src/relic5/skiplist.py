@@ -97,17 +97,18 @@ def read_list(path: str) -> list[str]:
 Held = dict[str, list[Any]]
 # sids; [sid, time] of the messages that another session has too; quarter hours in which one of them wrote; [sid, month] of which relic-scan had
 # rows, and [time, mark] of each of these messages, for when its index began anew; the months that a person has given up (RELIC5_SKIP_LOST);
-# [sid, path, lines] of their transcripts; and the forks about which there is nothing left to ask
-HELD = ("sessions", "copies", "times", "seen", "own", "lost", "places", "forks")
+# and the forks about which there is nothing left to ask
+HELD = ("sessions", "copies", "times", "seen", "own", "lost", "forks")
 
 
-def recall(path: str) -> dict[str, Held]:
-    """Per listed id, as `View.remember` wrote it after an earlier push."""
+def recall(path: str) -> tuple[dict[str, Held], list[Any]]:
+    """Per listed id, as `View.remember` wrote it after an earlier push; and [sid, path, lines] of the transcripts of them all."""
     try:
         with open(path, encoding="utf-8") as f:
-            return {str(i): {k: list(h[k]) for k in HELD} for i, h in json.load(f)["held"].items()}
+            d = json.load(f)
+            return {str(i): {k: list(h[k]) for k in HELD} for i, h in d["held"].items()}, list(d["places"])
     except FileNotFoundError:
-        return {}
+        return {}, []
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise Stop(f"cannot read {path} ({type(e).__name__}), which says what was held back before. Bring it back, or move it away to begin anew") from e
 
@@ -363,7 +364,7 @@ def put_there(path: str) -> bool:
 class View:
     """What a push may send, as a folder of its own."""
 
-    def __init__(self, ids: list[str], out: str, was: dict[str, Held], dry: bool = False) -> None:
+    def __init__(self, ids: list[str], out: str, was: dict[str, Held], places: list[Any], dry: bool = False) -> None:
         self.ids, self.out, self.con, self.dry = ids, out, connect("2GB"), dry
         self.was = {i: held_for(i, was) for i in ids}     # what was held back before, for each of them
         self.con.execute("CREATE TEMP TABLE listed(id VARCHAR)")
@@ -371,13 +372,13 @@ class View:
         self.con.execute("CREATE TEMP TABLE held(id VARCHAR, sid VARCHAR)")      # every session that stays, and because of which id
         self.con.execute("CREATE TEMP TABLE own(ts VARCHAR, words VARCHAR, id VARCHAR)")      # what they wrote, whoever has it: when, and a mark of the words
         self.con.execute("CREATE TEMP TABLE times(id VARCHAR, quart VARCHAR)")   # the quarter hours in which one of them wrote
-        self.con.execute("CREATE TEMP TABLE places(sid VARCHAR, path VARCHAR, lines BIGINT)")      # their transcripts, and how long each was
+        self.con.execute("CREATE TEMP TABLE places(sid VARCHAR, path VARCHAR, lines BIGINT)")      # their transcripts, and how long each was: also of those that are off the list
+        fill(self.con, "places", places)
         for i, h in self.was.items():
             fill(self.con, "copies", [[*x, i] for x in h["copies"]])
             fill(self.con, "times", [[i, x] for x in h["times"]])
             fill(self.con, "own", [[*x, i] for x in h["own"]])
             fill(self.con, "seen", h["seen"])
-            fill(self.con, "places", h["places"])
         # a person's word: these months are gone for good, and these forks (by their ids) have no more of a listed session than is known
         self.word = set(os.environ.get("RELIC5_SKIP_LOST", "").lower().replace(",", " ").split())
         self.lost_months: dict[str, set[str]] = {i: set(h["lost"]) for i, h in self.was.items()}
@@ -652,7 +653,7 @@ class View:
                             f"FROM (SELECT sid, engine, unnest(sources) AS file FROM {_pq(p)} WHERE sid IN (SELECT sid FROM held))) WHERE {its} GROUP BY ALL")
         con.execute("CREATE OR REPLACE TEMP TABLE places AS SELECT sid, path, max(lines) AS lines FROM places GROUP BY ALL")
         home = "regexp_extract({}.path, '^(.*)/(projects|sessions|archived_sessions)/', 1)"
-        con.execute(f"CREATE TEMP TABLE whole AS SELECT sid FROM places EXCEPT SELECT sid FROM places WHERE (sid, path) NOT IN (SELECT (p.sid, p.path) FROM places p JOIN {_pq(files)} f "
+        con.execute(f"CREATE TEMP TABLE whole AS SELECT sid FROM places WHERE sid IN (SELECT sid FROM held) EXCEPT SELECT sid FROM places WHERE (sid, path) NOT IN (SELECT (p.sid, p.path) FROM places p JOIN {_pq(files)} f "
                     f"ON parse_filename(p.path) = parse_filename(f.path) WHERE f.lines >= p.lines AND (f.path = p.path OR {home.format('f')} <> '' AND {home.format('f')} = {home.format('p')} "
                     "AND ((p.sid, p.path) NOT IN (SELECT (sid, path) FROM before) OR (p.sid, f.path) NOT IN (SELECT (sid, path) FROM before))))")
         con.execute(f"DELETE FROM places WHERE sid IN (SELECT sid FROM whole) AND path NOT IN (SELECT path FROM {_pq(files)})")      # it was moved: from now on the new place counts
@@ -719,7 +720,6 @@ class View:
                       "seen": [list(r) for r in told(f"SELECT DISTINCT sid, month FROM seen JOIN held USING (sid) WHERE id = '{i}' ORDER BY ALL").fetchall()],
                       "own": [list(r) for r in told(f"SELECT DISTINCT ts, words FROM own WHERE id = '{i}' ORDER BY ALL").fetchall()],
                       "lost": sorted(self.lost_months[i]),
-                      "places": [list(r) for r in told(f"SELECT DISTINCT sid, path, lines FROM places JOIN held USING (sid) WHERE id = '{i}' ORDER BY ALL").fetchall()],
                       "forks": sorted(self.settled[i])}
         return out
 
@@ -875,8 +875,8 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
         raise Stop("no session is listed")   # the push saw a list, or it had not asked
     if os.path.realpath(out) in (os.path.realpath(src), os.path.realpath(scan)):
         raise Stop("the view needs a folder of its own")
-    was = recall(known) if known else {}
-    v, cache_p, noted = View(ids, out, was, dry), os.path.join(out, ".cache.json"), os.path.join(out, ".noted")
+    was, places = recall(known) if known else ({}, [])
+    v, cache_p, noted = View(ids, out, was, places, dry), os.path.join(out, ".cache.json"), os.path.join(out, ".noted")
     try:
         with open(cache_p) as f:
             v.cache = json.load(f)
@@ -898,7 +898,7 @@ def view(ids: list[str], src: str, scan: str, readings: str, out: str, homes: li
     def note() -> None:      # an id that is off the list now may come back
         if known:
             try:
-                put(known, json.dumps({"held": {**was, **v.remember()}}))
+                put(known, json.dumps({"held": {**was, **v.remember()}, "places": v.con.execute("SELECT DISTINCT * FROM places ORDER BY ALL").fetchall()}))
             except OSError as e:
                 raise Stop(f"cannot write {known} ({type(e).__name__}): it says what is held back, for when the transcripts are gone") from e
             put(noted, "")
