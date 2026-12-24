@@ -1,6 +1,9 @@
 """bin/relic5-install-cli (#408): the Rust `relic5` is built first and then put in place in one step. A made-up `cargo` and `uv` say what
-~/.local/bin/relic5 is while they work: a new Claude session or a hook may start it at any time."""
+~/.local/bin/relic5 is while they work: a new Claude session or a hook may start it at any time.
+And it takes the binary of the release (#425) when that is the right one: a made-up checkout, a made-up release in a folder."""
+import hashlib
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -40,6 +43,7 @@ def script(p: Path, text: str) -> None:
 def home(tmp_path):
     script(tmp_path / "stubs/cargo", CARGO)
     script(tmp_path / "stubs/uv", UV)
+    script(tmp_path / "stubs/uname", '#!/bin/sh\n[ "$*" = -sm ] && echo "${MACHINE:-Linux x86_64}" || echo "${MACHINE:-Linux x86_64}" | cut -d" " -f1\n')
     script(tmp_path / ".local/bin/relic5", '#!/bin/sh\necho "relic5 v1 (rust)"\n')
     return tmp_path
 
@@ -111,3 +115,194 @@ def test_what_is_missing_is_said_first(home):
     for args in (["--engine", "x"], ["--engine"], ["what"]):
         assert install(home, *args)[0].returncode == 2
     assert (is_now(home), names(home)) == ("relic5 v1 (rust)", ["relic5"])
+
+
+# ── the binary of the release (#425) ──
+VER, FILE = "26.12.24-alpha.1112", "relic5_26.12.24-alpha.1112_macos-arm64.tar.gz"
+READY = f"relic5 {VER} (engine rs)"
+
+
+def git(at: Path, *args: str, **more: str) -> None:
+    env = {"HOME": str(at), "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", **more}
+    subprocess.run(["git", "-c", "init.defaultBranch=alpha", "-c", "commit.gpgsign=false", *args], cwd=at, env=env, check=True, capture_output=True)
+
+
+def release(home: Path, says: str = READY, member: str = "relic5", sums: str | None = None) -> Path:
+    """What bin/relic5-release-cli attaches, in a folder that stands for GitHub."""
+    at = home / "releases" / f"v{VER}"
+    script(home / "packed" / member, f'#!/bin/sh\necho "{says}"\n')
+    at.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["tar", "-czf", str(at / FILE), "-C", str(home / "packed"), member], check=True)
+    (at / "SHA256SUMS").write_text(sums if sums is not None else f"{hashlib.sha256((at / FILE).read_bytes()).hexdigest()}  {FILE}\n")
+    return at
+
+
+@pytest.fixture
+def mac(home):
+    """An Apple-silicon Mac with a checkout at the tag, and the release with its files."""
+    repo = home / "repo"
+    script(repo / "bin/relic5-install-cli", Path(REPO, "bin/relic5-install-cli").read_text())
+    (repo / "pyproject.toml").write_text('[project]\nname = "relic5"\nversion = "26.12.24a1112"\n')
+    (repo / "cli/src").mkdir(parents=True)
+    (repo / "cli/src/main.rs").write_text("fn main() {}\n")
+    (repo / ".gitignore").write_text("target\n")
+    git(repo, "init", "-q")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "bump")
+    git(repo, "tag", f"v{VER}")
+    release(home)
+    return home
+
+
+def get(home: Path, *args: str, at: str = "repo", **env: str):
+    e = {"HOME": str(home), "PATH": f"{home}/stubs:/usr/bin:/bin", "RELIC5_RELEASES": f"file://{home}/releases", "MACHINE": "Darwin arm64", **env}
+    r = subprocess.run([str(home / at / "bin/relic5-install-cli"), *(args or ("--engine", "rs"))], env=e, capture_output=True, text=True)
+    return r, (home / "log").read_text().splitlines() if (home / "log").exists() else []
+
+
+def test_the_binary_of_the_release_needs_no_cargo(mac):
+    (mac / "stubs/cargo").unlink()
+    r, log = get(mac)
+    assert (r.returncode, r.stdout, log) == (0, READY + "\n", []), r.stderr
+    assert "nothing to build" in r.stderr and is_now(mac) == READY
+    assert names(mac) == ["relic5", "relic5.bak-v1"] and is_now(mac, "relic5.bak-v1") == "relic5 v1 (rust)"
+    assert os.access(mac / ".local/bin/relic5", os.X_OK)
+
+
+def test_with_the_core_it_goes_over_the_python_one(mac):
+    r, log = get(mac, "--core", "--engine", "rs")
+    assert r.returncode == 0, r.stderr
+    assert [x.split()[0] for x in log] == ["uv", "while"] and log[1] == "while uv installs: relic5 v1 (rust)"
+    assert r.stdout == READY + "\nrelic5-core v2 (python)\n" and is_now(mac) == READY
+
+
+@pytest.mark.parametrize("args", [["--engine", "rs", "--build"], ["--build", "--engine", "rs"], ["--engine", "py"], []])
+def test_when_it_is_built_as_before(mac, args):
+    r, log = get(mac, *(args or ("--core",)))
+    assert r.returncode == 0, r.stderr
+    assert log[0].startswith("cargo install") and ("--features native" in log[0]) is ("rs" in args)
+    assert "building" not in r.stderr and is_now(mac) == "relic5 v2 (rust)"
+
+
+def newer_cli(mac):
+    (mac / "repo/cli/src/main.rs").write_text("fn main() { }\n")
+
+
+def newer_cli_committed(mac):
+    newer_cli(mac)
+    git(mac / "repo", "commit", "-qam", "a change after the release")
+
+
+def a_new_file(mac):
+    (mac / "repo/cli/src/new.rs").touch()
+
+
+def no_release(mac):
+    git(mac / "repo", "tag", "-d", f"v{VER}")
+
+
+def not_attached(mac):
+    (mac / "releases" / f"v{VER}" / FILE).unlink()
+
+
+def no_sums(mac):
+    (mac / "releases" / f"v{VER}" / "SHA256SUMS").unlink()
+
+
+def sums_of_another(mac):
+    release(mac, sums=f"{'0' * 64}  {FILE}\n")
+
+
+def sums_without_it(mac):
+    release(mac, sums=f"{'0' * 64}  relic5_{VER}_linux-x86_64.tar.gz\n")
+
+
+def broken_file(mac):
+    at = release(mac)
+    (at / FILE).write_bytes((at / FILE).read_bytes()[:-30])
+
+
+def another_version(mac):
+    release(mac, says="relic5 26.12.24-alpha.1113 (engine rs)")
+
+
+def the_small_engine(mac):
+    release(mac, says=f"relic5 {VER}")
+
+
+def another_member(mac):
+    release(mac, member="relic6")
+
+
+@pytest.mark.parametrize("what, why", [(newer_cli, "cli/ here is not"), (newer_cli_committed, "cli/ here is not"), (a_new_file, "cli/ here is not"),
+                                       (no_release, "does not know the release"), (not_attached, FILE), (no_sums, "SHA256SUMS"),
+                                       (sums_of_another, "sha256"), (sums_without_it, "sha256"), (broken_file, "sha256"),
+                                       (another_version, "does not hold"), (the_small_engine, "does not hold"), (another_member, "does not hold")])
+def test_what_does_not_fit_is_built(mac, what, why):
+    what(mac)
+    r, log = get(mac)
+    assert r.returncode == 0, r.stderr
+    assert r.stderr.startswith("building relic5 here: ") and why in r.stderr
+    assert "--features native" in log[0] and is_now(mac) == "relic5 v2 (rust)"
+    assert names(mac) == ["relic5", "relic5.bak-v1"]
+
+
+@pytest.mark.parametrize("machine", ["Darwin x86_64", "Linux aarch64", "Linux x86_64"])
+def test_only_for_apple_silicon(mac, machine):
+    r, log = get(mac, MACHINE=machine)
+    assert (r.returncode, is_now(mac)) == (0, "relic5 v2 (rust)") and "Apple-silicon" in r.stderr and "--features native" in log[0]
+
+
+@pytest.mark.parametrize("arm", ["1", "0"])
+def test_an_intel_terminal_on_apple_silicon(mac, arm):
+    """uname says x86_64 there, and the binary runs all the same."""
+    script(mac / "stubs/sysctl", f'#!/bin/sh\n[ "$*" = "-n hw.optional.arm64" ] && echo {arm}\n')
+    r, log = get(mac, MACHINE="Darwin x86_64")
+    assert (r.returncode, is_now(mac)) == (0, READY if arm == "1" else "relic5 v2 (rust)"), r.stderr
+
+
+def test_a_copy_inside_another_checkout_is_built(mac):
+    """A copy without .git in a folder that the checkout around it ignores: git would compare that checkout's cli/."""
+    shutil.copytree(mac / "repo", mac / "repo/target/copy", ignore=shutil.ignore_patterns(".git", "target"))
+    (mac / "repo/target/copy/cli/src/main.rs").write_text("fn main() { other }\n")
+    r, log = get(mac, at="repo/target/copy")
+    assert (r.returncode, is_now(mac)) == (0, "relic5 v2 (rust)") and "cli/ here is not" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize("how, want", [("", "ssh -o"), ("env", "-p 2222"), ("config", "-i key")])
+def test_a_fetch_over_ssh_asks_nothing(mac, how, want):
+    """With an unknown host or a locked key ssh asks at the terminal and waits for ever (#425)."""
+    script(mac / "stubs/ssh", '#!/bin/sh\necho "ssh $*" >> "$HOME/log"\nexit 255\n')
+    git(mac / "repo", "remote", "add", "origin", "git@github.com:somebody/relic5.git")
+    if how == "config":
+        git(mac / "repo", "config", "core.sshCommand", "ssh -i key")
+    no_release(mac)
+    r, log = get(mac, **({"GIT_SSH_COMMAND": "ssh -p 2222"} if how == "env" else {}))
+    asked = [x for x in log if x.startswith("ssh ")]
+    assert asked and all("-o BatchMode=yes -o ConnectTimeout=10" in x and want in x for x in asked), log
+    assert (r.returncode, is_now(mac)) == (0, "relic5 v2 (rust)") and "does not know the release" in r.stderr
+
+
+def test_no_fit_and_no_cargo_changes_nothing(mac):
+    (mac / "stubs/cargo").unlink()
+    sums_of_another(mac)
+    r, _ = get(mac)
+    assert r.returncode == 1 and "sha256" in r.stderr and "cargo not found" in r.stderr
+    assert (is_now(mac), names(mac)) == ("relic5 v1 (rust)", ["relic5"])
+
+
+def test_what_is_built_later_does_not_matter(mac):
+    """A build folder of its own, and changes outside cli/, are no reason to build."""
+    (mac / "repo/cli/target").mkdir()
+    (mac / "repo/cli/target/x").touch()
+    (mac / "repo/README.md").write_text("new\n")
+    r, log = get(mac)
+    assert (r.returncode, log, is_now(mac)) == (0, [], READY), r.stderr
+
+
+def test_a_tag_that_is_not_here_yet_is_fetched(mac):
+    git(mac, "clone", "-q", str(mac / "repo"), str(mac / "origin"))
+    git(mac / "repo", "remote", "add", "origin", str(mac / "origin"))
+    no_release(mac)
+    r, log = get(mac)
+    assert (r.returncode, log, is_now(mac)) == (0, [], READY), r.stderr

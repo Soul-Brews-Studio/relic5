@@ -63,20 +63,23 @@ pet-studio:
 
 # The Rust CLI (cli/) on a client machine: the Python core as relic5-core (uv tool), then the Rust binary at
 # ~/.local/bin/relic5 (the uv tool writes a Python `relic5` there too; the Rust one replaces it). Rerun after
-# `uv tool upgrade relic5`, which puts the Python one back. The Rust one is built first and swapped in at the end: the old
-# relic5 works until then, and stays when a step fails (#408).
+# `uv tool upgrade relic5`, which puts the Python one back. The Rust one is made first and swapped in at the end: the old
+# relic5 works until then, and stays when a step fails (#408). At a release, an Apple-silicon Mac downloads the rs one (#425)
+# instead of building it; --build builds it all the same.
 [arg("engine", long="engine", pattern="py|rs")]
-cli engine="rs":
-    bin/relic5-install-cli --core --engine {{engine}}
+[arg("build", long="build", value="--build")]
+cli engine="rs" build="":
+    bin/relic5-install-cli --core --engine {{engine}} {{build}}
 
-# The Rust binary only (the hub: its core is ~/relic5/app/.venv/bin/relic5-core), built first and swapped in at the end. The
+# The Rust binary only (the hub: its core is ~/relic5/app/.venv/bin/relic5-core), made first and swapped in at the end. The
 # replaced file is kept as relic5.bak-<its version>.
 # --engine rs (#311, `just cli`'s default): the same relic5 with a Rust engine for a no-hub `search` (no Python, ~4x
 # faster to start); the binary is ~200 MB and the first build takes ~25 min (lance + datafusion). py (cli-bin's
 # default, the hub's): every no-hub read goes to relic5-core. Either way `relic5 --version` says which, and RELIC5_LOCAL_ENGINE=py sends search to the core.
 [arg("engine", long="engine", pattern="py|rs")]
-cli-bin engine="py":
-    bin/relic5-install-cli --engine {{engine}}
+[arg("build", long="build", value="--build")]
+cli-bin engine="py" build="":
+    bin/relic5-install-cli --engine {{engine}} {{build}}
 
 # Rust CLI against the Python CLI on a test hub (same output, same exit codes)
 cli-test:

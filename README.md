@@ -71,10 +71,11 @@ uv run relic5 search ภาษาไทย --limit 5   # RELIC5_URL, else ~/.con
 
 ### Install the CLI, and pick how it reads
 
-Needs `git`, `just`, `uv` and Rust (`cargo`). From a checkout:
+Needs `git`, `just`, `uv`, and Rust (`cargo`) where it has to build. From a checkout:
 
 ```sh
-just cli                 # relic5 + relic5-core; engine rs (default): ~200 MB, the first build takes ~25 min
+just cli                 # relic5 + relic5-core; engine rs (default), ~200 MB: an Apple-silicon Mac downloads it from the
+                         #   release, any other machine builds it (~25 min the first time)
 just cli --engine py     # the small binary (~2.6 MB): a no-hub search goes through Python
 relic5 --version         # "... (engine rs)" on the rs build
 git pull && just cli     # update
