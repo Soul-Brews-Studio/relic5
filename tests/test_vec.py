@@ -613,6 +613,10 @@ def test_the_file_goes_with_its_generation(tmp_path, monkeypatch):
         os.utime(tmp_path / g, (i + 1, i + 1))
     fts._prune(str(tmp_path), {"vec_made_up_history": f"{gens[0]}/vec_made_up_history.lance"})
     assert sorted(glob.glob("*/*.f32", root_dir=tmp_path)) == [f"{g}/{FILE}" for g in (gens[0], *gens[2:])]   # the published one and the newest three
+    vec_table(tmp_path / gens[0], made_up(20), "vec_made_up_open")   # published beside it, and the large one is built anew
+    os.utime(tmp_path / gens[0], (1, 1))
+    fts._prune(str(tmp_path), {"vec_made_up_open": f"{gens[0]}/vec_made_up_open.lance", "vec_made_up_history": f"{gens[4]}/vec_made_up_history.lance"})
+    assert os.listdir(tmp_path / gens[0]) == ["vec_made_up_open.lance"] and os.path.getmtime(tmp_path / gens[0]) == 1
 
 
 def test_a_hub_answers_the_same_from_the_file(withvec, monkeypatch):

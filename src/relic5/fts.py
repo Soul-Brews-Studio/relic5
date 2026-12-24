@@ -284,6 +284,7 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
                 plan[name] = ("vec:" + model, ms, sig)
     if not plan:
         return []
+    _prune(sd, current(root))   # before the new tables come: a small hub may have no room for both
     # UTC, always: the native venv and the container disagree on the local zone, and "newest" is by name
     gen = time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + f"-{os.getpid()}"   # unique even for two runs in one second
     gdir = os.path.join(sd, gen)
@@ -349,13 +350,24 @@ def _write(db: "lancedb.DBConnection", name: str, batches: "Iterator[pa.RecordBa
 
 
 def _prune(sd: str, cur: dict[str, str]) -> None:
-    live = {v.split("/")[0] for v in cur.values()}
+    """Delete what no search reads: every table that current.json (`cur`) does not name, except in the newest KEEP
+    generations. The large tables are published for weeks, and what else was built with them stayed as long: 4.4 of
+    21 GiB on a hub (#426)."""
     names = [d for d in rfs.listdir(sd) if d[:8].isdigit() and rfs.isdir(os.path.join(sd, d))]
     # by age on disk, not by name, where a folder has an age; on S3 a prefix has none, and the names are UTC times
-    gens = names if rfs.is_s3(sd) else sorted(names, key=lambda d: rfs.getmtime(os.path.join(sd, d)))
-    for g in sorted(gens)[:-KEEP] if rfs.is_s3(sd) else gens[:-KEEP]:
-        if g not in live:
-            rfs.rmtree(os.path.join(sd, g))
+    s3 = rfs.is_s3(sd)
+    for g in (sorted(names) if s3 else sorted(names, key=lambda d: rfs.getmtime(os.path.join(sd, d))))[:-KEEP]:
+        at = os.path.join(sd, g)
+        there = rfs.listdir(at)
+        dead = [f for f in there if cur.get(f.split(".")[0]) != f"{g}/{f.split('.')[0]}.lance"]   # <table>.lance, and its <table>.f32
+        if len(dead) == len(there):
+            rfs.rmtree(at)
+            continue
+        age = 0.0 if s3 else rfs.getmtime(at)
+        for f in dead:
+            (rfs.rmtree if rfs.isdir(os.path.join(at, f)) else rfs.remove)(os.path.join(at, f))
+        if dead and not s3:
+            os.utime(at, (age, age))   # or it would count as one of the newest
 
 
 class Index:

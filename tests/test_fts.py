@@ -64,6 +64,37 @@ def test_a_text_table_in_spans_is_the_whole_in_its_order(root, monkeypatch, span
     assert fts.spans(con, []) == [] and list(fts._rows(con, parts, "discord", months)) == []
 
 
+def test_tables_nobody_reads_go_before_new_ones_come(root, monkeypatch):
+    """A generation stays while one of its tables is published. What else is in it goes, and before the next tables come: a
+    small hub may have no room for both (#426)."""
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")
+    con = duckdb.connect()
+
+    def push(n):
+        part = os.path.join(root, "parts/m5/text/2026-10.parquet")
+        write_parquet(part, COLS, [row(f"push {n}", "2026-10-23T10:00:00.000Z")])
+        os.utime(part, (n, n))   # another part: they all have one size
+        monkeypatch.setattr(os, "getpid", lambda: n)   # a generation is named by the second and the process
+        Parts(root).index(con, log=lambda s: None)
+        return fts.build(root, con, log=lambda s: None)
+    push(0)
+    first = os.path.join(fts.search_dir(root), fts.current(root)["prose_history"].split("/")[0])
+    os.utime(first, (1, 1))
+    whole = sorted(os.listdir(first))
+    left = [t for t in whole if t != "prose_open.lance"]
+    for n in (1, 2):
+        assert push(n) == ["prose_open"] and sorted(os.listdir(first)) == whole   # it is one of the newest three
+    assert push(3) == ["prose_open"] and sorted(os.listdir(first)) == left != whole
+    assert os.path.getmtime(first) == 1, "or it would count as one of the newest"
+    os.makedirs(os.path.join(first, "prose_open.lance"))   # as relic5 left it until now
+    os.utime(first, (1, 1))
+    seen = []
+    real = fts._write
+    monkeypatch.setattr(fts, "_write", lambda *a: (seen.append(sorted(os.listdir(first))), real(*a))[1])
+    assert push(4) == ["prose_open"] and seen == [left]
+    assert Relic5(root, duckdb.connect()).search("mba")["hits"]
+
+
 def test_a_tables_duckdb_is_closed_before_its_text_index_is_made(root, monkeypatch):
     """It gives a finished query's memory back only then (#426)."""
     from lancedb.table import LanceTable
