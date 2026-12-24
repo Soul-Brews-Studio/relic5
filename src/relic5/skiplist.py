@@ -362,8 +362,10 @@ def born(path: str) -> float:
 
 
 def put_there(path: str) -> bool:
-    """Was it written in one go? A copy is (rsync, cp, tar), and a transcript grows."""
-    return os.stat(path).st_mtime - born(path) < 0.01
+    """Is it a copy? One is written in one go (rsync, cp, tar), and a transcript grows. One that has all times of the first (the Finder, Time Machine, ditto)
+    was given them after its last line, and the disk notes when: a line that is written sets both times."""
+    st = os.stat(path)
+    return st.st_mtime - born(path) < 0.01 or st.st_ctime - st.st_mtime > 0.01
 
 
 def look(path: str) -> tuple[int, ...]:

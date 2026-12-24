@@ -284,10 +284,11 @@ def test_only_its_own_transcript_counts(world):
 
 
 @pytest.mark.skipif(not hasattr(os.stat(__file__), "st_birthtime"), reason="only a Mac says when a file was made")
-@pytest.mark.parametrize("again", ["put there", "put there, and the other home has it from the first day", "gone on with"])
+@pytest.mark.parametrize("again", ["put there", "put there with every time that it had", "put there, and the other home has it from the first day", "gone on with"])
 def test_a_transcript_that_was_put_back(world, tmp_path, again):
     """The listed one was deleted, and an older copy came to its place, as long as at the last scan or longer: out of a backup, or by bin/claude-sync
-    from the other home. The fork was made in between. Such a file was written in one go, and a transcript grows."""
+    from the other home. The fork was made in between. Such a file was written in one go, and a transcript grows. The Finder and Time Machine keep all times
+    of the first one, as ditto does: then the last change of the file itself is later than that of what is in it."""
     e, src, scan, hub = world
     first, second = (tmp_path / h / "projects/-p" / f"{MAIN}.jsonl" for h in ("one", "two"))
     for p in (first, second):
@@ -312,14 +313,21 @@ def test_a_transcript_that_was_put_back(world, tmp_path, again):
         second.unlink()
     listed(e)
     assert pushed([]).returncode == 0 and nothing_of_it(hub) == []
-    first.unlink()
-    first.write_text("1\n2\n")
-    os.utime(first, (1.7e9, 1.7e9))
+    if "every time" in again:
+        backup = str(tmp_path / "backup")
+        subprocess.run(["ditto", str(first), backup], check=True)
+        first.unlink()
+        subprocess.run(["ditto", backup, str(first)], check=True)
+        assert first.stat().st_mtime - first.stat().st_birthtime > 0.01
+    else:
+        first.unlink()
+        first.write_text("1\n2\n")
+        os.utime(first, (1.7e9, 1.7e9))
     if again == "gone on with":                     # nobody can tell that any more (docs/IMPORT.md)
         time.sleep(0.05)
         grows(first)
     r = pushed([FORK])
-    if again == "put there":
+    if again in ("put there", "put there with every time that it had"):
         refused(r, f"or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
         r = push(dict(e, RELIC5_SKIP_LOST=FORK))
     assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 " in r.stdout, r.stderr
