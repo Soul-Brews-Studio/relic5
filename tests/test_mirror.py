@@ -1,6 +1,8 @@
 """bin/relic5-mirror: the parts that need no second machine (arguments, the store check, the status comparison)."""
-import json, os, subprocess
+import json, os, re, shutil, subprocess
 from pathlib import Path
+
+import pytest
 
 BIN = Path(__file__).parent.parent / "bin" / "relic5-mirror"
 
@@ -38,6 +40,30 @@ def test_status_comparison(tmp_path: Path) -> None:
     b.write_text(json.dumps({**hub, "rows": {"text": 4}}))
     diff = subprocess.run(["python3", "-c", body, str(a), str(b), "box"], capture_output=True, text=True)
     assert diff.returncode == 1 and "differs" in diff.stdout
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="no rsync")
+def test_a_vector_file_stays_with_its_own_server(tmp_path: Path) -> None:
+    """#415: the hub's .f32 is not sent, not even a half-written one. The mirror keeps its own in a live generation, and
+    `prune` still removes a whole generation that has one (a plain --exclude left it: "cannot delete non-empty directory")."""
+    rule = re.findall(r"--filter='([^']+)'", BIN.read_text())
+    assert len(rule) == 1
+    src, dst = tmp_path / "src", tmp_path / "dst"
+
+    def put(f: Path, text: str) -> None:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    for name in ("vec_x_history.lance/data", "vec_x_history.f32", "vec_x_history.71.tmp.f32"):
+        put(src / "index/_search/gen2" / name, "hub")
+    for f in ("gen1/vec_x_history.lance/data", "gen1/vec_x_history.f32", "gen2/vec_x_history.f32"):
+        put(dst / "index/_search" / f, "mirror")
+    for prune in ([], ["--delete"]):
+        r = subprocess.run(["rsync", "-a", *prune, f"--filter={rule[0]}", f"{src}/", f"{dst}/"], capture_output=True, text=True)
+        assert r.returncode == 0 and not r.stderr, r.stderr
+        have = {str(f.relative_to(dst / "index/_search")): f.read_text() for f in dst.rglob("*") if f.is_file()}
+        assert have == {"gen2/vec_x_history.lance/data": "hub", "gen2/vec_x_history.f32": "mirror",
+                        **({} if prune else {"gen1/vec_x_history.lance/data": "mirror", "gen1/vec_x_history.f32": "mirror"})}
+    assert not (dst / "index/_search/gen1").exists()
 
 
 def _no_curl(tmp_path: Path) -> str:

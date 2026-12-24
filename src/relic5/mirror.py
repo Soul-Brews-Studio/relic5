@@ -55,7 +55,8 @@ def _listing(root: str, dirs: tuple[str, ...]) -> dict[str, int]:
             continue
         for p, n, _ in rfs.files(base):
             rel = p[len(root.rstrip("/")) + 1:]
-            if rel.endswith(".tmp") or "/.lock" in rel or rel.split("/")[-1].startswith(".tmp-"):
+            # .f32: a vector table's vectors once more, which every server writes for itself (vec.Matrix)
+            if rel.endswith((".tmp", ".f32")) or "/.lock" in rel or rel.split("/")[-1].startswith(".tmp-"):
                 continue
             out[rel] = n
     return out

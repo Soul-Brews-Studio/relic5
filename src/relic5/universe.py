@@ -99,6 +99,7 @@ def sessions_map(relic: "Relic5", model: str | None = None, limit: int = LIMIT, 
     sessions first up to limit (the projection is fitted on exactly those)."""
     import numpy as np
     from .search import pick_model
+    from .vec import joined
     index = relic.index
     slug = pick_model(index, model)
     mats = index.matrices(slug)
@@ -117,14 +118,14 @@ def sessions_map(relic: "Relic5", model: str | None = None, limit: int = LIMIT, 
     if not mats:
         return {"model": slug, "sessions": 0, "chunks": 0, "explained": [], "points": []}
 
-    sid = np.concatenate([m.cols["sid"].astype(str) for m in mats])
-    ts = np.concatenate([m.cols["ts"].astype(str) for m in mats])
+    sid_of, sid = joined(mats, "sid")   # numbers that sort as the strings do
+    ts_of, ts = joined(mats, "ts")
     # group rows by session: one sort by (sid, ts), then each run of rows is one session and its last row the newest
     order = np.lexsort((ts, sid))
     sid_s = sid[order]
     starts = np.flatnonzero(np.r_[True, sid_s[1:] != sid_s[:-1]])
     counts = np.diff(np.r_[starts, len(sid_s)])
-    newest = ts[order][starts + counts - 1]
+    newest = np.asarray(ts_of.take(ts[order[starts + counts - 1]]).to_pylist(), dtype=str)
     keep = np.flatnonzero(counts >= min_chunks)
     keep = keep[np.argsort(newest[keep])[::-1][:limit]]   # the newest sessions first
     if not len(keep):
@@ -155,13 +156,14 @@ def sessions_map(relic: "Relic5", model: str | None = None, limit: int = LIMIT, 
     map_id = os.path.basename(_file(relic, key))[:-5]
     _save_basis(relic, map_id, basis)
 
-    sids = [str(sid_s[starts[g]]) for g in keep]
+    sids: list[str] = sid_of.take(sid_s[starts[keep]]).to_pylist()
     names, repos = relic._names(sids), relic._repos(sids)
-    machines = {}
-    for x, g in zip(sids, keep):
-        r = int(order[starts[g]])
-        k = int(np.searchsorted(bounds, r, side="right") - 1)
-        machines[x] = list(mats[k].machines[r - bounds[k]])
+    machines: dict[str, list[str]] = {}
+    first = order[starts[keep]]   # each session's oldest row
+    for k, m in enumerate(mats):
+        here = np.flatnonzero((first >= bounds[k]) & (first < bounds[k + 1]))
+        for i, r in zip(here, m.rows(first[here] - bounds[k], ["machines"])):
+            machines[sids[i]] = r["machines"]
     points: list[Json] = [{"sid": x, "x": round(float(p[0]), 4), "y": round(float(p[1]), 4), "z": round(float(p[2]), 4),
                            "n": int(counts[g]), "ts": str(newest[g]), "repo": repos.get(x), "name": names.get(x),
                            "machines": machines.get(x, [])}
@@ -302,18 +304,8 @@ def place(relic: "Relic5", uids: list[str], scores: list[float] | None = None, m
     want = list(dict.fromkeys(u for u in uids if u))
     found: dict[str, "Any"] = {}
     for m in index.matrices(slug):
-        idx = getattr(m, "_uid_sorted", None)
-        if idx is None:   # once per matrix: the uids as strings and their sort order, so a lookup is a binary search
-            u = m.cols["uid"].astype(str)
-            order = np.argsort(u)
-            idx = (u[order], order)
-            setattr(m, "_uid_sorted", idx)
-        su, order = idx
-        wa = np.asarray(want, dtype=str)
-        pos = np.clip(np.searchsorted(su, wa), 0, len(su) - 1)
-        hit = order[pos[su[pos] == wa]]
-        for i in hit:
-            found.setdefault(str(m.cols["uid"][i]), m.M[i])
+        for u, i in m.find([u for u in want if u not in found]).items():
+            found[u] = m.M[i]
     def xyz(v: "Any") -> list[float]:
         p = ((v - b["mean"]) @ b["axes"].T) / b["span"]
         p = np.clip(p, -1.6, 1.6)

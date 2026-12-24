@@ -93,12 +93,9 @@ class Sample:
             rng = random.Random(23)
             for m in mx:
                 take = sorted(rng.sample(range(m.n), min(m.n, max(1, round(SAMPLE * m.n / max(total, 1))))))
-                for i in take:
-                    if m.cols["chars"][i] < 120:   # tiny chatter sits near everything
-                        continue
-                    rows.append({k: (m.cols[k][i].item() if hasattr(m.cols[k][i], "item") else m.cols[k][i]) for k in m.META}
-                                | {"machines": m.machines[i]})
-                    vecs.append(m.M[i])
+                take = [i for i in take if m.chars[i] >= 120]   # tiny chatter sits near everything
+                rows += m.rows(take)
+                vecs += [m.M[i] for i in take]
             if not rows:
                 empty: Json = {"docs": [], "links": []}
                 self.data, self.seen = empty, getattr(idx, "seen", None)
@@ -256,12 +253,11 @@ def router(relic: Any, status: Any, oracles: Any, version: str) -> APIRouter:
 
     @r.get("/similar")
     def similar(id: str, limit: int = 5) -> Json:
-        import numpy as np
         from . import vec as V
         for m in (relic.index.matrices(V.DEFAULT) if relic.index.built() else []):
-            hit = np.nonzero(m.cols["uid"] == id)[0]
-            if len(hit):
-                got = relic.index.vector(V.DEFAULT, m.M[hit[0]].tolist(), {"min_chars": 80}, max(1, min(limit, 50)) + 1)
+            i = m.find([id]).get(id)
+            if i is not None:
+                got = relic.index.vector(V.DEFAULT, m.M[i].tolist(), {"min_chars": 80}, max(1, min(limit, 50)) + 1)
                 return {"results": [doc(x) for x in got if x.get("uid") != id][:limit], "docId": id}
         return {"results": [], "docId": id}
 

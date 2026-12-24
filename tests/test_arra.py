@@ -93,3 +93,55 @@ def test_tailscale_serve_door():
     assert d.served("100.64.0.9", "nat@x", "evil.example") is None                  # Host must name the hub
     other = Doors({}, owner="nat@x", names={"white.example.ts.net"}, whois=lambda ip: {"node": "x", "login": "eve@y"})
     assert other.served("100.64.0.9", "nat@x", "white.example.ts.net") is None       # tailscaled has the last word
+
+
+@pytest.fixture
+def studied(root, client, monkeypatch):
+    """The same hub with a vector index of made-up rows. -> (client, the tables as they were held before #415: open, history)"""
+    import json, os
+    from conftest import made_up, vec_table
+    from relic5 import arra, fts, vec
+    from test_vec import OldMatrix
+    monkeypatch.setattr(arra, "SAMPLE", 500)
+    gen, names = "20261224-000000-1", [f"vec_{vec.slug(vec.DEFAULT)}_{part}" for part in ("open", "history")]
+    tables = [vec_table(os.path.join(fts.search_dir(root), gen), made_up(n, seed), name) for name, n, seed in zip(names, (300, 1700), (1, 2))]
+    with open(os.path.join(fts.search_dir(root), "current.json"), "w") as f:
+        json.dump({name: f"{gen}/{name}.lance" for name in names}, f)
+    return client, [OldMatrix(t) for t in tables]
+
+
+def test_studios_sample_is_the_same_as_before(studied):
+    """/map3d draws the rows it drew when every column was in memory (#415): the same random numbers, the same short texts left out."""
+    import json, random
+    import numpy as np
+    from relic5 import arra
+    client, old = studied
+    rng, rows, vecs = random.Random(23), [], []
+    for m in old:
+        for i in sorted(rng.sample(range(m.n), min(m.n, max(1, round(arra.SAMPLE * m.n / 2000))))):
+            if m.cols["chars"][i] < 120:
+                continue
+            rows.append({k: (m.cols[k][i].item() if hasattr(m.cols[k][i], "item") else m.cols[k][i]) for k in m.META} | {"machines": m.machines[i]})
+            vecs.append(m.M[i])
+    got = client.get("/arra/api/map3d", headers=H).json()
+    assert got["pca_info"]["of"] == 2000 and 200 < got["total"] == len(rows) < 500
+    want = [arra.doc(r) | {"chunk_ids": [r["uid"]]} for r in rows]
+    assert [{k: v for k, v in d.items() if k not in "xyz"} for d in got["documents"]] == json.loads(json.dumps(want))
+    X = np.asarray(vecs) - np.mean(vecs, axis=0)
+    P = X @ np.linalg.svd(X, full_matrices=False)[2][:3].T
+    P /= np.abs(P).max(axis=0) + 1e-9
+    assert np.abs(np.asarray([[d[k] for k in "xyz"] for d in got["documents"]]) - P).max() < 1e-3
+
+
+def test_similar_is_the_same_as_before(studied):
+    import json
+    import numpy as np
+    from relic5 import arra
+    client, old = studied
+    for m, i, limit in ((old[0], 7, 5), (old[1], 0, 5), (old[1], 1699, 20), (old[0], 299, 1)):
+        uid = m.cols["uid"][i]
+        assert np.nonzero(m.cols["uid"] == uid)[0].tolist() == [i]
+        near = sorted((r for x in old for r in x.search(m.M[i].tolist(), {"min_chars": 80}, limit + 1)), key=lambda r: -r["_score"])[:limit + 1]
+        got = client.get("/arra/api/similar", params={"id": uid, "limit": limit}, headers=H).json()
+        assert got == {"docId": uid, "results": json.loads(json.dumps([arra.doc(r) for r in near if r["uid"] != uid][:limit]))} and got["results"]
+    assert client.get("/arra/api/similar", params={"id": "nobody"}, headers=H).json() == {"docId": "nobody", "results": []}

@@ -68,7 +68,8 @@ PY
   snap=$(mktemp -d); trap 'rm -rf "$snap"' EXIT
   cp -p "$ROOT"/index/_search/*.json "$snap"/ 2>/dev/null || true
   echo "1/2 data (pointer files held back)"
-  rsync -a --partial --stats ${del[@]+"${del[@]}"} "${keep[@]}" --exclude='/index/_search/*.json' "$ROOT/" "$host:relic5/" | grep -E 'files transferred|transferred file size|^Total file size' || true
+  # .f32: each server writes its own (src/relic5/vec.py). A plain --exclude would keep the mirror's in a removed generation, and so its folder; "p" does not
+  rsync -a --partial --stats ${del[@]+"${del[@]}"} "${keep[@]}" --filter='-p /index/_search/*/*.f32' --exclude='/index/_search/*.json' "$ROOT/" "$host:relic5/" | grep -E 'files transferred|transferred file size|^Total file size' || true
   echo "2/2 search index pointers (as they were when this sync began)"
   before=$(remote "cksum < \$HOME/relic5/index/_search/current.json 2>/dev/null" || true)
   rsync -a "$snap/" "$host:relic5/index/_search/"
