@@ -79,8 +79,8 @@ compares the Rust and Python clients in embedded mode. Differences, on purpose:
 - **Nothing is written.** No query log, no trace records, so results carry no `trace` and `relic_found`, `relic_tag`,
   `relic_saved add/remove`, `relic_artifact_put` and `relic_hub_memory set` answer "needs the hub". `you` is `local`.
 - **Safe beside a writer.** DuckDB is an in-memory connection reading parquet (no database file, no lock); the index
-  publishes a new Lance generation and renames `current.json` last, keeping 3 generations, so a reader holds one
-  whole generation. `relic5 index`, `import` and the cycle write as before.
+  publishes a new Lance generation and renames `current.json` last. It keeps the newest 3 generations, and of older ones
+  the published tables, so a reader holds one whole generation. `relic5 index`, `import` and the cycle write as before.
 - **Opened per call, let go after.** The Rust client runs `relic5-core local-call <path> <params>` once per command.
   `relic5 mcp` opens the store on a call and closes it after `RELIC5_LOCAL_IDLE` seconds idle (default 60). Settings:
   `RELIC5_LOCAL_MEM` (DuckDB cap per reader, default 1GB), `RELIC5_LOCAL_THREADS` (4), `RELIC5_LOCAL_STICKY` (60:

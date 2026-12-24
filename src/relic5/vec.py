@@ -212,9 +212,8 @@ def pieces(con: "duckdb.DuckDBPyConnection", parts: Parts, root: str, model: str
     piece's vectors are held. One query for the whole table held every vector of every shard, in a GROUP BY that cannot
     spill, and then the table twice: more than 7 GB for 207,000 rows (#426). Sets the threads of `con`."""
     from .fts import spans
-    have = shards(root, model)
-    if not have:
-        return
+    if not (have := shards(root, model)):
+        raise FileNotFoundError(f"the shards of {model} went away during the build")
     vectors = f"read_parquet({sql_list(have)})"
     # in a look-up each thread unpacks 300 MB of a large shard; one of them takes 2.8 s, two take 2.4 s
     con.execute("SET threads = least(current_setting('threads'), 2)")

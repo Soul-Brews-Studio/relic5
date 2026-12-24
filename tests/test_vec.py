@@ -237,13 +237,16 @@ def test_a_look_up_has_two_threads_at_most(withvec, monkeypatch, threads):
     assert set(seen) == {min(threads, 2)} and con.execute("SELECT current_setting('threads')").fetchone() == (threads,)
 
 
-def test_a_shard_that_goes_away_during_the_build_stops_it(withvec, monkeypatch):
+@pytest.mark.parametrize("rest, says", [(True, "without their vector"), (False, "the shards of .* went away")])
+def test_a_shard_that_goes_away_during_the_build_stops_it(withvec, monkeypatch, rest, says):
     root, _, have = withvec
     before = fts.current(root)
-    duckdb.execute(f"COPY (SELECT '{have[0]}' AS key, {unit([0.0, 0.0, 1.0])}::FLOAT[] AS vector) TO '{root}/vectors/{M}/z-one.parquet' (FORMAT parquet)")
+    if rest:
+        duckdb.execute(f"COPY (SELECT '{have[0]}' AS key, {unit([0.0, 0.0, 1.0])}::FLOAT[] AS vector) TO '{root}/vectors/{M}/z-one.parquet' (FORMAT parquet)")
     os.remove(os.path.join(root, "vectors", M, "seed-test.parquet"))
-    monkeypatch.setattr(vec, "keys_sql", lambda *a: f"(SELECT unnest({have!r}) AS key)")   # read while it was still there
-    with pytest.raises(Exception, match="without their vector"):
+    monkeypatch.setattr(vec, "models", lambda root: [M])   # both read while it was still there
+    monkeypatch.setattr(vec, "keys_sql", lambda *a: f"(SELECT unnest({have!r}) AS key)")
+    with pytest.raises(Exception, match=says):
         fts.build(root, duckdb.connect(), log=lambda s: None, lane="vectors")
     assert fts.current(root) == before   # what was published stays
 
