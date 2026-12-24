@@ -133,8 +133,10 @@ and offsite copy from before still hold what they held.
 - there is no session table: run `relic-scan run`;
 - `~/.relic-scan` lacks a month in which a listed session wrote, or has no row of it there any more, or only what its subagents
   wrote: the index is a new one, and the transcript is gone. The parts, or the hub, still have such rows. Only relic-scan's month
-  says which fork took messages along. `relic-scan run` does not make it again: put the file back, or bring the rows of the older
-  index in (`relic-scan carry`). If they are gone for good, say so once with `RELIC5_SKIP_LOST="2026-10"` before the command, and
+  says which fork took messages along. `relic-scan run` does not make it again. Put the file back; or begin a new index and bring
+  the rows of the old ones in: move `~/.relic-scan` away, `relic-scan run`, and `relic-scan carry` with the one that you moved and
+  with the older one that has the month. (Do not carry into an index that goes on without the month: it would have less of the
+  other sessions there, and the push would take those rows off the hub.) If they are gone for good, say so once with `RELIC5_SKIP_LOST="2026-10"` before the command, and
   list the forks of the session as well: nobody can find them any more. The word is remembered for that month of those sessions
   (one that you give to a dry run is not, here and below).
   (Has relic-scan no month at all, then no word helps: move `~/.relic-scan` away and run `relic-scan run`);
@@ -142,7 +144,9 @@ and offsite copy from before still hold what they held.
   `relic-scan run`, which look like its own. (A copy does not help, however new it is: in another home, or put in its place out
   of a backup or by `bin/claude-sync`. Only a Mac can tell such a one from the first, and only until somebody goes on in it. A
   transcript that was moved within its home is not gone.) The push names the fork: list it too. If you know that it has none of those,
-  `RELIC5_SKIP_LOST` with the id of the fork lets it go, without the messages that are known to be of the listed one. A fork that
+  `RELIC5_SKIP_LOST` with the id of the fork lets it go, without the messages that are known to be of the listed one. It can also
+  be the session from which the listed one was forked: let that go. (On a Mac there is no question then: the push sees that the
+  transcript is older than all of its lines.) A fork that
   a push has seen while every transcript of the listed session was there is no question, nor one that has a message which somebody
   wrote in such a fork: it was made from that one, and has no more of the listed session;
 - the hub knows sessions under a listed one that this machine has lost sight of. It names them: list them too;

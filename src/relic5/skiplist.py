@@ -347,10 +347,17 @@ def begins(con: Any, path: str) -> list[dict[str, Any]]:
         return said(f)
 
 
+def born(path: str) -> float:
+    """When this file was made: a transcript's with its first own message. Only a Mac says it. 0: nobody knows, or it is gone."""
+    try:
+        return float(getattr(os.stat(path), "st_birthtime", 0))
+    except OSError:
+        return 0
+
+
 def put_there(path: str) -> bool:
-    """Was this file written in one go? A copy is (rsync, cp, tar), and a transcript grows. Only a Mac says when a file was made."""
-    st = os.stat(path)
-    return bool(st.st_mtime - getattr(st, "st_birthtime", 0) < 0.01)
+    """Was it written in one go? A copy is (rsync, cp, tar), and a transcript grows."""
+    return os.stat(path).st_mtime - born(path) < 0.01
 
 
 class View:
@@ -584,7 +591,7 @@ class View:
             asks.append(f"relic-scan's {', '.join(sorted({r[1] for r in bare}))} in {scan} has no row of {len({r[2] for r in bare}):,} sessions that stay here, or only what a subagent wrote, though the parts have some (is its index a new one?), {only}")
         ask = "SELECT DISTINCT id, sid FROM forks WHERE ask"
         old = {(i, s) for i in self.ids for s in self.settled[i]}
-        old |= self.sure_of(set(con.execute(ask).fetchall()) - old, old, list(there.values()))
+        old |= self.sure_of(set(con.execute(ask).fetchall()) - old, old, list(there.values()), os.path.join(scan, "meta", "files.parquet"))
         for p, in con.execute(f"SELECT DISTINCT part FROM files WHERE sid IN (SELECT sid FROM kids) OR {_says(['src_path'], self.ids)}").fetchall():
             own, _, cols = rows_of(con, p, self.ids)
             if {"ts", "text"} <= set(cols):
@@ -603,7 +610,8 @@ class View:
         told = {(i, s) for i, s in new for w in self.word if is_id(w) and s.lower().startswith(w)}
         if new - told:
             asks.append("a transcript of a listed session is gone, or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). "
-                        f"List them too: {' '.join(sorted({s for _, s in new - told}))}")
+                        f"List them too: {' '.join(sorted({s for _, s in new - told}))}; or, when you know that they have none (one can be the session that the listed one was forked from), "
+                        "RELIC5_SKIP_LOST with their ids lets them go")
         if asks:
             raise Stop("; ".join(asks))
         for i, s in {*old, *con.execute(f"SELECT DISTINCT id, sid FROM forks EXCEPT {ask}").fetchall(), *(() if self.dry else told)}:     # a dry run takes no answer
@@ -649,22 +657,28 @@ class View:
                     "AND ((p.sid, p.path) NOT IN (SELECT (sid, path) FROM before) OR (p.sid, f.path) NOT IN (SELECT (sid, path) FROM before))))")
         con.execute(f"DELETE FROM places WHERE sid IN (SELECT sid FROM whole) AND path NOT IN (SELECT path FROM {_pq(files)})")      # it was moved: from now on the new place counts
         for sid, paths in con.execute("SELECT sid, list(path) FROM places WHERE sid IN (SELECT sid FROM whole) GROUP BY 1").fetchall():
-            if (put := [put_there(p) for p in paths if os.path.isfile(p)]) and all(put):
+            if (put := [put_there(p) for p in paths if born(p)]) and all(put):
                 con.execute("DELETE FROM whole WHERE sid = ?", [sid])
 
-    def sure_of(self, new: set[tuple[str, str]], old: set[tuple[str, str]], months: list[str]) -> set[tuple[str, str]]:
+    def sure_of(self, new: set[tuple[str, str]], old: set[tuple[str, str]], months: list[str], files: str) -> set[tuple[str, str]]:
         """About which of these new forks there is nothing to ask. One in which nobody went on: all that it has is marked, and stays here.
         And one that goes on from a fork that an earlier push knew: they have a line that this one wrote itself. It has no more of the listed
-        session than that one, and what that one has is marked. (Of a new one nobody can say that, even if it is listed: the line can be the listed session's)"""
+        session than that one, and what that one has is marked. (Of a new one nobody can say that, even if it is listed: the line can be the listed session's)
+        And one whose file is older than every line in it that is not marked. A fork's file is made after the lines that it takes along. So those are its
+        own; it can also be that it is no fork, and the listed one was made from it."""
         con, more, made = self.con, set(), set()
         if not new:
             return set()
-        con.execute("CREATE TEMP TABLE kin(id VARCHAR, sid VARCHAR, known VARCHAR)")
-        fill(con, "kin", [[i, s, "no"] for i, s in new] + [[i, s, "yes"] for i, s in old])
+        con.execute("CREATE TEMP TABLE kin(id VARCHAR, sid VARCHAR, known VARCHAR, made BIGINT)")
+        fill(con, "kin", [[i, s, "no", "0"] for i, s in new] + [[i, s, "yes", "0"] for i, s in old])
+        if os.path.isfile(files):
+            of = f"SELECT file_sid, path FROM {_pq(files)} WHERE file_sid IN (SELECT sid FROM kin) AND contains(parse_filename(path), file_sid)"      # (a subagent's is called otherwise)
+            for sid, t in sorted((sid, t) for sid, p in con.execute(of).fetchall() if (t := born(p))):       # the first one of its files, if there are copies
+                con.execute("UPDATE kin SET made = ? WHERE sid = ? AND made = 0", [int(t * 1000) - 1000, sid])
         for p in months:
-            con.execute(f"CREATE OR REPLACE TEMP TABLE alone AS SELECT DISTINCT id, sid, known, ts, words FROM (SELECT sid, coalesce(ts, '') AS ts, {mark_of(columns(con, p))} AS words FROM {_pq(p)}) JOIN kin USING (sid) "
+            con.execute(f"CREATE OR REPLACE TEMP TABLE alone AS SELECT DISTINCT id, sid, known, made, ts, words FROM (SELECT sid, coalesce(ts, '') AS ts, {mark_of(columns(con, p))} AS words FROM {_pq(p)}) JOIN kin USING (sid) "
                         "WHERE words <> '' AND (ts, words, id) NOT IN (SELECT (ts, words, id) FROM own) AND (sid, ts, id) NOT IN (SELECT (sid, ts, id) FROM copies)")
-            more |= set(con.execute("SELECT DISTINCT id, sid FROM alone WHERE known = 'no'").fetchall())
+            more |= set(con.execute("SELECT DISTINCT id, sid FROM alone WHERE known = 'no' AND (made = 0 OR coalesce(epoch_ms(try_cast(replace(ts, 'Z', '') AS TIMESTAMP)) < made, true))").fetchall())
             made |= set(con.execute("SELECT DISTINCT a.id, a.sid FROM alone a JOIN alone b USING (id, ts, words) WHERE ts <> '' AND a.known = 'no' AND b.known = 'yes'").fetchall())
         return (new - more) | made
 

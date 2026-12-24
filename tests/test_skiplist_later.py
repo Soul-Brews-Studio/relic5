@@ -1,7 +1,7 @@
 """What was held back once stays held back, also when the thing that said why is gone: Claude Code deletes a transcript after 30 days,
 Codex archives one, and an older relic-scan forgets with them. And what else a second independent check of the skip list found.
 Same made-up world as in test_skiplist.py."""
-import json, os, re, shutil, subprocess, time
+import calendar, json, os, re, shutil, subprocess, time
 
 import duckdb
 import pytest
@@ -301,6 +301,52 @@ def test_a_transcript_that_was_put_back(world, tmp_path, again):
         refused(r, f"or only a copy of it is there, and nobody can say whether its forks have more of it than relic-scan ever read (docs/IMPORT.md). List them too: {FORK};")
         r = push(dict(e, RELIC5_SKIP_LOST=FORK))
     assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 " in r.stdout, r.stderr
+
+
+def made_at(p, ts):
+    """A file that was made at this time. (A Mac puts the time at which it was made back with the time of the last change.)"""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("1\n")
+    t = calendar.timegm(time.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")) + 0.1        # a moment after its first message
+    os.utime(p, (t, t))
+    with open(p, "a") as f:
+        f.write("2\n")
+    return str(p)
+
+
+@pytest.mark.skipif(not hasattr(os.stat(__file__), "st_birthtime"), reason="only a Mac says when a file was made")
+@pytest.mark.parametrize("it_is,asked", [("the one it was made from", False), ("a fork of what was scanned", False), ("a fork, and it has more", True), ("a fork, and it has a line without a time", True),
+                                         ("a fork, and a copy of it is there too", False), ("a fork of which only a subagent's file is there", True), ("a fork, and it is gone by now", True)])
+def test_the_listed_one_is_gone_and_its_fork_was_made_later(world, tmp_path, it_is, asked):
+    """Somebody asks something in a fork of his session, deletes the fork, and lists it then. The old session is no fork of it: its file is older than
+    every line in it. The file of a real fork is not older than what it took along; when all of that is known, there is nothing to ask either."""
+    e, src, scan, hub = world
+    nobody(e, src)
+    rows = [message(i, s) for i in range(9) for s in (MAIN, FORK)] + [row("0f0f went on alone", FORK, D + "12:00:00.000Z"), row("hello", OTHER, D + "10:00:30.000Z")]
+    if it_is.endswith("has more"):
+        rows.append(row("HOMEBODIES later", FORK, D + "11:59:58.500Z"))
+    if it_is.endswith("without a time"):
+        rows.append({**row("HOMEBODIES later", FORK, D + "11:00:00.000Z"), "ts": None})
+    pq(f"{src}/text/2026-10.parquet", COLS, [r for r in rows if r["ts"]])
+    scanned(scan, rows)
+    at = tmp_path / "x/projects/-p"
+    files = {at / f"{FORK}.jsonl": D + ("10:00:00" if it_is.endswith("made from") else "12:00:00")}
+    if it_is.endswith("there too"):
+        files = {tmp_path / f"{n}/projects/-p/{FORK}.jsonl": D + t for n, t in (("a", "14:00:00"), ("x", "12:00:00"), ("z", "15:00:00"))}
+    if it_is.endswith("file is there"):
+        files = {at / f"{FORK}/subagents/agent-a1.jsonl": D + "10:00:00", at / f"{OTHER}.jsonl": D + "10:00:00"}
+    pq(f"{scan}/meta/files.parquet", "path, engine, file_sid, lines BIGINT", [{"path": made_at(p, t), "engine": "claude", "file_sid": FORK, "lines": 9} for p, t in files.items()])
+    if it_is.endswith("gone by now"):
+        (at / f"{FORK}.jsonl").unlink()
+    sessions(scan, session(FORK), session(OTHER))
+    listed(e)
+    r = push(e)
+    if asked:
+        refused(r, f"List them too: {FORK}; or, when you know that they have none (one can be the session that the listed one was forked from), RELIC5_SKIP_LOST with their ids lets them go; nothing was sent")
+        assert "BinderException" not in r.stderr
+        return
+    assert r.returncode == 0 and nothing_of_it(hub) == [] and " forks=1 " in r.stdout, r.stderr
+    assert texts(hub / "relic5/parts/m5/text/2026-10.parquet") == ["0f0f went on alone", "hello"]
 
 
 def test_an_index_without_the_table_of_files(world):
