@@ -5,7 +5,7 @@ runs it over ssh and queues the items (Nat, 2026-10-26: "memory first then vault
   ~/relic5/app/.venv/bin/python - <source> [--parts ~/relic5/parts] < hindsight-source.py
 
   memory    every memory note (.md) under parts/<machine>/memory/, one item per file (MEMORY.md indexes skipped)
-  vault     ψ vault notes (parts/*/vault/notes.parquet), one item per note, chunks joined in order
+  vault     ψ vault notes (parts/*/vault/notes.parquet), one item per different text of a note, chunks joined in order
   git       our commits (the hub's index/_git/commits.parquet: our orgs, our identities), per repo per day
   thinking  thinking blocks per session, in about 3,000-character blocks
   sessions  every session's user and assistant turns, de-duplicated across machines (msgkey, chunk), in ~3,000-character
@@ -55,14 +55,29 @@ def duck():
 
 
 def vault() -> None:
+    """one item per different text of a note (#402). Every machine and every checkout has its own copy of a vault's note: the
+    newest counts. Vaults of one kind have notes at the same path: the text of the first name keeps the id
+    vault:<kind>:<path>, another text has the first name that holds it in its id. The copies are chosen by hash, so only the
+    chosen texts are joined (joining all of them ran out of 1.4 GB)."""
     con = duck()
-    q = f"""SELECT vault, path, any_value(title) AS title, max(ts) AS ts, string_agg(text, '' ORDER BY chunk) AS text
-            FROM read_parquet('{PARTS}/*/vault/notes.parquet', union_by_name = true)
-            WHERE text IS NOT NULL GROUP BY vault, path ORDER BY max(ts) DESC NULLS LAST"""
-    cur = con.execute(q)
+    con.execute(f"""CREATE TEMP VIEW notes AS SELECT * FROM read_parquet('{PARTS}/*/vault/notes.parquet', union_by_name = true, filename = true)
+                    WHERE text IS NOT NULL""")
+    # filename DESC: of two copies with the same ts, a machine's own folder goes before its -kept-import (skiplist.py)
+    con.execute("""CREATE TEMP TABLE items AS
+                   WITH copies AS (SELECT vault, cat, path, msgkey, filename, any_value(title) AS title, max(ts) AS ts,
+                                          md5(string_agg(md5(text), '' ORDER BY chunk)) AS h FROM notes GROUP BY ALL),
+                        newest AS (SELECT * FROM copies QUALIFY row_number() OVER
+                                   (PARTITION BY vault, cat, path ORDER BY ts DESC NULLS LAST, filename DESC, msgkey) = 1)
+                   SELECT *, row_number() OVER (PARTITION BY vault, path ORDER BY cat) = 1 AS first FROM newest
+                   QUALIFY row_number() OVER (PARTITION BY vault, path, h ORDER BY cat) = 1""")
+    # not "=", which would lose a note that has a null in one of these
+    same = " AND ".join(f"n.{c} IS NOT DISTINCT FROM i.{c}" for c in ("vault", "cat", "path", "msgkey", "filename"))
+    cur = con.execute(f"""SELECT i.vault, i.cat, i.path, i.title, i.ts, i.first, string_agg(n.text, '' ORDER BY n.chunk) AS text
+                          FROM items i JOIN notes n ON {same} GROUP BY ALL ORDER BY i.ts DESC NULLS LAST""")
     while rows := cur.fetchmany(2000):
-        for vault_, path, title, ts, text in rows:
-            out(f"vault:{vault_}:{path}", text, ts, f"ψ vault note {title or os.path.basename(path or '')} · {path} · vault {vault_}",
+        for kind, name, path, title, ts, first, text in rows:
+            where = kind if first else f"{kind}/{name}"
+            out(f"vault:{where}:{path}", text, ts, f"ψ vault note {title or os.path.basename(path or '')} · {path} · vault {where}",
                 ["relic5", "source:vault"])
 
 

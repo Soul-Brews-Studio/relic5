@@ -126,13 +126,31 @@ its items, newest first, while the bank has fewer than 40 open operations, and r
 | source | what one item is | items (2026-10-26) | ~blocks |
 |---|---|---|---|
 | memory | one memory note (.md), MEMORY.md indexes skipped | 9,495 | 9.5k |
-| vault | one ψ vault note, its chunks joined | 82,850 | 223k |
+| vault | one text of a ψ vault note, its chunks joined (one item per path until #402, see below) | 82,850 | 223k |
 | git | our commits in one repo on one day (40 a block) | 15,348 | 6.3k |
 | thinking | a session's thinking, ~3,000 characters | 13,178 | 11.6k |
 | sessions | user + assistant turns, ~3,000 characters | 73,657 sessions | ~400k |
 
 Tool output stays out: 3.97M rows of command output, little to learn as facts. At 88 blocks a minute (qwen3.8-27b on
 gb300 is the limit) memory takes ~2 h, the vault ~42 h, git and thinking ~3 h each, sessions ~3 days.
+
+**What a vault item is (#402).** Every machine and every checkout has its own copy of a vault's note, and vaults of one kind
+(`own`, `plain`) have notes at the same path (`README.md`). Until #402 all copies of a kind and a path were joined into one
+item. Of the 82,850 items above, made of 140,871 copies, 68,622 have one copy and were right, 13,460 had the same text two or
+more times, and 768 mixed different texts. Now the newest copy of a vault's note counts, and every different text is an
+item: the text of the vault whose name sorts first keeps the id `vault:<kind>:<path>`, another one gets
+`vault:<kind>/<name>:<path>`. The same table gives 84,256 items (603 paths have more than one current text). A note with one
+copy goes out exactly as before.
+
+A bank that was filled before #402 is repaired by one run; nothing has to be deleted:
+
+```sh
+python3 embed/hindsight-import.py vault --upgrade --recheck [--until 05:30]
+```
+
+For the table above it replaces 14,228 texts under their old ids and adds 1,406 items; a note edited since it was sent goes
+again too. A run without `--recheck`, as every night, sends what is not in its ledger: of these, the 1,406. Later,
+`--recheck` is needed when a new vault comes first by name at a path: its text takes over the old id, which is in the ledger.
 
 ## Discord: one bank per server
 
@@ -163,7 +181,7 @@ rate over the last 10 minutes of `--watch`, the ETA, and the five banks with the
 ## The LLM precision pass (embed-first → full extraction)
 
 ```sh
-python3 embed/hindsight-import.py thinking --upgrade [--until 05:30] [--limit N]
+python3 embed/hindsight-import.py thinking --upgrade [--recheck] [--until 05:30] [--limit N]
 embed/night.sh [05:30]       # Discord to the end, then thinking, then git; nothing new after the time
 ```
 
@@ -173,6 +191,9 @@ hash is skipped, and the stored strategy is reset), then `POST /documents/{id}/r
 alone keeps embed-first); new or changed: one async full retain; already full: skipped. Ledger
 `~/.cache/relic5/hindsight-relic5-<source>.upgrade.done`. First test (2026-10-26 18:45): two thinking documents went
 from 1 to 5 and 1 to 10 memories. Plan for thinking: 13,162 to extract, 8 new, 20 changed.
+
+An id in the ledger is not looked at again, also when its text has changed since. `--recheck` looks those up too and sends
+the changed ones again; one that the bank no longer has stays out (somebody may have deleted it).
 
 At about 95 items a minute on gb300 (vLLM `--max-num-seqs 32`), a night after Discord holds thinking (13,182) and git
 (10,318); sessions (301k) and vault (80k) are weeks at that rate.
