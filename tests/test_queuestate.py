@@ -5,8 +5,8 @@ import pytest
 
 from relic5 import queuestate as Q
 
-KEYS = {"index": {"months", "also", "since", "running", "next_at", "last", "error"},
-        "embed": {"pending", "failed", "embedder", "running", "next_at", "last", "error"}}
+KEYS = {"index": {"months", "also", "since", "running", "next_at", "last", "error", "held"},
+        "embed": {"pending", "failed", "embedder", "running", "next_at", "last", "error", "held"}}
 
 
 def dead_pid():
@@ -41,7 +41,7 @@ def test_a_note_keeps_the_other_fields_and_the_other_lane(tmp_path):
     Q.note(root, "index", last={"at": Q.utc(0), "seconds": 18.4, "rc": 0}, worker=None)
     v = Q.view(root, ["2026-12"], 31)
     assert v["index"] == {"months": ["2026-12"], "also": [], "since": "2026-12-24T09:25:16Z", "running": False, "next_at": "2026-12-24T10:25:51Z",
-                          "last": {"at": "1970-01-01T00:00:00Z", "seconds": 18.4, "rc": 0}, "error": None}
+                          "last": {"at": "1970-01-01T00:00:00Z", "seconds": 18.4, "rc": 0}, "error": None, "held": None}
     assert v["embed"]["embedder"] == "m6-ane" and v["embed"]["pending"] == 31 and v["embed"]["error"] == "m6-ane does not answer"
     Q.note(root, "index", loop=None, error="an old one")   # the loop is off: its last error is nobody's any more
     assert Q.view(root, ["2026-12"], 31)["index"]["error"] is None and Q.view(root, [], 31)["embed"]["error"] is None

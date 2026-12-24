@@ -263,6 +263,18 @@ def test_texts_that_cannot_be_done_do_not_start_it_again_and_again(hub, serve, r
     assert (q["pending"], q["failed"], q["error"]) == (0, 1, None)
 
 
+def test_tables_that_cannot_be_built_say_why(hub, serve, reg):
+    add(hub, serve())
+    os.makedirs(os.path.join(hub, "index/_search/shard_months.json"))   # a folder where it wants to write a file
+    em = M.AutoEmbed(hub)
+    assert em.look(own=True) is True
+    q = Q.read(hub)["embed"]
+    assert "IsADirectoryError" in q["error"] and "CalledProcessError" not in q["error"] and q["fails"] == 1
+    assert missing(hub) == 0 and table(hub) == {}
+    os.rmdir(os.path.join(hub, "index/_search/shard_months.json"))
+    assert em.look() is False and em.look(time.time() + 61) is True and sum(table(hub).values()) == 10 and Q.read(hub)["embed"]["error"] is None
+
+
 def test_a_broken_list_is_said_and_nothing_runs(hub, reg):
     os.makedirs(os.path.dirname(reg), exist_ok=True)
     reg.write_text("{half")

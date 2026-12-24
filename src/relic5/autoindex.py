@@ -20,7 +20,7 @@ it must not be started again by every restart.
 import contextlib, fcntl, json, os, subprocess, sys, tempfile, threading, time
 from datetime import datetime, timezone
 
-from . import jobs
+from . import hubmem, jobs
 from . import queuestate as Q
 from . import store as rfs
 from .parts import FileSig, Parts
@@ -28,6 +28,7 @@ from .types_ import Json
 
 LOOK, LOOK_S3 = 10.0, 120.0
 RETRY = (60, 300, 900, 3600)   # seconds after the 1st, 2nd, 3rd failure and every later one
+HELD = 3600.0     # a run that is due waits this long for memory, then it begins all the same
 PUSHING = 600.0   # a push that said "start" and nothing since is believed this long; after that it died on its way
 NOW = "now"
 
@@ -118,6 +119,7 @@ class Lane:
         self.tried: float = _at({"at": self.said.get("tried")}) or 0.0
         self.error: str | None = self.said.get("error") if self.fails else None   # of the last run
         self._log: tuple[tuple[object, ...], list[Json]] | None = None
+        self._held: float | None = None   # since when a run that is due waits for memory
 
     def lane(self) -> Json:
         lane = Q.read(self.root).get(self.name)
@@ -146,6 +148,20 @@ class Lane:
                     got.append(e)
             self._log = (sig, got)
         return self._log[1]
+
+    def held(self, now: float) -> bool:
+        """Whether a run that is due waits, because the machine has too little memory free for it (hubmem.index_free): a hub
+        may stand beside other work, and an index takes some GB. An hour at most: there may never be so much."""
+        want, have = hubmem.index_free(), hubmem.available()
+        why = None
+        if want and have is not None and have < want:
+            self._held = now if self._held is None else self._held
+            if now - self._held < HELD:
+                why = f"it waits for memory: {have / 1e9:.0f} GB are free, and it begins with {want / 1e9:.0f} GB, or after an hour"
+        if not why:
+            self._held = None
+        self.say(held=why)
+        return bool(why)
 
     def work(self, cmd: list[str]) -> tuple[int, str]:
         """A process to its end, niced: its memory goes back and the server keeps answering. -> (exit code, the end of what
@@ -226,7 +242,8 @@ class AutoIndex(Lane):
         also = [] if stale or begun else self.beside(events)
         if not (stale or begun or also):
             self.fails, self.error = 0, None   # also when somebody else's index did it
-            self.say(loop=os.getpid(), also=[], since=None, next_at=None, worker=None, error=None, fails=0)
+            self._held = None
+            self.say(loop=os.getpid(), also=[], held=None, since=None, next_at=None, worker=None, error=None, fails=0)
             return False
         plan = decide(True, events, now, Q.every(), self.fails, self.tried)
         self.say(loop=os.getpid(), also=also, since=self.said.get("since") or Q.utc(now), error=self.error,
@@ -235,6 +252,8 @@ class AutoIndex(Lane):
             return False
         if self.locked():   # what waits may be gone when that one is done: look again then
             self.say(worker=(begun or {}).get("pid"))
+            return False
+        if self.held(now):
             return False
         self.run(stale)
         return True

@@ -13,6 +13,7 @@ Written by the loops only (note), read by status (view). A lane's fields, all op
   since     when the loop first saw what waits now        next_at   when it goes on, when that is not at once
   last      {"at", "seconds", "rc"}, for embed also "texts"
   error     one sentence for a person, None after a good run       embedder  (embed) the name of the one in use
+  held      why a run that is due does not begin yet: too little memory is free (Lane.held)
   failed    (embed) texts that the embedder could not do; they do not count as waiting (autoembed.py)
 Times are UTC, like the jobs' (2026-12-24T09:25:51Z).
 """
@@ -88,6 +89,8 @@ def view(root: str, months: list[str], pending: int) -> Json:
     pending -= failed
     return {"auto": auto,
             "index": {"months": months, "also": also, "since": i.get("since") if months or also else None, "running": _pid(i.get("worker")),
-                      "next_at": i.get("next_at") if months or also else None, "last": i.get("last"), "error": i.get("error") if auto else None},
+                      "next_at": i.get("next_at") if months or also else None, "last": i.get("last"), "error": i.get("error") if auto else None,
+                      "held": i.get("held") if auto and (months or also) else None},
             "embed": {"pending": pending, "failed": failed, "embedder": e.get("embedder"), "running": _pid(e.get("worker")),
-                      "next_at": e.get("next_at") if pending else None, "last": e.get("last"), "error": e.get("error") if auto else None}}
+                      "next_at": e.get("next_at") if pending else None, "last": e.get("last"), "error": e.get("error") if auto else None,
+                      "held": e.get("held") if auto and pending else None}}

@@ -419,7 +419,7 @@ impl Watch {
 fn waiting(status: Option<&Value>, lane: &str) -> String {
     let Some(s) = status else { return "it does not answer".into() };
     let q = &s["queue"][lane];
-    if let Some(e) = q["error"].as_str() {
+    if let Some(e) = q["error"].as_str().or(q["held"].as_str()) {   // held: too little memory is free
         return e.into();
     }
     if lane == "embed" {
@@ -1018,6 +1018,9 @@ mod tests {
     fn a_hub_that_takes_too_long_or_stops_its_loop_ends_the_wait() {
         let (end, at) = index(&[Some(status(100, 0))], true);
         assert_eq!((end, at), (End::Failed("the hub is not done after 10 minutes: no index of 2026-12 yet".into()), LIMIT));
+        let mut held = status(100, 0);
+        held["queue"]["index"]["held"] = "it waits for memory".into();
+        assert_eq!(index(&[Some(held)], true).0, End::Failed("the hub is not done after 10 minutes: it waits for memory".into()));
         assert_eq!(index(&[None], true).0, End::Failed("the hub is not done after 10 minutes: it does not answer".into()));
         // a hub that was started again is not lost at once; one that stays without its loop, or is an older one now, is
         let off = with(status(100, 0), &[("/queue/auto", false.into())]);

@@ -70,6 +70,9 @@ Exit code: 0 when every stage ran and the sync agreed; 1 when a stage failed; ot
   every 60 minutes (embed: 1, 5 and then every 10), also after a restart. `relic5 index` by hand works at any time, and so does
   `relic5 embed`; the hub sees that it was done.
   A text that the embedder fails on in three runs is passed over (`logs/embed-failed.json`; without that file all are tried again).
+- **On a machine that does other work too,** let the hub begin only when enough memory is free: `"index_free": "6GB"` in the
+  hub's `~/.config/relic5/hub.json` (or `RELIC5_AUTO_INDEX_FREE`; read at every start of a run). An index takes 5 GB on a store
+  of 1.6 million texts. The Queue card says so while it waits, and after an hour it begins all the same.
 - **To turn it off:** `RELIC5_AUTO_INDEX=0` in the environment of the hub's server, and a restart. Imports do all steps by
   themselves again from that moment. A mirror (`bin/relic5-mirror serve`) and a copy of a hub have it off: their index comes
   with the store.

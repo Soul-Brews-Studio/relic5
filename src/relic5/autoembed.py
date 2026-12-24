@@ -147,7 +147,11 @@ def run(root: str) -> Json:
                 if len(bad) > BAD:   # not their fault
                     bad.clear()
             if n or _tables_are_old(root):
-                subprocess.run(command(root), check=True, stdin=subprocess.DEVNULL)
+                rc = subprocess.run(command(root), stdin=subprocess.DEVNULL).returncode
+                if rc < 0:
+                    raise RuntimeError(f"the vector tables were stopped by signal {-rc}")
+                if rc:
+                    sys.exit(rc)   # no traceback of our own: the last one printed is the reason (autoindex.why)
             if stop:
                 raise stop
     now = {k: times.get(k, 0) + (k in bad) for k in left | bad}   # one that has a vector by now is forgotten
@@ -216,7 +220,7 @@ class AutoEmbed(Lane):
             return False
         if not names:
             self.fails, self.error = 0, None
-            self.say(embedder=None, error=None, next_at=None, worker=None, failed=0, fails=0)
+            self.say(embedder=None, error=None, held=None, next_at=None, worker=None, failed=0, fails=0)
             return False
         m, bad = marks(self.root), len(failed(self.root))
         texts = sum(v["pending"] for w in m.get("models", {}).values() for v in w.values()) + m.get("notes", 0)
@@ -226,10 +230,11 @@ class AutoEmbed(Lane):
         plan = due(texts - bad, m.get("counted_at", "") != self.none, self.events(), now, 0.0 if own else at, self.fails, self.tried)
         if texts - bad <= 0:
             self.fails, self.error = 0, None   # also when somebody did it by hand
+            self.say(held=None)
         used = self.said.get("embedder")
         self.say(embedder=used if used in names else names[0], error=self.error, fails=self.fails, failed=bad,
                  next_at=Q.utc(plan) if isinstance(plan, float) else None)
-        if plan != NOW:
+        if plan != NOW or self.held(now):
             return False
         self.run()
         return True
