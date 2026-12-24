@@ -5,6 +5,7 @@ the open week, so a new line rebuilds only the small table. relic5 does the same
 
   index/_search/<gen>/<layer>_history.lance    every sealed month (before the current Bangkok month)
   index/_search/<gen>/<layer>_open.lance       the open month
+  index/_search/<gen>/vec_<slug>_<part>.f32    a big vector table's vectors, written by the server on first use (vec.Matrix)
   index/_search/current.json                   {table: "<gen>/<layer>_<part>.lance"}: written last, by rename
 
 layer = prose (text stream + ψ notes, role note, as relic3's prose), tools, thinking, and self: the tools rows that are
@@ -102,7 +103,7 @@ def seed_local(root: str, log: Callable[[str], object] = print) -> int:
     from concurrent.futures import ThreadPoolExecutor
     from .mirror import _copy_one
     gens = {v.split("/")[0] for v in cur.values()}
-    todo = [(p, n) for g in sorted(gens) for p, n, _ in rfs.files(os.path.join(remote, g))]
+    todo = [(p, n) for g in sorted(gens) for p, n, _ in rfs.files(os.path.join(remote, g)) if not p.endswith(".f32")]   # this server writes its own (vec.Matrix)
     todo = [(p, n) for p, n in todo if not (os.path.isfile(q := os.path.join(local, p[len(remote) + 1:])) and os.path.getsize(q) == n)]
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda pn: _copy_one(pn[0], os.path.join(local, pn[0][len(remote) + 1:])), todo))
@@ -349,7 +350,7 @@ class Index:
         return bool(self._load())
 
     def matrices(self, model: str) -> "list[Matrix]":
-        """The in-memory vector matrices (open, history) of one model, made on first use per generation."""
+        """The vector matrices (open, history) of one model, made on first use per generation."""
         from . import vec as V
         tabs = self._load()
         # one builder at a time: a hub's first page asks several routes at once, and each thread built its own copy of
@@ -375,7 +376,7 @@ class Index:
         return out
 
     def _vector_untimed(self, model: str, vector: Sequence[float], filt: "VecFilter", limit: int) -> list[Json]:
-        """Nearest prose rows to a unit query vector: exact, in memory (vec.Matrix), best first; _score = cosine."""
+        """Nearest prose rows to a unit query vector: exact (vec.Matrix), best first; _score = cosine."""
         out: list[Json] = []
         for mx in self.matrices(model):
             out += mx.search(vector, filt, limit)

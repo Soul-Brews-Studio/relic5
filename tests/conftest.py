@@ -43,6 +43,35 @@ def meta(sid, tier="main", parent=None, first="2026-10-23T09:00:00.000Z", last="
             "first_ts": first, "last_ts": last, "n_rows": 10, "months": ["2026-10"], **{k: 1 for k in META_COLS[11:]}}
 
 
+def vec_table(folder, rows, name="vec_made_up_history"):
+    """A vector table with the columns, their order and types as `relic5 index` makes one (vec.table_sql, fts.build), from dicts. What a row leaves out is NULL."""
+    import lancedb
+    import pyarrow as pa
+    from relic5.schema import check
+    text = lambda *names: [(c, pa.string()) for c in names]
+    schema = pa.schema([*text("uid", "msgkey"), ("chunk", pa.int64()), *text("key", "month", "sid", "ts", "ts_th", "role", "engine", "cat", "text", "layer", "title"),
+                        ("machines", pa.list_(pa.string())), ("vector", pa.list_(pa.float32(), len(rows[0]["vector"]))), ("chars", pa.int64())])
+    assert check(name, schema) == []
+    return lancedb.connect(str(folder)).create_table(name, pa.Table.from_pylist([{**r, "vector": [float(x) for x in r["vector"]]} for r in rows], schema=schema))
+
+
+def made_up(n, seed=1, times=None, dim=16):
+    """n rows for vec_table, with what makes a real table hard: NULLs, few different times and sessions, several roles, and
+    equal scores: the vectors are small whole numbers, so every score is exact in float32."""
+    import random
+    rng, ids = random.Random(seed), random.Random(0)   # the same sessions whatever the seed: one may be in two tables
+    sids = [f"{ids.getrandbits(32):08x}-{k:04d}" for k in range(60)] + ["None", "agent-é", "agent-ไทย", None, None]
+    stamps = [f"2026-{rng.randint(8, 11):02d}-{rng.randint(1, 28):02d}T{rng.randint(0, 23):02d}:{rng.randint(0, 59):02d}:00.000Z" for _ in range(times or n // 6)]
+    out = []
+    for i in range(n):
+        text, chunk, ts = "ก x" * rng.randint(0, 90), rng.choice([0, 0, 0, 1, 2]), rng.choice(stamps) if rng.random() > 0.03 else None
+        out.append({"uid": f"m{seed}-{i:05x}" + (f":{chunk}" if chunk else ""), "msgkey": f"m{seed}-{i:05x}", "chunk": chunk, "key": f"k{i}", "month": (ts or "undated")[:7],
+                    "sid": rng.choice(sids), "ts": ts, "ts_th": ts, "role": rng.choice(["user", "user", "assistant", "note", None]), "engine": rng.choice(["claude", "codex", None]),
+                    "cat": rng.choice(["neo", None]), "text": text, "layer": "prose", "machines": rng.sample(["box-a", "box-b", "box-c"], rng.randint(1, 3)),
+                    "vector": [rng.randint(-2, 2) for _ in range(dim)], "chars": len(text)})
+    return out
+
+
 @pytest.fixture
 def root(tmp_path):
     long_mk = "f" * 32

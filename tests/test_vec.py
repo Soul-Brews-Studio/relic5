@@ -1,8 +1,12 @@
-import math, os
+import glob, json, math, os, random, shutil
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import duckdb
+import numpy as np
 import pytest
 
+from conftest import made_up, vec_table
 from relic5 import fts, vec
 from relic5.parts import Parts
 from relic5.query import Relic5, UsageError
@@ -215,3 +219,262 @@ def test_vector_reads_fit_a_cap_smaller_than_the_vectors(tmp_path):
     assert m["embedded"] == 3 and len(m["points"]) == 3
     assert vec.missing(root, con, M, limit=5)["pending"] == 10
     assert len(vec.probe_rows(root, con, M, n=20)) == 20
+
+
+# ---- #415: the matrix holds numbers only, a big table's vectors are a mapped file ----
+class OldMatrix:
+    """vec.Matrix as it was before #415 (7c27450), every column in memory: what the new one is compared with."""
+    META = ["uid", "msgkey", "chunk", "key", "month", "sid", "ts", "ts_th", "role", "engine", "cat", "layer", "text", "title", "chars"]
+
+    def __init__(self, table):
+        import numpy as np
+        tab = table.to_lance().to_table(columns=self.META + ["machines", "vector"])
+        n = tab.num_rows
+        self.M = tab.column("vector").combine_chunks().values.to_numpy(zero_copy_only=False).astype(np.float32).reshape(n, -1)
+        self.cols = {c: tab.column(c).to_numpy(zero_copy_only=False) for c in self.META}
+        self.machines = tab.column("machines").to_pylist()
+        self.n = n
+
+    def search(self, q, f, limit):
+        import numpy as np
+        c = self.cols
+        if not hasattr(self, "_ts"):
+            self._ts, self._sid = c["ts"].astype(str), c["sid"].astype(str)
+        s = self.M @ np.asarray(q, dtype=np.float32)
+        mask = c["chars"] >= f.get("min_chars", vec.MIN_CHARS)
+        if f.get("lo"):
+            mask &= self._ts >= f["lo"]
+        if f.get("hi"):
+            mask &= self._ts <= f["hi"]
+        if f.get("role"):
+            mask &= c["role"] == f["role"]
+        if sid_prefix := f.get("sid_prefix"):
+            mask &= np.char.startswith(self._sid, sid_prefix)
+        if f.get("sids") is not None:
+            mask &= np.isin(self._sid, list(f["sids"]))
+        s = np.where(mask, s, -np.inf)
+        k = min(limit, int(mask.sum()))
+        if k <= 0:
+            return []
+        top = np.argpartition(-s, k - 1)[:k]
+        top = top[np.argsort(-s[top])]
+        out = []
+        for i in top:
+            r = {k2: (v.item() if hasattr(v, "item") else v) for k2, v in ((k2, c[k2][i]) for k2 in self.META)}
+            r["machines"] = self.machines[i]
+            r["_score"] = float(s[i])
+            out.append(r)
+        return out
+
+
+FILE = "vec_made_up_history.f32"   # beside conftest.vec_table's table
+
+
+@pytest.fixture(params=["file", "memory"])
+def held(request, monkeypatch):
+    """A test in both ways to hold the vectors, read in several blocks."""
+    monkeypatch.setattr(vec, "FILE_MIN", 0 if request.param == "file" else 10**15)
+    monkeypatch.setattr(vec, "BLOCK", 300)
+    return request.param
+
+
+def random_filter(rng, rows):
+    sids, times = sorted({r["sid"] or "None" for r in rows}), sorted({r["ts"] or "None" for r in rows})
+    edge = lambda: rng.choice([None, "", "0", "2026-10", "2026-10-03", "2026-10-03T12", "9999", "N", "None", "None "] + rng.sample(times, 12))
+    f = {}
+    if rng.random() < 0.5:
+        f["lo"] = edge()
+    if rng.random() < 0.5:
+        f["hi"] = edge()
+    if rng.random() < 0.4:
+        f["role"] = rng.choice(["user", "assistant", "note", "nobody", "None", "", None])
+    if rng.random() < 0.3:
+        s = rng.choice(sids)
+        f["sid_prefix"] = rng.choice([s, s[:1], s[:2], s + "x", "agent-", "N", "", None])
+    if rng.random() < 0.4:
+        f["sids"] = rng.choice([set(), {"nobody"}, {rng.choice(sids)}, {"None", rng.choice(sids)}, set(rng.sample(sids, 50)) | {"nobody"}, None])
+    if rng.random() < 0.7:
+        f["min_chars"] = rng.choice([0, 0, 1, 100, 270, 271])
+    return f
+
+
+def test_the_rows_and_scores_are_the_same_as_before(held, tmp_path):
+    rows = made_up(2000)
+    table = vec_table(tmp_path, rows)
+    old, new = OldMatrix(table), vec.Matrix(table)
+    assert (held == "file") == os.path.exists(tmp_path / FILE) == isinstance(new.M.base, np.memmap)
+    assert new.M.dtype == np.float32 and np.array_equal(new.M, old.M)
+    rng, sizes = random.Random(4), []
+    for _ in range(400):
+        q, f, limit = [rng.randint(-2, 2) for _ in range(16)], random_filter(rng, rows), rng.choice([0, 1, 5, 40, 40, 300, 5000])
+        want, got = old.search(q, f, limit), new.search(q, f, limit)
+        assert json.dumps(got) == json.dumps(want), (f, limit)   # the order, the types and the keys' order too
+        sizes.append(len(want))
+    assert sizes.count(0) > 40 and sum(0 < x < 40 for x in sizes) > 100 and max(sizes) == 2000   # the filters were neither all empty nor all open
+
+
+def test_real_numbers_score_the_same_too(held, tmp_path):
+    """Unit vectors as a model gives them, 768 wide: every score is the one the old matmul gave, to the last bit."""
+    rng = np.random.default_rng(6)
+    rows = made_up(700)
+    for r in rows:
+        v = rng.normal(size=768)
+        r["vector"] = v / np.linalg.norm(v)
+    table = vec_table(tmp_path, rows)
+    old, new = OldMatrix(table), vec.Matrix(table)
+    for i in range(20):
+        q, f = old.M[i * 30].tolist(), {"min_chars": 0, **({"role": "user"} if i % 2 else {})}
+        assert new.search(q, f, 50) == old.search(q, f, 50)
+
+
+def test_the_file_is_written_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(vec, "BLOCK", 300)
+    table = vec_table(tmp_path, made_up(1000))
+    size = 1000 * 16 * 4
+    monkeypatch.setattr(vec, "FILE_MIN", size + 1)
+    vec.Matrix(table)
+    assert not os.path.exists(tmp_path / FILE)                            # below the line: memory only
+    monkeypatch.setattr(vec, "FILE_MIN", size)
+    first = vec.Matrix(table)
+    was = os.stat(tmp_path / FILE)
+    assert was.st_size == size and np.array_equal(np.fromfile(tmp_path / FILE, dtype=np.float32).reshape(1000, 16), OldMatrix(table).M)
+    assert sorted(os.listdir(tmp_path)) == [FILE, "vec_made_up_history.lance"]   # the temporary file is gone
+    assert not first.M.flags.writeable
+    monkeypatch.setattr(vec.Matrix, "_blocks", lambda self: pytest.fail("the vectors were read from the table again"))
+    again = vec.Matrix(table)
+    now = os.stat(tmp_path / FILE)
+    assert (now.st_ino, now.st_mtime_ns) == (was.st_ino, was.st_mtime_ns) and np.array_equal(again.M, first.M)
+
+
+def test_the_vectors_are_read_block_by_block(held, tmp_path, monkeypatch):
+    """A scan of the whole column holds all of it, whatever batch size it is asked for: 870 MB for 369 MB of vectors (measured 2026-12-24)."""
+    import lance
+    table, asked, scan = vec_table(tmp_path, made_up(1000)), [], lance.LanceDataset.to_batches
+    monkeypatch.setattr(lance.LanceDataset, "to_batches", lambda self, **kw: asked.append(kw) or scan(self, **kw))
+    vec.Matrix(table)
+    assert [(kw["offset"], kw["limit"]) for kw in asked if "vector" in kw["columns"]] == [(0, 300), (300, 300), (600, 300), (900, 300)]
+
+
+def test_what_a_stopped_server_left_is_not_used(tmp_path, monkeypatch):
+    """A file of another size is written again. A temporary file is never read, whole or not; it is removed when the process that wrote it is gone."""
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    table = vec_table(tmp_path, made_up(1000))
+    want = OldMatrix(table).M
+    dead, alive = (str(tmp_path / FILE.replace(".f32", f".{pid}.tmp.f32")) for pid in (2**22 + 1, os.getppid()))   # past the highest pid of macOS and Linux
+    own = str(tmp_path / FILE.replace(".f32", f".{os.getpid()}.tmp.f32"))   # in a container every start has the same pid
+    for p in (dead, alive, own):
+        np.zeros(1000 * 16 + 7, dtype=np.float32).tofile(p)
+    (tmp_path / FILE).write_bytes(b"\0" * (1000 * 16 * 4 - 4))
+    assert np.array_equal(vec.Matrix(table).M, want)
+    assert os.path.getsize(tmp_path / FILE) == 1000 * 16 * 4
+    assert [os.path.exists(p) for p in (dead, alive, own)] == [False, True, False]
+
+
+@pytest.mark.parametrize("why", ["read-only folder", "little disk", "the disk fills up"])
+def test_without_a_file_the_vectors_are_in_memory(why, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    monkeypatch.setattr(vec, "BLOCK", 300)
+    table = vec_table(tmp_path, made_up(1000))
+    size, blocks = 1000 * 16 * 4, vec.Matrix._blocks
+    if why == "read-only folder":
+        if os.geteuid() == 0:
+            pytest.skip("root writes anywhere")
+        os.chmod(tmp_path, 0o555)
+    elif why == "little disk":
+        monkeypatch.setattr(vec.shutil, "disk_usage", lambda p: SimpleNamespace(free=2 * size - 1))
+    else:
+        def full(self):
+            monkeypatch.setattr(vec.Matrix, "_blocks", blocks)   # the next reader gets them all
+            yield next(blocks(self))
+            raise OSError(28, "No space left on device")
+        monkeypatch.setattr(vec.Matrix, "_blocks", full)
+    try:
+        m = vec.Matrix(table)
+    finally:
+        os.chmod(tmp_path, 0o755)
+    assert np.array_equal(m.M, OldMatrix(table).M) and not isinstance(m.M.base, np.memmap)
+    assert os.listdir(tmp_path) == ["vec_made_up_history.lance"]
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and err.startswith("relic5: vec_made_up_history.lance: 0.0 GB of vectors are held in memory, no file for them: ")
+    monkeypatch.setattr(vec.shutil, "disk_usage", lambda p: SimpleNamespace(free=2 * size))
+    vec.Matrix(table)
+    assert os.path.exists(tmp_path / FILE) and not capsys.readouterr().err   # room again: the file is written
+
+
+def test_rows_by_number_come_in_the_order_asked(tmp_path):
+    rows = made_up(1000)
+    m = vec.Matrix(vec_table(tmp_path, rows))
+    at = [999, 3, 500, 3, 0, 998, 3]
+    got = m.rows(at)
+    assert [r["uid"] for r in got] == [rows[i]["uid"] for i in at] and list(got[0]) == [*m.META, "machines"]
+    assert got == [{c: rows[i].get(c) for c in [*m.META, "machines"]} for i in at]
+    assert m.rows(np.asarray(at), ["machines", "sid"]) == [{"machines": rows[i]["machines"], "sid": rows[i]["sid"]} for i in at]
+    assert m.rows([]) == []
+
+
+def test_a_uid_is_found_and_an_unknown_one_is_not(tmp_path, monkeypatch):
+    rows = made_up(1000)
+    table = vec_table(tmp_path, rows)
+    where = {r["uid"]: i for i, r in enumerate(rows)}
+    asked = [rows[7]["uid"], "nobody", rows[999]["uid"], "", rows[0]["uid"], rows[7]["uid"]]
+    want = {rows[i]["uid"]: i for i in (7, 999, 0)}
+    m = vec.Matrix(table)
+    assert m.find(asked) == want and list(m.find(asked)) == list(want)     # in the order asked
+    assert m.find(list(where)) == where and m.find([]) == {} and m.find(["nobody"]) == {}
+    monkeypatch.setattr(vec, "hash", lambda s: len(s) % 2, raising=False)   # two hashes for 1,000 uids
+    m = vec.Matrix(table)
+    assert m.find(asked) == want and m.find(["nobody", "nobody else"]) == {}
+
+
+def test_searches_and_lookups_in_several_threads(held, tmp_path):
+    rows = made_up(2000)
+    table = vec_table(tmp_path, rows)
+    old, new, rng = OldMatrix(table), vec.Matrix(table), random.Random(8)
+    asked = [([rng.randint(-2, 2) for _ in range(16)], random_filter(rng, rows), rng.choice([5, 40, 300])) for _ in range(120)]
+    want = [old.search(*a) for a in asked]
+    uids = [[rows[rng.randrange(2000)]["uid"], "nobody"] for _ in asked]
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(lambda x: (new.search(*x[0]), new.find(x[1])), zip(asked, uids)))
+    assert [g for g, _ in got] == want
+    assert all(rows[f[u[0]]]["uid"] == u[0] and len(f) == 1 for u, (_, f) in zip(uids, got))
+
+
+def test_the_file_goes_with_its_generation(tmp_path, monkeypatch):
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    gens = [f"20261224-00000{i}-1" for i in range(5)]
+    for i, g in enumerate(gens):
+        vec.Matrix(vec_table(tmp_path / g, made_up(20)))
+        os.utime(tmp_path / g, (i + 1, i + 1))
+    fts._prune(str(tmp_path), {"vec_made_up_history": f"{gens[0]}/vec_made_up_history.lance"})
+    assert sorted(glob.glob("*/*.f32", root_dir=tmp_path)) == [f"{g}/{FILE}" for g in (gens[0], *gens[2:])]   # the published one and the newest three
+
+
+def test_a_hub_answers_the_same_from_the_file(withvec, monkeypatch):
+    root, _, _ = withvec
+    ask = lambda: [Relic5(root, duckdb.connect()).search("x", vector=unit(v), **kw)["hits"] for v in ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+                   for kw in ({}, {"min_chars": 20}, {"session": "s1"}, {"role": "assistant"}, {"until": "2026-09-30"}, {"sort": "newest"})]
+    want = ask()
+    assert any(want) and not glob.glob(f"{root}/index/_search/*/*.f32")
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    assert json.dumps(ask()) == json.dumps(want)
+    assert {os.path.basename(p) for p in glob.glob(f"{root}/index/_search/*/*.f32")} == {f"vec_{vec.slug(M)}_{part}.f32" for part in ("open", "history")}
+
+
+def test_a_copy_of_the_store_leaves_the_file_out(withvec, tmp_path_factory, monkeypatch):
+    """Every server writes its own. A mirror only grows, so it would keep one per history generation, 4 GB each, and a hub on a bucket would fetch them all."""
+    from relic5 import mirror, store as rfs
+    root, _, _ = withvec
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    assert Relic5(root, duckdb.connect()).search("x", vector=unit([1.0, 0.0, 0.0]))["hits"]
+    mine = glob.glob(f"{root}/index/_search/*/*.f32")
+    dst = str(tmp_path_factory.mktemp("mirror"))
+    out = mirror.copy(root, dst)
+    assert mine and out["files"] and not out["errors"] and not glob.glob(f"{dst}/**/*.f32", recursive=True)
+    check = mirror.verify(root, dst)
+    assert check["ok"] and check["behind"] == 0
+    shutil.copy(mine[0], mine[0].replace(root, dst, 1))        # one that got there all the same is not fetched
+    monkeypatch.setenv("RELIC5_CACHE", str(tmp_path_factory.mktemp("cache")))
+    monkeypatch.setattr(rfs, "is_s3", lambda p: str(p) == dst)   # the mirror plays the bucket
+    assert fts.seed_local(dst, log=lambda m: None) > 0
+    here = fts.search_dir(dst)
+    assert not here.startswith(dst) and fts.current(dst) and not glob.glob(f"{here}/**/*.f32", recursive=True)

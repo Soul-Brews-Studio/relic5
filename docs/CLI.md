@@ -32,8 +32,15 @@ itself again.
 
 `relic5 serve` keeps the whole store warm: the DuckDB buffer (up to its `--duck-mem` cap), the open search tables, the
 Map and Knowledge map, the page caches. Most of its memory goes to that warm state, mostly the Map (measured on a copy
-of a full store: ~0.7 GB after searches, sessions and status, then ~8.9 GB once the Map was built). One machine's own
-searches do not need any of it.
+of a full store before #415: ~0.7 GB after searches, sessions and status, then ~8.9 GB once the Map was built, most of
+it every vector and every text). One machine's own searches do not need any of it.
+
+Semantic search and the Map read every vector. Since #415 a table with 1 GB of vectors or more (325,000 chunks) is not
+held in memory: on first use the server writes its vectors to a `.f32` file beside the table and maps it, and the system
+drops those pages when it needs the memory. The file is as big as the vectors, it is only written when twice that is
+free on the disk, and it goes away with its index generation. `RELIC5_VEC_FILE_MIN` (bytes, default 1000000000) moves
+the line; a very large number keeps all of them in memory. `ps` counts the mapped pages in RSS: on a Mac, `footprint
+<pid>` shows what the server really holds.
 
 | you want | you need |
 |---|---|
