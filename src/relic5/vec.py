@@ -42,6 +42,7 @@ BUILD_MIN = int(os.environ.get("RELIC5_VEC_BUILD_MIN", "1"))     # what goes in 
 # rows of 768. The open month is rebuilt after every embed: as long as it is smaller, it is not written to disk each time.
 FILE_MIN = int(os.environ.get("RELIC5_VEC_FILE_MIN", "1000000000"))
 BLOCK = 8192   # rows of vectors read from Lance at a time: 25 MB
+READ = 2048    # rows read from the file at a time, when a search reads it (Matrix._scores): 6 MB, which a processor's cache holds
 
 
 class VecFilter(TypedDict, total=False):
@@ -266,6 +267,7 @@ class Matrix:
         self.ds: Any = table.to_lance()
         self.n: int = self.ds.count_rows()
         self.dim: int = self.ds.schema.field("vector").type.list_size
+        self.path: str | None = None   # the file of the vectors, when they are mapped from one
         self.M: NDArray[np.float32] = self._vectors()
         self.chars: NDArray[np.int32] = self.ds.to_table(columns=["chars"]).column(0).cast("int32").to_numpy()
         self.values: dict[str, Any] = {}                # role, sid and ts: the values that occur, sorted,
@@ -283,7 +285,10 @@ class Matrix:
         size = self.n * self.dim * 4
         if size >= max(FILE_MIN, 1):   # an empty file cannot be mapped
             try:
-                return np.asarray(np.memmap(self._file(size), dtype=np.float32, mode="r", shape=(self.n, self.dim)))
+                path = self._file(size)
+                mapped = np.asarray(np.memmap(path, dtype=np.float32, mode="r", shape=(self.n, self.dim)))
+                self.path = path
+                return mapped
             except OSError as ex:
                 print(f"relic5: {os.path.basename(self.ds.uri)}: {size / 1e9:.1f} GB of vectors are held in memory, no file for them: {ex}", file=sys.stderr)
         out = np.empty((self.n, self.dim), dtype=np.float32)
@@ -291,6 +296,32 @@ class Matrix:
         for v in self._blocks():
             out[at:at + len(v)] = v
             at += len(v)
+        return out
+
+    def _in_memory(self) -> bool:
+        """Is all of the mapped file in memory at the moment? Asked of 256 of its pages, evenly spread: 0.4 ms."""
+        import ctypes, mmap
+        import numpy as np
+        ask, page, state = ctypes.CDLL(None).mincore, mmap.PAGESIZE, ctypes.c_char()
+        return all(ask(ctypes.c_void_p(self.M.ctypes.data + int(i) * page), ctypes.c_size_t(page), ctypes.byref(state)) == 0 and state.value[0] & 1
+                   for i in np.linspace(0, (self.M.nbytes - 1) // page, 256))
+
+    def _scores(self, q: "NDArray[np.float32]") -> "NDArray[np.float32]":
+        """Every row's product with q. After a start, or when something else needed the memory, the system has dropped pages of the file. A matmul
+        gets them back one by one, and while memory is short each search does so anew: 4 to 11 s for 4 GB. Read in order it is 1.2 s (measured 2026-12-24)."""
+        import numpy as np
+        if self.path is None or self._in_memory():
+            return self.M @ q
+        out, buf = np.empty(self.n, dtype=np.float32), np.empty((READ, self.dim), dtype=np.float32)
+        try:
+            with open(self.path, "rb") as fh:
+                for at in range(0, self.n, READ):
+                    rows = buf[:self.n - at]
+                    if fh.readinto(rows) != rows.nbytes:
+                        raise OSError(f"{self.path} is too short")
+                    out[at:at + READ] = rows @ q
+        except OSError:   # its generation is gone by now, and somebody still searches in it: what is mapped stays
+            return self.M @ q
         return out
 
     def _file(self, size: int) -> str:
@@ -400,7 +431,7 @@ class Matrix:
         k = min(limit, int(mask.sum()))
         if k <= 0:
             return []
-        s = np.where(mask, self.M @ np.asarray(q, dtype=np.float32), -np.inf)
+        s = np.where(mask, self._scores(np.asarray(q, dtype=np.float32)), -np.inf)
         top = np.argpartition(-s, k - 1)[:k]
         top = top[np.argsort(-s[top])]
         out = self.rows(top)

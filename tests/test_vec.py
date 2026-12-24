@@ -270,11 +270,14 @@ class OldMatrix:
 FILE = "vec_made_up_history.f32"   # beside conftest.vec_table's table
 
 
-@pytest.fixture(params=["file", "memory"])
+@pytest.fixture(params=["file", "memory", "dropped"])
 def held(request, monkeypatch):
-    """A test in both ways to hold the vectors, read in several blocks."""
-    monkeypatch.setattr(vec, "FILE_MIN", 0 if request.param == "file" else 10**15)
+    """A test in every way to hold the vectors, read in several blocks. dropped: the system has taken the file's pages out of the memory."""
+    monkeypatch.setattr(vec, "FILE_MIN", 10**15 if request.param == "memory" else 0)
     monkeypatch.setattr(vec, "BLOCK", 300)
+    if request.param == "dropped":
+        monkeypatch.setattr(vec, "READ", 300)
+        monkeypatch.setattr(vec.Matrix, "_in_memory", lambda self: False)
     return request.param
 
 
@@ -302,7 +305,7 @@ def test_the_rows_and_scores_are_the_same_as_before(held, tmp_path):
     rows = made_up(2000)
     table = vec_table(tmp_path, rows)
     old, new = OldMatrix(table), vec.Matrix(table)
-    assert (held == "file") == os.path.exists(tmp_path / FILE) == isinstance(new.M.base, np.memmap)
+    assert (held != "memory") == os.path.exists(tmp_path / FILE) == isinstance(new.M.base, np.memmap)
     assert new.M.dtype == np.float32 and np.array_equal(new.M, old.M)
     rng, sizes = random.Random(4), []
     for _ in range(400):
@@ -313,8 +316,9 @@ def test_the_rows_and_scores_are_the_same_as_before(held, tmp_path):
     assert sizes.count(0) > 40 and sum(0 < x < 40 for x in sizes) > 100 and max(sizes) == 2000   # the filters were neither all empty nor all open
 
 
-def test_real_numbers_score_the_same_too(held, tmp_path):
+def test_real_numbers_score_the_same_too(held, tmp_path, monkeypatch):
     """Unit vectors as a model gives them, 768 wide: every score is the one the old matmul gave, to the last bit."""
+    monkeypatch.setattr(vec, "READ", 2048)   # all rows in one piece, as in the old one: where a piece ends, the last bit may differ
     rng = np.random.default_rng(6)
     rows = made_up(700)
     for r in rows:
@@ -344,6 +348,38 @@ def test_the_file_is_written_once(tmp_path, monkeypatch):
     again = vec.Matrix(table)
     now = os.stat(tmp_path / FILE)
     assert (now.st_ino, now.st_mtime_ns) == (was.st_ino, was.st_mtime_ns) and np.array_equal(again.M, first.M)
+
+
+def test_a_search_reads_the_file_only_when_pages_of_it_are_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(vec, "FILE_MIN", 0)
+    monkeypatch.setattr(vec, "READ", 300)
+    table = vec_table(tmp_path, made_up(1000))
+    mx, opened, real = vec.Matrix(table), [], open
+    monkeypatch.setattr(vec, "open", lambda p, *a, **kw: opened.append(p) or real(p, *a, **kw), raising=False)
+    ask = lambda m=mx, **f: m.search([1.0] * 16, {"min_chars": 0, **f}, 5)
+    assert np.isfinite(mx.M).all() and mx._in_memory()                          # somebody has just read all of it
+    first = ask()
+    assert len(first) == 5 and opened == []
+    monkeypatch.setattr(vec.Matrix, "_in_memory", lambda self: False)
+    assert ask(role="nobody") == [] and opened == []                            # no row passes: nothing to read
+    assert ask() == first and opened == [str(tmp_path / FILE)]
+    os.truncate(shutil.copy(mx.path, tmp_path / "short"), 4000)
+    mx.path = str(tmp_path / "short")
+    assert ask() == first                                                       # what is mapped is whole
+    os.remove(mx.path)                                                          # its generation is gone, and somebody still searches in it
+    assert ask() == first and len(opened) == 3
+    monkeypatch.setattr(vec, "FILE_MIN", 10**15)
+    assert ask(vec.Matrix(table)) == first and len(opened) == 3
+
+
+def test_pages_that_nobody_has_read_are_not_in_memory(tmp_path):
+    """The system is asked, and a file with nothing written in it yet has no page there."""
+    p = tmp_path / "hole"
+    p.touch()
+    os.truncate(p, 64 << 20)
+    mx = SimpleNamespace(M=np.asarray(np.memmap(p, dtype=np.float32, mode="r")))
+    assert not vec.Matrix._in_memory(mx)
+    assert not mx.M.any() and vec.Matrix._in_memory(mx)
 
 
 def test_the_vectors_are_read_block_by_block(held, tmp_path, monkeypatch):
