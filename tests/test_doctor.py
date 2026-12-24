@@ -81,7 +81,7 @@ def test_an_older_hub_gets_the_same_rule():
 
 def test_one_thing_is_said_once():
     """The hub's warning about the backup or the disk is not a second problem beside the check that already says it."""
-    late, full = "last backup 37 h ago, at 2026-12-21T20:52:50Z (should run nightly)", "disk: only 11.9% (29 GB) free on m6 (...)"
+    late, full = "last backup 37 h ago, at 2026-12-21T20:52:50Z (made by hand: bin/relic5-backup on m5)", "disk: only 11.9% (29 GB) free on m6 (...)"
     lost = "machine mba: no meta/sessions.parquet (sessions and repo filters miss it)"
     s = status(backup={"at": "x", "age_s": 37 * 3600, "host": "m5"}, store={"disk": {"free": 29e9, "free_pct": 11.9}}, warnings=[late, full, lost])
     cs = doctor.checks(s, "m5")

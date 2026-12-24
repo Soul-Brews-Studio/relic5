@@ -1,6 +1,7 @@
 # Backup and restore
 
-The hub's data lives on one machine, white (`~/relic5`). m5 pulls a snapshot of it every night.
+The hub's data lives on one machine (`~/relic5`). m5 pulls a snapshot of it when somebody runs `bin/relic5-backup` there: the
+nightly job is off since 2026-10-26, like every other autostart. The hub warns when the newest snapshot is older than 36 hours.
 
 ## What a snapshot holds
 
@@ -17,7 +18,7 @@ The hub's data lives on one machine, white (`~/relic5`). m5 pulls a snapshot of 
 Not kept: `index/` (the month manifests and BM25 tables, rebuilt from `parts/` by `relic5 index`) and `app/` (git).
 
 Snapshots are `~/relic5-backup/white/<UTC yyyymmdd-hhmmss>/` on m5, `latest` points at the newest. Each one
-hardlinks the files that did not change since the previous one, so a night costs only what changed. The newest 14
+hardlinks the files that did not change since the previous one, so a snapshot costs only what changed. The newest 14
 are kept (`RELIC5_BACKUP_KEEP`). The directories are 700.
 
 ## The offsite copy (black RustFS)

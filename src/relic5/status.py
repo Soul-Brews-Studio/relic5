@@ -36,7 +36,7 @@ def hub_machine() -> str:
     return _HUB_MACHINE[0] if _HUB_MACHINE else socket.gethostname().split(".")[0]
 
 
-BACKUP_STALE_S = 36 * 3600   # nightly, plus a day of slack (relic4-scan, 2026-10-24)
+BACKUP_STALE_S = 36 * 3600   # the offsite copy runs nightly; a backup is made by hand since 2026-10-26, and 36 h without one is worth a line
 
 
 def last_backup(evs: list[JobEvent], now: _datetime | None = None, verb: str = "backup") -> Json:
@@ -187,7 +187,7 @@ def status(root: str, now: _datetime | None = None) -> Json:
     elif backup["at"] is None:
         warnings.append("no backup yet (bin/relic5-backup on m5 pulls one; see docs/RESTORE.md)")
     elif backup["age_s"] is not None and backup["age_s"] > BACKUP_STALE_S:
-        warnings.append(f"last backup {backup['age_s'] // 3600} h ago, at {backup['at']} (should run nightly)")
+        warnings.append(f"last backup {backup['age_s'] // 3600} h ago, at {backup['at']} (made by hand: bin/relic5-backup on m5)")
     vp = os.path.join(search_dir(p.root), "vectors.json")
     vs = rfs.read_json(vp) if rfs.exists(vp) else {"at": None, "models": {}}
     vectors = {"at": vs["at"], "pending": sum(v["pending"] for w in vs["models"].values() for v in w.values()) if vs["models"] else rows["text"],

@@ -88,7 +88,8 @@ def test_last_backup_and_its_warning(root):
     with open(os.path.join(root, "logs/jobs.jsonl"), "a") as f:
         f.write(json.dumps(ev(datetime.now(timezone.utc) - timedelta(hours=40))) + "\n")
     s = status(root)
-    assert s["backup"]["at"] and any(w.startswith("last backup 40 h ago") for w in s["warnings"])
+    late = [w for w in s["warnings"] if w.startswith("last backup 40 h ago")]
+    assert s["backup"]["at"] and len(late) == 1 and "made by hand" in late[0] and "nightly" not in late[0]   # no timer makes one
     assert s["offsite"]["at"] is None and not any("offsite" in w for w in s["warnings"])   # none yet: no warning
     with open(os.path.join(root, "logs/jobs.jsonl"), "a") as f:
         f.write(json.dumps(ev(datetime.now(timezone.utc) - timedelta(hours=50), verb="offsite")) + "\n")
