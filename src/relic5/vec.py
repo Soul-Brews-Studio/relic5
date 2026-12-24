@@ -218,11 +218,13 @@ def pieces(con: "duckdb.DuckDBPyConnection", parts: Parts, root: str, model: str
     # in a look-up each thread unpacks 300 MB of a large shard; one of them takes 2.8 s, two take 2.4 s
     con.execute("SET threads = least(current_setting('threads'), 2)")
     with con.cursor() as text, con.cursor() as look:   # the rows are still being read while their vectors are looked up
-        one = look.execute(f"SELECT len(vector) FROM {vectors} LIMIT 1").fetchone()
+        dim = 0   # not known before the first vector is there
         found = (b for when in spans(text, [p for _, mon, p in parts.files("text") if mon in months])
                  for b in text.execute(table_sql(parts, root, model, months, when) or "").to_arrow_reader(PIECE))
         for rows in _even(found, PIECE):
-            yield _with_vectors(look, vectors, rows, one[0] if one else 0)
+            done = _with_vectors(look, vectors, rows, dim)
+            dim = done.schema.field("vector").type.list_size
+            yield done
 
 
 def _even(batches: "Iterator[pa.RecordBatch]", size: int) -> "Iterator[pa.RecordBatch]":
@@ -242,19 +244,24 @@ def _even(batches: "Iterator[pa.RecordBatch]", size: int) -> "Iterator[pa.Record
 
 
 def _with_vectors(look: "duckdb.DuckDBPyConnection", vectors: str, rows: "pa.RecordBatch", dim: int) -> "pa.RecordBatch":
-    """Rows of table_sql and their vectors, as the vector table has them."""
+    """Rows of table_sql and their vectors, as the vector table has them. `dim`: their length, 0 for that of the first."""
     import numpy as np
     import pyarrow as pa
     out, found = np.empty((rows.num_rows, dim), dtype=np.float32), np.zeros(rows.num_rows, dtype=bool)
     look.register("piece", pa.table({"key": rows.column("key"), "nr": np.arange(rows.num_rows)}))
-    for b in look.execute(f"SELECT nr, vector::FLOAT[] AS vector FROM {vectors} JOIN piece USING (key)").to_arrow_reader(BLOCK):
+    # NULL or an empty list is no vector: another shard may have one for the key
+    for b in look.execute(f"SELECT nr, vector::FLOAT[] AS vector FROM {vectors} JOIN piece USING (key) WHERE len(vector) > 0").to_arrow_reader(BLOCK):
         nr, v = b.column(0).to_numpy(), b.column(1)
-        if (v.value_lengths().to_numpy(zero_copy_only=False) != dim).any():
+        sizes = v.value_lengths().to_numpy(zero_copy_only=False)
+        if not dim:
+            dim = int(sizes[0])
+            out = np.empty((rows.num_rows, dim), dtype=np.float32)
+        if (sizes != dim).any():
             raise ValueError(f"vectors of different lengths: {dim} and others")
         out[nr] = v.flatten().to_numpy().reshape(-1, dim)   # shards may overlap: one of a key's vectors, whichever comes last
         found[nr] = True
     if not found.all():
-        raise ValueError(f"{(~found).sum()} rows without their vector: a shard went away during the build")
+        raise ValueError(f"{(~found).sum()} rows without their vector: a shard went away during the build, or has none under their key")
     i = rows.schema.get_field_index("chars")   # the vector stands before it
     cols, names = list(rows.columns), list(rows.schema.names)
     cols.insert(i, pa.FixedSizeListArray.from_arrays(pa.array(out.reshape(-1)), dim))

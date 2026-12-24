@@ -52,13 +52,17 @@ def test_a_text_table_in_spans_is_the_whole_in_its_order(root, monkeypatch, span
                 for i, t in enumerate([*times, None, None]) for c in (0, 1) if (t or "undated")[:7] == month]
         write_parquet(os.path.join(root, f"parts/m5/text/{month}.parquet"), COLS, rows)
         write_parquet(os.path.join(root, f"parts/mba/text/{month}.parquet"), COLS, rows[::3])
-    write_parquet(os.path.join(root, "parts/m5/vault/notes.parquet"), [*COLS, "title"],
-                  [{**at(t, text=f"note {i}", msgkey=f"n{i}"), "title": "a note"} for i, t in enumerate(["", "2020-01-01", *times[::2], "it's late", None])])
+    notes = [{**at(t, text=f"note {i}", msgkey=f"n{i}"), "title": "a note"} for i, t in enumerate(["", "2020-01-01", *times[::2], "it's late", None])]
+    write_parquet(os.path.join(root, "parts/m5/vault/notes.parquet"), [*COLS, "title"], [*notes, {**notes[4], "msgkey": "empty on one", "text": ""}])
+    # the same notes on another machine, where every file has another time; one is longer there, and one is only there
+    write_parquet(os.path.join(root, "parts/mba/vault/notes.parquet"), [*COLS, "title"],
+                  [{**n, "ts": o["ts"], "ts_th": o["ts"], "text": "older " + n["text"]} for n, o in zip(notes, reversed(notes))]
+                  + [{**notes[3], "chunk": 1, "text": "more"}, {**notes[4], "msgkey": "only here"}, {**notes[20], "msgkey": "empty on one"}])
     monkeypatch.setattr(fts, "SPAN", span)
     con, parts = duckdb.connect(), Parts(root)
     months = [*parts.months(), "history"]
     want = con.execute(fts._select(parts, "prose", months, con)).fetchall()
-    assert [tuple(r.values()) for b in fts._rows(con, parts, "prose", months) for r in b.to_pylist()] == want and len(want) == 2 * 50 + 28
+    assert [tuple(r.values()) for b in fts._rows(con, parts, "prose", months) for r in b.to_pylist()] == want and len(want) == 2 * 50 + 28 + 3
     n = len(fts.spans(con, [p for fs in fts._files(parts, "prose", months).values() for p in fs]))
     assert {1: n == 3 * 2 * 4 + 3 + 1, 20_000: 3 < n < 12, 10**9: n == 2}[span]   # an hour is never cut, and the last span is for the rows without a time
     assert fts.spans(con, []) == [] and list(fts._rows(con, parts, "discord", months)) == []
@@ -107,6 +111,23 @@ def test_tables_nobody_reads_go_before_new_ones_come(root, monkeypatch):
     monkeypatch.setattr(fts, "_write", lambda *a: (seen.append(sorted(os.listdir(first))), real(*a))[1])
     assert push(4) == ["prose_open"] and seen == [left]
     assert Relic5(root, duckdb.connect()).search("mba")["hits"]
+
+
+@pytest.mark.parametrize("apart", [False, True])
+def test_an_index_that_may_be_coming_down_from_a_bucket_is_not_tidied_first(root, monkeypatch, apart):
+    """seed_local copies the generations first and current.json last: until then nobody knows which tables are read."""
+    con, sd = duckdb.connect(), root + "-cache" if apart else fts.search_dir(root)
+    Parts(root).index(con, log=lambda s: None)
+    monkeypatch.setattr(fts, "search_dir", lambda root: sd)
+    coming = [f"2026010{i}-000000-1" for i in range(1, 7)]
+    for g in coming:
+        os.makedirs(os.path.join(sd, g, "tools_history.lance"))
+    if apart:   # an older index is published there, and a newer one comes
+        with open(os.path.join(sd, "current.json"), "w") as f:
+            json.dump({"tools_history": f"{coming[0]}/tools_history.lance"}, f)
+    seen, real = [], fts._write
+    monkeypatch.setattr(fts, "_write", lambda *a: (seen.append([g for g in coming if os.path.isdir(os.path.join(sd, g))]), real(*a))[1])
+    assert fts.build(root, con, log=lambda s: None) and seen and all(s == coming for s in seen)
 
 
 def test_a_tables_duckdb_is_closed_before_its_text_index_is_made(root, monkeypatch):

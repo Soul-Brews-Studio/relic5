@@ -174,7 +174,8 @@ def _files(parts: Parts, layer: str, months: Collection[str]) -> dict[str, list[
 def spans(con: "duckdb.DuckDBPyConnection", files: list[str]) -> list[str]:
     """The rows of some parts, about SPAN bytes at a time, as conditions on their time: in turn they are all rows in their order.
     A fold needs no more than one of them, for the copies of a message have one time: its msgkey stands for one record
-    (docs/PARTS.md). All at once need 2.3 GB for 705,000 rows of tools, and more with every month (#426)."""
+    (docs/PARTS.md; the copies of a ψ note have not, see _select). All at once need 2.3 GB for 705,000 rows of tools, and
+    more with every month (#426)."""
     if not files:
         return []
     cuts, n = [], 0
@@ -201,9 +202,15 @@ def _select(parts: Parts, layer: str, months: Collection[str], con: "duckdb.Duck
         have = _columns(con, fs)
         home = (f"{HOME_SQL} AS home" if "src_path" in have else "NULL::VARCHAR AS home") + ", " + \
                ("src_agent AS agent" if "src_agent" in have else "NULL::VARCHAR AS agent")
-        srcs.append(f"""SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, msgkey, chunk, key,
+        machine = "regexp_extract(filename, '/parts/([^/]+)/', 1)"
+        src, at = f"read_parquet({sql_list(fs)}, union_by_name = true, filename = true)", when
+        if s == "vault":   # a note's msgkey is its path, and each machine's copy has the time of its own file: all go where the one that stays is
+            src += f""" SEMI JOIN (SELECT * FROM (SELECT msgkey, chunk, arg_min_null(ts, {machine}) AS ts FROM {src}
+                        WHERE text IS NOT NULL AND text <> '' GROUP BY 1, 2) WHERE {when}) USING (msgkey, chunk)"""
+            at = "TRUE"
+        srcs.append(f"""SELECT {machine} AS machine, msgkey, chunk, key,
             coalesce(month, substr(ts_th, 1, 7)) AS month, sid, ts, ts_th, role, engine, cat, '{layer}' AS layer, text, {title}, {home}
-            FROM read_parquet({sql_list(fs)}, union_by_name = true, filename = true) WHERE text IS NOT NULL AND text <> '' AND {when}{only}""")
+            FROM {src} WHERE text IS NOT NULL AND text <> '' AND {at}{only}""")
     if not srcs:
         return None
     u = " UNION ALL BY NAME ".join(srcs)
@@ -284,7 +291,10 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", log: Callable[[str], obje
                 plan[name] = ("vec:" + model, ms, sig)
     if not plan:
         return []
-    _prune(sd, current(root))   # before the new tables come: a small hub may have no room for both
+    # before the new tables come: a small hub may have no room for both. Not when the index stands apart from its store or
+    # has no current.json: it may just be coming down from a bucket (seed_local)
+    if sd == os.path.join(root, "index", "_search") and (published := current(root)):
+        _prune(sd, published)
     # UTC, always: the native venv and the container disagree on the local zone, and "newest" is by name
     gen = time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + f"-{os.getpid()}"   # unique even for two runs in one second
     gdir = os.path.join(sd, gen)

@@ -237,18 +237,35 @@ def test_a_look_up_has_two_threads_at_most(withvec, monkeypatch, threads):
     assert set(seen) == {min(threads, 2)} and con.execute("SELECT current_setting('threads')").fetchone() == (threads,)
 
 
-@pytest.mark.parametrize("rest, says", [(True, "without their vector"), (False, "the shards of .* went away")])
+@pytest.mark.parametrize("rest, says", [("[0.0, 0.0, 1.0]", "without their vector"), ("NULL", "without their vector"), ("", "the shards of .* went away")])
 def test_a_shard_that_goes_away_during_the_build_stops_it(withvec, monkeypatch, rest, says):
     root, _, have = withvec
     before = fts.current(root)
     if rest:
-        duckdb.execute(f"COPY (SELECT '{have[0]}' AS key, {unit([0.0, 0.0, 1.0])}::FLOAT[] AS vector) TO '{root}/vectors/{M}/z-one.parquet' (FORMAT parquet)")
+        duckdb.execute(f"COPY (SELECT '{have[0]}' AS key, {rest}::FLOAT[] AS vector) TO '{root}/vectors/{M}/z-one.parquet' (FORMAT parquet)")
     os.remove(os.path.join(root, "vectors", M, "seed-test.parquet"))
     monkeypatch.setattr(vec, "models", lambda root: [M])   # both read while it was still there
     monkeypatch.setattr(vec, "keys_sql", lambda *a: f"(SELECT unnest({have!r}) AS key)")
     with pytest.raises(Exception, match=says):
         fts.build(root, duckdb.connect(), log=lambda s: None, lane="vectors")
     assert fts.current(root) == before   # what was published stays
+
+
+@pytest.mark.parametrize("keys, vector", [("all", "NULL"), ("all", "[]"), ("nobody's", "[0.6, 0.8]")])
+@pytest.mark.parametrize("name", ["a-first", "z-last"])
+def test_what_is_no_vector_in_one_shard_does_not_matter_when_another_has_it(withvec, keys, vector, name):
+    """The length of the vectors was read from the first row of the first shard, whosever it was."""
+    import lancedb
+    root, _, have = withvec
+    table = f"vec_{vec.slug(M)}_open"
+
+    def rows():
+        gen, file = fts.current(root)[table].split("/")
+        return lancedb.connect(os.path.join(fts.search_dir(root), gen)).open_table(table).to_arrow().select(["key", "vector"]).to_pylist()
+    before = rows()
+    duckdb.execute(f"COPY (SELECT unnest({['nobody', *have] if keys == 'all' else ['nobody']!r}) AS key, {vector}::FLOAT[] AS vector) TO '{root}/vectors/{M}/{name}.parquet' (FORMAT parquet)")
+    assert table in fts.build(root, duckdb.connect(), log=lambda s: None, lane="vectors", force=True)
+    assert rows() == before and before
 
 
 @pytest.mark.parametrize("piece", [1, 5000])   # found in a later piece, while the table is being written; and in the first one
