@@ -65,6 +65,8 @@ the same model (same int8 recipe, one row) is what makes the Neural Engine worth
   exactly; mps found 7 queries the ANE vector missed and the ANE vector 4 that mps missed; of the 114 both found, 104
   kept the same rank, 4 ranked better on the ANE and 6 worse.
   If that is too many, put `mps` first: `[embed] query = ["mps"]` in `~/.config/relic5/config.toml`.
+- **An ANE service on another port or machine:** `[embed] ane_url = "http://127.0.0.1:11445"` in the same file (the default is
+  `http://127.0.0.1:11435`). `RELIC5_ANE_URL` wins over it, but only in a shell that has it.
 - **Memory of one MCP process:** with `mps`, every MCP process that has embedded a query holds the model on the GPU,
   1,193 MB of GPU memory each (on m5 at one moment: 4 of 24 relic5 MCP processes, 4,772 MB together). The batch-1 ANE
   package holds none.

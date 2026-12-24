@@ -133,6 +133,16 @@ fn mine(c: &Ctx) -> Vec<Option<i64>> {
         .collect()
 }
 
+/// The box's words on the vectors, from what `relic5 embed` said; a step that failed is never "nothing new".
+fn embedded(rc: i32, out: &str) -> String {
+    if rc != 0 {
+        return format!("embed FAILED rc={rc}");
+    }
+    out.lines().filter(|l| l.starts_with("embed: ")).last()
+        .map(|l| format!("embedded {}", l.trim_start_matches("embed: ").split(" -> ").next().unwrap_or("").trim()))
+        .unwrap_or_else(|| "embed: nothing new".into())
+}
+
 /// The sessions that stay on this machine (docs/IMPORT.md, "Keep a session at home"), as relic5-push counted them in its
 /// "skip list" line; None when there is no list.
 #[derive(Debug, PartialEq)]
@@ -329,10 +339,8 @@ pub fn main(args: &[String]) -> i32 {
     let mut emb = "embed skipped (battery)".to_string();
     if on_ac && crate::core::find().is_some() {
         let core = crate::core::find().unwrap();
-        let (_, out) = c.stage("embed", |c| run({ let mut x = c.cmd(core.to_str().unwrap_or("relic5-core")); x.args(["embed", "--limit", "20000"]); x }));
-        emb = out.lines().filter(|l| l.starts_with("embed: ")).last()
-            .map(|l| format!("embedded {}", l.trim_start_matches("embed: ").split(" -> ").next().unwrap_or("").trim()))
-            .unwrap_or_else(|| "embed: nothing new".into());
+        let (rc, out) = c.stage("embed", |c| run({ let mut x = c.cmd(core.to_str().unwrap_or("relic5-core")); x.args(["embed", "--limit", "20000"]); x }));
+        emb = embedded(rc, &out);
     } else if !on_ac && !cfg!(target_os = "macos") {
         emb = "embed skipped (not a Mac)".into();
     }
@@ -413,6 +421,13 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_embed_is_not_nothing_new() {
+        assert_eq!(embedded(0, "embed policy: increment 25: ane\nembed: 25 chunks on ane in 2s -> relic5/vectors/x.parquet\n"), "embedded 25 chunks on ane in 2s");
+        assert_eq!(embedded(0, ""), "embed: nothing new");
+        assert_eq!(embedded(1, "embed policy: increment 10: ane\nrelic5 embed: the ANE service does not answer\n"), "embed FAILED rc=1");
+    }
 
     #[test]
     fn index_runs_here_when_this_machine_is_the_hub() {

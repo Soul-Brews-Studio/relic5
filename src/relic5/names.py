@@ -90,13 +90,18 @@ def build(root: str, con: "duckdb.DuckDBPyConnection", parts: "Parts") -> int:
     if not fs:
         return 0
     from .parts import sql_list
-    rows = con.execute(f"""SELECT sid, arg_min(text, ts) AS first, min(ts) AS first_ts
+    rows = con.execute(f"""SELECT sid, arg_min(text, ts) AS first, min(ts)::VARCHAR AS first_ts
                            FROM read_parquet({sql_list(fs)}, union_by_name = true)
                            WHERE role = 'user' AND chunk = 0 AND sid IS NOT NULL GROUP BY sid""").fetchall()
     tt = titles(con, parts)
-    con.execute("CREATE OR REPLACE TEMP TABLE _names(sid VARCHAR, name VARCHAR, first_ts VARCHAR)")
-    if rows:       # a skip list can leave a hub without a word of a user
-        con.executemany("INSERT INTO _names VALUES (?, ?, ?)", [(s, tt.get(s) or name_of(t), f) for s, t, f in rows])
+    # one Arrow table, not executemany: that inserts row by row, 16.5 s for 94,467 sessions where this takes 0.1 s, half of
+    # an import's index step. The schema is said, so no row at all (a skip list can leave a hub without a word of a user) is fine
+    import pyarrow as pa
+    con.register("_named", pa.table({"sid": [s for s, _, _ in rows], "name": [tt.get(s) or name_of(t) for s, t, _ in rows],
+                                     "first_ts": [f for _, _, f in rows]},
+                                    schema=pa.schema([(c, pa.string()) for c in ("sid", "name", "first_ts")])))
+    con.execute("CREATE OR REPLACE TEMP TABLE _names AS SELECT * FROM _named")
+    con.unregister("_named")
     _write(con, "_names", path(root))
     build_homes(root, con, parts)
     return len(rows)
