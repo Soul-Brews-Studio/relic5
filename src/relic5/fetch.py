@@ -271,7 +271,7 @@ class Fetch:
                 time.sleep(float(os.environ.get("RELIC5_FETCH_PAUSE", "10")))
         raise Stop(f"{self.m} keeps pushing to that store: try later", 75)
 
-    def keep(self) -> None:
+    def keep(self) -> str:
         """The way back. Hard links: no copy, on any disk, and whole, for every push and fetch puts a new file in the place of the old."""
         kept = os.path.join(self.work, "before", self.job.removeprefix("push-"))
         os.makedirs(os.path.dirname(kept), exist_ok=True)
@@ -281,6 +281,7 @@ class Fetch:
             self.back = f"mv {q(self.target)} {q(kept + '.fetched')} && mv {q(kept)} {q(self.target)}"
         else:
             self.back = f"mv {q(self.target)} {q(kept + '.fetched')}"
+        return kept
 
     def put(self) -> None:
         for rel in sorted(files(self.stage), key=lambda f: (f == VERSIONS, f.split("/")[0] not in STREAMS, f)):   # parts, the rest, the push time
@@ -306,9 +307,11 @@ class Fetch:
         if self.dry or not came:
             return size
         self.say("progress")   # a new time: the index believes a start for 10 minutes only, and the copy may have taken them
-        if not quiet(was, self.here()):
+        kept = self.keep()
+        if not quiet(was, self.here()):   # last of all: keep() takes seconds for thousands of files
+            self.back = None
+            shutil.rmtree(kept, ignore_errors=True)
             raise Stop(f"{self.m} pushed to this hub itself meanwhile: nothing was put in", 75)
-        self.keep()
         self.put()
         return size
 

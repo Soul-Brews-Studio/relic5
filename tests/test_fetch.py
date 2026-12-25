@@ -244,6 +244,18 @@ def test_a_push_to_this_hub_during_the_copy_wins(two):
     assert "11:00" in (hub / "parts/mba/_versions.json").read_text() and not (hub / "parts/mba/tools").exists()
 
 
+def test_a_push_to_this_hub_after_the_copy_wins_too(two, monkeypatch):
+    """While the folder as it was is kept: seconds, for thousands of files."""
+    hub, old, _ = two
+    keep = F.Fetch.keep
+    monkeypatch.setattr(F.Fetch, "keep", lambda self: (keep(self), pushed(hub, "mba", "2026-12-25T11:00:00+0700"))[0])
+    f = F.Fetch(str(hub), F.Source(str(old)), "mba", False)
+    with pytest.raises(F.Stop, match="pushed to this hub itself"):
+        f.run()
+    assert "11:00" in (hub / "parts/mba/_versions.json").read_text() and not (hub / "parts/mba/tools").exists()
+    assert f.back is None and os.listdir(hub / "fetch/before") == []
+
+
 def test_a_long_job_log(two):
     """Old lines leave the end of the log that is read, and nobody pushed for that. Here the fetch's own lines moved them out: from the
     eighth one of a machine on, each stopped with "pushed to this hub itself"."""
