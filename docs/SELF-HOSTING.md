@@ -43,6 +43,7 @@ when that code path runs.
 | `RELIC5_S3_ENDPOINT`, `RELIC5_S3_REGION`, `RELIC5_S3_KEY` | S3 roots, `bin/relic5-offsite`, `bin/relic5-push` to an `s3://` hub | the owner's object store | your endpoint; unused on a disk-only hub |
 | `RELIC5_ROOT` | the hub and embedded reads | `~/relic5` | where your store is |
 | `RELIC5_TOKENS` | `relic5 serve` | `~/.config/relic5/tokens` | a 0600 file of `<machine> <token>` lines |
+| `RELIC5_DOORS` | `relic5 serve` | `open` | `token` when other people use the machine or the tailnet: nobody comes in without a token or a passkey |
 
 Fleet-specific on purpose, and safe to ignore: `deploy/hub-switch/` (moving the owner's hub between two of his
 machines), `deploy/launchd/`, `feeder/` (a macOS menu-bar app), `embed/hindsight-*`, `bin/relic5-month-recap`,
@@ -53,6 +54,17 @@ machines), `deploy/launchd/`, `feeder/` (a macOS menu-bar app), `embed/hindsight
 `relic5 serve` opens two tokenless doors (`src/relic5/doors.py`): loopback, and nodes of the tailnet that belong to
 the same login as the hub itself. Everyone else sends `Authorization: Bearer <token>`. Do not put a reverse proxy on
 the same box in front of the hub: every caller would arrive as 127.0.0.1 and walk in through the loopback door.
+
+**Do other people use this machine or this tailnet?** Then close both doors: start the hub with `RELIC5_DOORS=token`.
+Loopback does not say which account is calling, and the tailnet names the login a device is signed in with, not the
+person at it. With the doors closed:
+
+- Every machine needs a token, the hub's own included. On the hub: `relic5 token new <name>`; on the machine: a line
+  `<hub url> <token>` in `~/.config/relic5/token` (0600).
+- A browser signs in once with a token, then adds a passkey (Settings, Passkeys).
+- Tokens, OAuth clients and the memory limit are changed on the hub's command line only (`relic5 token …`): their pages
+  refuse a caller who came in with a token or a passkey.
+- The store itself is only as private as its folder: `chmod 700 ~/relic5`.
 
 ## A mirror hub on a second machine
 

@@ -11,8 +11,12 @@ uvicorn runs with proxy_headers=False):
 Both tokenless doors also need a Host header that names the hub (its tailnet name, short name, tailnet IP or
 loopback), so a web page in a browser cannot reach the hub by DNS rebinding (relic4's Host check, api.py PR #5).
 Honest limit: no password inside follow-rankine; anyone who joins that tailnet as Nat can read everything.
+
+RELIC5_DOORS=token closes both tokenless doors: nobody comes in without a token or a passkey, not from the hub's own
+machine and not from the owner's tailnet. It is for a hub whose machine or tailnet other people use too: loopback does
+not say which account is calling, and the tailnet names the login a device is signed in with, not the person at it.
 """
-import ipaddress, json, socket, subprocess, time
+import ipaddress, json, os, socket, subprocess, time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, TypedDict
 
@@ -23,6 +27,16 @@ LOOPBACK = {"127.0.0.1", "::1"}
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
 TTL = 300
 AGAIN = 30   # seconds between two questions, while tailscale does not say who this hub is, or who an address is
+MODES = ("open", "token")
+
+
+def mode() -> str:
+    """RELIC5_DOORS: `open` (the default: the two tokenless doors) or `token` (nobody without a token or a passkey). Another word stops
+    the start: a typing mistake must not leave a hub open that was meant to be closed."""
+    m = os.environ.get("RELIC5_DOORS", "").strip() or "open"
+    if m not in MODES:
+        raise SystemExit(f"relic5 serve: RELIC5_DOORS={m!r} is not one of: {', '.join(MODES)}")
+    return m
 
 
 class Whois(TypedDict):
@@ -60,7 +74,8 @@ class Doors:
         self.owner = owner
         self.names = {x.lower() for x in (names or set())} | {socket.gethostname().lower(), "localhost", "127.0.0.1", "::1"}
         self.cache: dict[str, tuple[float, Whois | None]] = {}
-        self.ask_at = 0.0 if enabled and (owner is None or names is None) else None   # None: it is known who this hub is
+        # None: it is known who this hub is. Closed doors ask too: a passkey belongs to the hub's name (api.py rp_of)
+        self.ask_at = 0.0 if owner is None or names is None else None
         self._ask()
 
     def _ask(self) -> None:
@@ -72,6 +87,11 @@ class Doors:
         self.ask_at = None if owner else time.monotonic() + AGAIN
         self.owner = self.owner or owner
         self.names |= {x.lower() for x in names}
+
+    def hub_names(self) -> set[str]:
+        """What this hub is called. Asks again while tailscale has not said it yet."""
+        self._ask()
+        return self.names
 
     def _whois(self, ip: str) -> Whois | None:
         hit = self.cache.get(ip)

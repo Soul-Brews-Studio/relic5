@@ -149,13 +149,15 @@ def serve(args: list[str]) -> None:
         root = mirror.config()["root"]
     hosts = _opt(args, "--host", os.environ.get("RELIC5_HOST") or "127.0.0.1").split(",")   # RELIC5_HOST: a container or unit sets it (#286)
     port = int(_opt(args, "--port", str(PORT)))
-    from .doors import Doors
+    from .doors import Doors, mode
     from .tokens import Tokens
-    T = Tokens()
+    T, doors = Tokens(), mode()
     from . import hubmem
     mem, src = hubmem.at_start(_opt(args, "--duck-mem"))
     print(f"relic5 serve: DuckDB memory_limit {mem} ({src})", flush=True)
-    app = make_app(root, T, Doors(T), duck_mem=mem)
+    app = make_app(root, T, Doors(T, enabled=doors == "open"), duck_mem=mem)
+    if doors == "token" and not T.list():
+        print("relic5 serve: RELIC5_DOORS=token and no token exists: nobody can come in until `relic5 token new <name>` on this machine", flush=True)
     socks = []
     binds = [(h, port) for h in hosts]
     if os.environ.get("RELIC5_SERVE_PORT"):   # tailscale serve's target: loopback only (api.py SERVE_PORT, doors.served)
@@ -165,7 +167,8 @@ def serve(args: list[str]) -> None:
         sk.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sk.bind((h, p))
         socks.append(sk)
-    print("relic5 serve: " + " · ".join(f"http://{h}:{port}" for h in hosts) + f"  root {root}  (token on every request)", flush=True)
+    print("relic5 serve: " + " · ".join(f"http://{h}:{port}" for h in hosts) + f"  root {root}  ("
+          + ("a token or a passkey on every request" if doors == "token" else "token, except from this machine and the owner's tailnet") + ")", flush=True)
     uvicorn.Server(uvicorn.Config(app, log_level="warning", proxy_headers=False)).run(sockets=socks)
 
 
