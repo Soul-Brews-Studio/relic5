@@ -21,6 +21,7 @@ class JobEvent(TypedDict, total=False):
     unit: str | None
     who: Json
     run: str
+    since: str   # added by jobs.read: when the job began
 
 
 class MemoryRow(TypedDict):

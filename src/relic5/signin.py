@@ -24,8 +24,10 @@ def csp(nonce: str) -> str:
 
 
 def headers(nonce: str) -> dict[str, str]:
+    """same-origin, not no-referrer: with that one a browser posts the form with `Origin: null`, also to its own site, and
+    /login refuses it (#464). Other sites still learn nothing."""
     return {"cache-control": "no-store", "content-security-policy": csp(nonce), "x-frame-options": "DENY",
-            "x-content-type-options": "nosniff", "referrer-policy": "no-referrer"}
+            "x-content-type-options": "nosniff", "referrer-policy": "same-origin"}
 
 
 SCRIPT = r"""
@@ -86,7 +88,7 @@ button.alt{background:transparent;color:#64b5f6;border:1px solid #64b5f6} button
 def page(nonce: str, nxt: str = "/", error: str = "") -> str:
     e = html.escape
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Sign in to relic5</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="referrer" content="same-origin"><title>Sign in to relic5</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style nonce="{nonce}">{STYLE}</style></head><body data-next="{e(nxt)}"><main>
 <h1>Sign in to relic5</h1>
 <p>This hub holds every machine's Claude Code and Codex history. Sign in with one of its tokens or a passkey.</p>
@@ -105,8 +107,13 @@ def nonce() -> str:
     return secrets.token_urlsafe(16)
 
 
+def reads_html(accept: str) -> bool:
+    """A browser going to a page or posting a form names text/html; fetch(), curl and API clients do not."""
+    return "text/html" in accept.lower()
+
+
 def wants_html(method: str, path: str, accept: str) -> bool:
     """A browser opening a page: GET, Accept names text/html, and not the API or MCP (they keep the JSON 401)."""
-    return method == "GET" and "text/html" in accept.lower() and not path.startswith("/api/") and path != "/mcp" \
+    return method == "GET" and reads_html(accept) and not path.startswith("/api/") and path != "/mcp" \
         and not path.startswith("/mcp/")
 

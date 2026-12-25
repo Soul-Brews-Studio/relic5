@@ -8,8 +8,8 @@ tailnet too (`RELIC5_DOORS=token`, [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md#w
 It ran on white until 2026-11-13, then on m5, and from 2026-12-18 on ARRA's Mac mini (`mac-mini--arra.tail29c2c7.ts.net`).
 **In notes from before 2026-12-25 "m6" is ARRA's Mac**; its sessions are the machine `arram6`. m5 still answers with a
 copy that ends on 2026-12-18. A machine finds the hub in `~/.config/relic5/hub-url` (reads) and `~/.config/relic5/hub-ssh`
-(push, index): `just hub-switch nat@m6.follow-rankine.ts.net apply` writes both. With no hub-url file the
-clients still fall back to m5's address (`DEFAULT_URL` in `src/relic5/client.py` and `cli/src/hub.rs`).
+(push, index): `just hub-switch nat@m6.follow-rankine.ts.net apply` writes both. No hub is built in (#466): with no
+hub-url file a store on the machine answers, or the command stops and says what to write.
 
 ```
  m5 / mba / …                                         m6 (m6.follow-rankine.ts.net, tailscale)
@@ -36,6 +36,7 @@ Not on the owner's tailnet? Start at [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md
 | `src/relic5/rules.py` | `relic_rule {phrase, forbids}` (issue #269): one rule's chain from what the hub holds. The memory notes about it (key word in title or first paragraph), oldest first, as candidates until #270 binds them. The config sections that carry it, dated by heading or seen since. Whether each restatement was reachable then and now, over the config files that load at its cwd, walked up the real parent chain. With `forbids`, every memory note, config section of the fleet's own repos and git commit that names a retired thing as a place in use after that term's own retirement date, each with its reason, and acknowledged when the note marks itself superseded. The search chains that dug for it. Read-only. Live: `bin/relic5-rule-check` | new |
 | `src/relic5/ruleevents.py` | `relic_rule_event` and `relic_rule {rule}` (issue #270): a rule's own chain in `logs/rules.jsonl`, append-only. Each event carries the wording, what changed and why, the event it supersedes, the notes it binds (a candidate becomes re-issued) and a why link (given, else the bound note's originSessionId when that session's thinking is on the hub, else reported unexplained). `judge` names the rule's state over a window from four inputs (re-issued, dug for, contradicted, and relevance: is the subject still in the work): contradicted, unreachable (propose promotion, with the target file), not-landing (loaded and still re-argued), active, working, dormant (propose history). Proposals and the said/done gaps are text for a person; nothing is edited. Live check: `RULE=<id> bin/relic5-rule-check` | new |
 | `src/relic5/discord.py` | our Discord servers (neo's maw atlas backups on m5, the servers its manifest marks verified; text and file names only, via `bin/relic5-discord-export` in `relic5-push`) as the `discord` layer: `relic_search with: "discord"` alone, never mixed with talk nor part of `all`. **Never through the public MCP** (Nat, 2026-10-26): the public host and OAuth connectors get no `discord` in the tool list and a usage error if they ask | new |
+| `tray/` | Ammi, the Mac menu bar app ([docs/TRAY.md](docs/TRAY.md)): how the hub is, a search from anywhere with ⌥⌘K, an import or a sync with one click | new; the popup's idea from ane-oracle's Chippy |
 | `deploy/systemd/relic5-serve.service` | the serve unit on white | agent-relic-v3 `hub/systemd/relic3-serve.service` |
 
 Changed on purpose from the ports:
@@ -69,7 +70,7 @@ On a machine that pushes and reads:
 bin/relic5-push                          # waits out relic-extract's lock (exit 75 while it runs)
 h=$(head -1 ~/.config/relic5/hub-ssh)  # `local` on the hub itself
 if [ "$h" = local ]; then ~/relic5/app/.venv/bin/relic5 index; else ssh "$h" '~/relic5/app/.venv/bin/relic5 index'; fi
-uv run relic5 search ภาษาไทย --limit 5   # RELIC5_URL, else ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795
+uv run relic5 search ภาษาไทย --limit 5   # RELIC5_URL, else ~/.config/relic5/hub-url (no other hub is built in)
 ```
 
 ### Install the CLI, and pick how it reads
@@ -91,7 +92,7 @@ Two choices, both changeable later:
 | **engine** (how a no-hub `search` runs) | at install; switch any time | `rs`: Rust, ~0.3 s, no Python needed. `py`: the Python core, ~1 s. `relic5 engine` shows it, `relic5 engine py\|rs\|default` switches it (rs needs the rs build) |
 | **store or hub** (where reads come from) | per command | a store on this machine (`~/relic5`, or `--root DIR`) is read by default, no `relic5 serve`, and stderr says so with the store's newest row. If `~/.config/relic5/hub-url` names a hub on another machine, that hub is asked instead. `--hub` asks the hub (every machine's newest pushes), `--local` never does. `export RELIC5_HUB=1` / `RELIC5_LOCAL=1` makes either the default |
 
-No store on the machine: every read goes to the hub (token in `~/.config/relic5/token`). `relic5 status` says which
+No store on the machine: every read goes to the hub that `RELIC5_URL` or `~/.config/relic5/hub-url` names (token in `~/.config/relic5/token`). `relic5 status` says which
 was used (`mode`). The details: [docs/CLI.md](docs/CLI.md#install).
 
 MCP is the easy way: an agent calls `relic_search`, `relic_show`, `relic_sessions`, `relic_session`, `relic_trace`,
@@ -237,7 +238,7 @@ Every message carries the folder it was written in (relic-scan's `src_path`), so
 or `backups` in that path.
 
 - `relic_homes` / `GET /api/homes`: every home per machine, with relic-scan's `user@host`, sessions, messages, first
-  and last.
+  and last. A session that two machines hold counts for both.
 - `home=` on `relic_search` and `relic_sessions` (and the Search page's "from" picker): a substring of the home,
   case-blind (`beta/.claude`, `.claude1`, `.claude-hello`). A message copied into several homes (a mirror, an
   export) is found from any of them; a hit shows its home and how many others hold it.

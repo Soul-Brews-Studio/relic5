@@ -128,6 +128,7 @@ def importer(tmp_path, monkeypatch):
     (cache / "hindsight-vault.jsonl").write_text("".join(json.dumps({"document_id": k, "content": v}) + "\n" for k, v in items.items()))
     (cache / "hindsight-relic5-vault.upgrade.done").write_text(f"{CHANGED}\n{SAME}\n{DELETED}\n")
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("RELIC5_HUB_SSH", "me@hub.example")
     spec = importlib.util.spec_from_file_location("hindsight_import", os.path.join(EMBED, "hindsight-import.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

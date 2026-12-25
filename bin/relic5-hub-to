@@ -8,15 +8,18 @@
 #   ~/.config/relic5/hub-ssh   the hub's ssh target (push, import, index); `local` on the hub itself
 # The url, when not given, is https://<the new hub's tailnet name>:8796 (tailscale serve in front of the hub: tailnet
 # pages are HTTPS, Nat 2026-12-21; bin/relic5-mirror serve sets it up). With `apply` both files are rewritten, the old
-# ones kept beside them (.prev). Run it on every machine that pushes. The token file is not touched: when the new
-# hub holds the same tokens as the old one, a token already here keeps working if it is not bound to the old address
-# (a line `<hub url> <token>` is; a line with only the token is not).
+# ones kept beside them (.prev). Run it on every machine that pushes. When the new hub holds the same tokens as the old
+# one, a token already here keeps working if it is not bound to the old address (a line `<hub url> <token>` is; a line
+# with only the token is not). Such a bare token goes to the hub in hub-url only, and sessions that are open keep asking
+# the old address: so `apply` also writes the line `<old hub url> <that token>`, unless the old address has one (#465).
 set -euo pipefail
 target=${1:-}; target=${target#host=}; url=""; apply=""
 for a in "${@:2}"; do case "$a" in apply|apply=apply|apply=1) apply=1;; url=*) url=${a#url=};; "" ) ;; *) url=$a;; esac; done
 die() { echo "relic5-hub-to: $*" >&2; exit 2; }
 [ -n "$target" ] || die "usage: relic5-hub-to <ssh target of the new hub> [url] [apply]"
 case "$target" in -*|*[!A-Za-z0-9@._-]*) die "the target must be a plain ssh name";; esac
+GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks a hub with this machine's token
+[ -x "$GET" ] || GET=$(command -v relic5-hub-get) || { echo "relic5-hub-to: relic5-hub-get is missing: put it beside this script (both are in relic5's bin/)" >&2; exit 2; }
 CONF=${RELIC5_CONF_DIR:-$HOME/.config/relic5}
 PORT=${RELIC5_PORT:-8795}
 remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$target" "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; $1"; }
@@ -30,12 +33,10 @@ here=$(remote "hostname -s" | tr 'A-Z' 'a-z')
 ssh_new=$target; [ "$here" = "$(hostname -s | tr 'A-Z' 'a-z')" ] && ssh_new=local
 
 ok=1
-# this machine's token for that hub, by the rule of client.py token_for: the line that names the hub, else the bare one
-tok=""
-[ -s "$CONF/token" ] && tok=$(awk -v u="$url" 'function o(s) {sub(/\/+$/, "", s); return tolower(s)}
-  /^#/ || !NF {next} NF > 1 && o($1) == o(u) {hit = $2; exit} NF == 1 && bare == "" {bare = $1} END {print (hit == "" ? bare : hit)}' "$CONF/token")
-# the header goes in on stdin: on the command line every account of this machine could read it in `ps`
-ask() { if [ -n "$tok" ]; then printf 'Authorization: Bearer %s\n' "$tok" | curl -s -m 20 -H @- "$@"; else curl -s -m 20 "$@"; fi; }
+# this machine's token for that hub, as it will be picked once hub-url names it
+as_default() { u=$1; shift; printf '%s\n' "$u" > "$tmp"; RELIC5_TOKEN_FILE="$CONF/token" RELIC5_HUB_URL_FILE="$tmp" "$GET" "$@"; }
+tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+ask() { as_default "$url" -s -m 20 "$@"; }
 code=$(ask -o /dev/null -w '%{http_code}' "$url/api/status" || true)
 # a hub with closed doors (RELIC5_DOORS=token) answers its own machine 401: then its numbers come from the url, with the token
 near=$(remote "curl -s -m 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/status" 2>/dev/null || true)
@@ -59,12 +60,20 @@ case "$code" in 200) echo "  $url answers this machine (http 200)";; *) echo "  
 echo "this machine ($machine)"
 echo "  hub-url  $(cur hub-url)  ->  $url"
 echo "  hub-ssh  $(cur hub-ssh)  ->  $ssh_new"
+# the bare token that is the old hub's until now, when the old address would be left with none
+old=$(cur hub-url); bare=""
+[ -n "$(as_default "$url" --header "$old")" ] || bare=$(as_default "$old" --header "$old")
+[ -z "$bare" ] || echo "  token    + a line for $old with the token of today: open sessions still ask there"
 if [ -z "$apply" ]; then
-  echo "dry run: nothing changed. Add 'apply' to write both files."; [ "$ok" = 1 ] || echo "fix the ✗ lines first."
+  echo "dry run: nothing changed. Add 'apply' to write this."; [ "$ok" = 1 ] || echo "fix the ✗ lines first."
   exit 0
 fi
 [ "$ok" = 1 ] || die "not applied: fix the ✗ lines first"
 mkdir -p "$CONF"
+if [ -n "$bare" ]; then   # a last line without its newline must not swallow the new one
+  [ -z "$(tail -c 1 "$CONF/token")" ] || echo >> "$CONF/token"
+  printf '%s %s\n' "$old" "${bare#Authorization: Bearer }" >> "$CONF/token"
+fi
 for f in hub-url hub-ssh; do [ -e "$CONF/$f" ] && cp -p "$CONF/$f" "$CONF/$f.prev"; done
 printf '%s\n' "$url" > "$CONF/hub-url"; printf '%s\n' "$ssh_new" > "$CONF/hub-ssh"
 echo "applied. Back: cp $CONF/hub-url.prev $CONF/hub-url; cp $CONF/hub-ssh.prev $CONF/hub-ssh"

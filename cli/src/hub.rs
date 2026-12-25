@@ -5,20 +5,26 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
-// The hub moved from white to m5 on 2026-11-13 (#322); src/relic5/client.py keeps the same rules
-pub const DEFAULT_URL: &str = "http://m5.follow-rankine.ts.net:8795";
-
+// Which hub, and which token goes with it (#322): src/relic5/client.py keeps the same rules. No hub is built in (#466)
 pub fn hub_url_file() -> String {
     expand(&std::env::var("RELIC5_HUB_URL_FILE").unwrap_or_else(|_| "~/.config/relic5/hub-url".into()))
 }
 
-/// The hub when RELIC5_URL is not set: the hub-url file's first line, else DEFAULT_URL
+/// The hub when RELIC5_URL is not set: the hub-url file's first line. "" when there is none
 pub fn default_url() -> String {
     std::fs::read_to_string(hub_url_file())
         .ok()
         .and_then(|t| t.lines().next().map(|l| l.trim().to_string()))
-        .filter(|l| !l.is_empty())
-        .unwrap_or_else(|| DEFAULT_URL.to_string())
+        .unwrap_or_default()
+}
+
+/// What to do when no hub is set (client.py NoHub, word for word)
+pub fn no_hub() -> String {
+    let f = hub_url_file();
+    let dir = f.rsplit_once('/').map_or("", |(d, _)| d);
+    format!(
+        "no hub is set: RELIC5_URL is empty and {f} names none\n  write its address there, one line, for example:  mkdir -p {dir} && echo http://hub.example:8795 > {f}"
+    )
 }
 
 /// The hub's ssh target: RELIC5_HUB_SSH, else the first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_FILE).
@@ -42,6 +48,7 @@ pub fn ssh_is_here(target: &str, machine: &str, hostname: &str) -> bool {
     !short.is_empty() && (short == machine.to_lowercase() || short == hostname.split('.').next().unwrap_or("").to_lowercase())
 }
 
+/// The hub this machine reads, or "" when none is set
 pub fn url() -> String {
     std::env::var("RELIC5_URL").ok().filter(|u| !u.is_empty()).unwrap_or_else(default_url)
 }
@@ -77,7 +84,8 @@ pub fn token_for(u: &str) -> Option<String> {
             return Some(parts[1].to_string());
         }
     }
-    bare.filter(|_| want == origin(&default_url()))
+    let home = default_url();
+    bare.filter(|_| !home.is_empty() && want == origin(&home))
 }
 
 /// Whether an error body is relic5's own (a JSON object with error/detail), not a proxy's or a stub's (#326)
@@ -124,6 +132,7 @@ pub fn expand(p: &str) -> String {
 /// What can go wrong, with the exit code the Python CLI uses (0 ok · 1 error · 2 usage · 75 locked · 130 cancelled)
 pub enum Fail {
     Http(u16, String),  // relic5: <code> <body[:300]>   exit 2 for 400/404, else 1
+    NoHub,               // relic5: no hub is set: ...   exit 1
     Unreachable(String), // relic5: hub unreachable (<url>): <reason>   exit 1
     Other(String, i32),
     Exit(i32),           // the core already printed its error (embedded mode): exit with its code
@@ -137,6 +146,7 @@ impl Fail {
                 let msg = format!("relic5: {c} {}", py::head(&body, 300));
                 (if hint.is_empty() { msg } else { format!("{msg}\n{hint}") }, if c == 400 || c == 404 { 2 } else { 1 })
             }
+            Fail::NoHub => (format!("relic5: {}", no_hub()), 1),
             Fail::Unreachable(r) => (format!("relic5: hub unreachable ({}): {r}\n{}", url(), fix_hint()), 1),
             Fail::Other(m, c) => (m, c),
             Fail::Exit(c) => std::process::exit(c),
@@ -436,9 +446,14 @@ pub fn call_within(path: &str, params: &[(String, String)], timeout_s: u64) -> R
     }
     if local_first(path) {
         match local(path, params, DEFAULT_WHY.into()) {
-            Err(Fail::Other(m, _)) => eprintln!("{m}\n  asking the hub instead"),   // no core, or one too old: the hub
+            // no core, or one too old: the hub, when there is one
+            Err(Fail::Other(m, _)) if !url().is_empty() => eprintln!("{m}\n  asking the hub instead"),
             r => return r,
         }
+    }
+    // #466: nobody to ask, so a store here answers, also for status, context and --hub
+    if url().is_empty() {
+        return if has_store() { local(path, params, "no hub is set".into()) } else { Err(Fail::NoHub) };
     }
     // asked by default (no --hub, no RELIC5_URL), so a store here may answer when the hub does not
     let by_default = !hub_forced() && std::env::var("RELIC5_URL").is_err();
@@ -479,6 +494,9 @@ pub fn call_within(path: &str, params: &[(String, String)], timeout_s: u64) -> R
 
 /// The same without a token (the tailnet door needs none), shorter timeout: for the import's checks
 pub fn peek(path: &str, timeout_s: u64) -> Option<Value> {
+    if url().is_empty() {
+        return None;
+    }
     get(path, &[], token_for(&url()), timeout_s).ok()
 }
 

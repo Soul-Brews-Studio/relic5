@@ -7,7 +7,8 @@
 #   relic5-mirror status <host>           compare /api/status of the hub and the mirror; exit 1 when they differ
 #
 # <host> is an ssh name. Everything on the mirror is done over ssh as that login; both hubs are asked on their own
-# loopback, so no token is sent, stored or printed.
+# loopback, each with the token its own machine keeps for that address (RELIC5_DOORS=token: a line
+# `http://127.0.0.1:8795 <token>` in ~/.config/relic5/token there). No token goes from one machine to the other.
 #
 # Sealed months: a sealed month's files no longer change, so rsync's size + time check skips them; in practice each
 # moves once. The open month and the search index are re-sent as they change. The search index is a set of
@@ -41,14 +42,16 @@ die() { echo "relic5-mirror: $*" >&2; exit 2; }
 case "$host" in -*|*[!A-Za-z0-9@._-]*) die "host must be a plain ssh name";; esac
 # the mirror's shell: homebrew and ~/.local/bin are not on a non-login ssh PATH
 remote() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; $1"; }
-hub_status() { curl -fsS -m 20 "$HUB/api/status"; }
-mirror_status() { remote "curl -fsS -m 20 http://127.0.0.1:$PORT/api/status"; }
+GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks a hub with this machine's token
+[ -x "$GET" ] || GET=$(command -v relic5-hub-get) || { echo "relic5-mirror: relic5-hub-get is missing: put it beside this script (both are in relic5's bin/)" >&2; exit 2; }
+hub_status() { "$GET" -fsS -m 20 "${HUB%/}/api/status"; }
+mirror_status() { remote "sh -s -- -fsS -m 20 http://127.0.0.1:$PORT/api/status" < "$GET"; }   # the script itself goes over, not a token
 
 case "$cmd" in
 sync)
   [ -d "$ROOT/index" ] && [ -d "$ROOT/parts" ] || die "$ROOT is not a hub store (no index/ and parts/)"
   [ -z "$arg" ] || [ "$arg" = prune ] || die "sync takes 'prune' or nothing"
-  running=$(hub_status 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("jobs",{}).get("running",[])))' 2>/dev/null || echo "?")
+  running=$(hub_status | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("jobs",{}).get("running",[])))' 2>/dev/null || echo "?")
   [ "$running" = 0 ] || echo "note: hub jobs running: $running. Files they are writing may arrive half-done; run sync again when they finish."
   python3 - "$ROOT/index/_seals/months.json" <<'PY' || true
 import json, sys
@@ -141,7 +144,9 @@ PLIST
     launchctl bootout \$D/$LABEL 2>/dev/null || true
     # bootout returns before the old agent is gone, and a bootstrap in that moment fails (error 5, met 2026-12-18)
     n=0; until launchctl bootstrap \$D \$P 2>/dev/null; do n=\$((n+1)); [ \$n -lt 10 ] || { echo 'launchd would not load the agent' >&2; exit 1; }; sleep 1; done
-    curl -fs -m 10 --retry 30 --retry-delay 2 --retry-connrefused -o /dev/null http://127.0.0.1:$PORT/api/status
+    # up is up: with closed doors its answer to a caller without a token is 401
+    c=\$(curl -s -m 10 --retry 30 --retry-delay 2 --retry-connrefused -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/status || true)
+    case \"\$c\" in 200|401) ;; *) echo \"the mirror does not answer (http \$c)\" >&2; exit 1;; esac
     tailscale serve --bg --https=$((PORT+1)) http://127.0.0.1:$((PORT+2)) >/dev/null
     N=\$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"Self\"][\"DNSName\"].rstrip(\".\"))')
     echo \"mirror serves on https://\$N:$((PORT+1)) (tailscale serve -> 127.0.0.1:$((PORT+2))) and 127.0.0.1:$PORT (launchd \$D/$LABEL), code \$(git -C \$A describe --tags --always)\""

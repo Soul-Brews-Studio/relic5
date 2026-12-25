@@ -85,7 +85,8 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
   // embed, index, index-vectors and backup work on the whole hub, not on one machine's data: a clean run on any host
   // recovers them (2026-11-13: white's gb300 embed failed, m5's ANE then embedded everything; the card stayed red)
   const HUBWIDE = new Set(["embed", "index", "index-vectors", "backup"]);
-  const subject = (e: typeof evs[number]) => (e.message ?? "").match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? (HUBWIDE.has(e.verb) ? "" : e.host ?? "");
+  // and so does the month that such a failure names: it is in the path of the file that the index could not read
+  const subject = (e: typeof evs[number]) => HUBWIDE.has(e.verb) ? "" : (e.message ?? "").match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? e.host ?? "";
   const same = (a: typeof evs[number], b: typeof evs[number]) => a.verb === b.verb && subject(a) === subject(b);
   const open = failed.filter(f => !day.some(e => e.state === "done" && same(e, f) && Date.parse(e.at) > Date.parse(f.at)));
   out.push({ key: "jobs", title: "Jobs, 24 h", icon: Pulse, level: open.length ? "failed" : evs.length ? "ok" : "unknown",
@@ -110,6 +111,9 @@ export function untold(warnings: string[], bad: { key: string; level: Level }[])
   return warnings.filter(w => !Object.entries(SAID).some(([k, said]) => keys.has(k) && said(w))
     && !keys.has("m-" + (w.match(/^machine (\S+): .*SYNC MISMATCH/)?.[1] ?? "")));
 }
+
+/** What the hub only noticed: good to know, and nobody has to act on it. Every other warning still counts, also one that is new here. */
+export const isNote = (w: string) => /^(\S+ differs between machines: |load: |readings: |month recap missing |copying the search index )/.test(w);
 
 const chipTone: Record<Level, string> = {
   ok: "border-line text-soft hover:border-line-strong", failed: "border-danger text-danger", warning: "border-warning text-warning",
@@ -349,8 +353,9 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
   if (!s) return <p className="py-16 text-lg text-muted">{error ?? "Reading the hub…"}</p>;
 
   const list = checks(s, log.data ?? []).sort((a, b) => rank[a.level] - rank[b.level]);
-  const open = items.length, named = items.filter(i => !i.key.startsWith("w:")).map(i => i.title).join(", ");   // what is open: the list of every page
-  const level: Level = items.some(i => i.level === "failed") ? "failed" : open ? "warning" : s.copy ? "unknown" : "ok";
+  const todo = items.filter(i => !i.note), open = todo.length, notes = items.length - open;   // what is open: the list of every page
+  const named = todo.filter(i => !i.key.startsWith("w:")).map(i => i.title).join(", ");
+  const level: Level = todo.some(i => i.level === "failed") ? "failed" : open ? "warning" : s.copy ? "unknown" : "ok";
   const text = s.rows.text ?? 0, indexed = s.watermarks.index.rows ?? 0, vectors = sum(s.watermarks.vectors.tables);
   const months = s.months.list.filter(m => m.rows.text > 0);
   const machines = machineNames(s).sort((a, b) => Number(a.endsWith("-import")) - Number(b.endsWith("-import")) || (s.machines[b]?.text?.rows ?? 0) - (s.machines[a]?.text?.rows ?? 0));
@@ -373,7 +378,8 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
         <section className="relative lg:pl-0">
           <span className="absolute top-1 -left-[60px] hidden min-[1900px]:block"><Badge level={level} /></span>
           <h1 className={cx("m-0 max-w-[30ch] text-xl leading-[1.12] font-extrabold tracking-[-0.02em] text-balance lg:text-[40px]", open ? levelText(level) : "text-text")}>{verdict}</h1>
-          <p className="m-0 mt-3 text-base text-muted">{levelWord(level)} · read {clock(at)} · {s.months.list.filter(m => m.sealed && m.rows.text > 0).length} sealed months, {s.months.open ?? "no"} open</p>
+          <p className="m-0 mt-3 text-base text-muted">{levelWord(level)} · read {clock(at)} · {s.months.list.filter(m => m.sealed && m.rows.text > 0).length} sealed months, {s.months.open ?? "no"} open
+            {notes > 0 && <> · <a href="#tab=incidents" className="font-semibold text-soft underline decoration-line-strong underline-offset-4 hover:text-text">{notes} {notes === 1 ? "note" : "notes"}</a></>}</p>
           {/* where each machine stands, without scrolling (Panel A) */}
           <div className="mt-5 flex flex-wrap gap-2">
             {chips.map(c => (
@@ -400,8 +406,8 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
             note={s.backup?.at ? "old · restore-tested on m5" : "no snapshot yet"} />
         </section>
 
-        {/* what was asked, under the four numbers (Nat, 2026-10-25: "ask under stats"); open problems float in the
-            incident card on every page (components/Incidents.tsx) */}
+        {/* what was asked, under the four numbers (Nat, 2026-10-25: "ask under stats"); what failed floats in a card on
+            every page (components/Incidents.tsx) */}
         <Asked goAsked={() => { location.hash = "tab=queries"; }} />
         <Searched q={asked.data} search={search} />
 

@@ -59,9 +59,9 @@ and `restore test PASSED` = the snapshot rebuilds the hub exactly. The snapshot 
 
 1. Stop the hub: on white, `cd ~/relic5/app && docker compose down`.
 2. Keep what is there: `mv ~/relic5 ~/relic5.broken-<date>` (nothing is deleted).
-3. From m5, copy the snapshot back:
-   `rsync -a ~/relic5-backup/white/latest/{parts,vectors,resolve,logs,attic} nat@white.follow-rankine.ts.net:relic5/`
-   and the token file: `rsync -a ~/relic5-backup/white/latest/config/ nat@white.follow-rankine.ts.net:.config/relic5/`
+3. From m5, copy the snapshot back (`h` is the hub's ssh target, `user@host`: the snapshots' folder is still called `white`):
+   `h=$(head -1 ~/.config/relic5/hub-ssh); rsync -a ~/relic5-backup/white/latest/{parts,vectors,resolve,logs,attic} "$h":relic5/`
+   and the token file: `rsync -a ~/relic5-backup/white/latest/config/ "$h":.config/relic5/`
 4. Code: `git clone git@github.com:Soul-Brews-Studio/relic5 ~/relic5/app` (or move `app/` back from the broken copy).
 5. Rebuild the index: `cd ~/relic5/app && just index` (then `relic5 index --vectors` for the vector tables).
 6. Start it: `just up`; check `relic_status` (rows equal `hub-status.json`, no warnings).

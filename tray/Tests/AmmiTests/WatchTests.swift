@@ -1,0 +1,311 @@
+import AppKit
+import XCTest
+@testable import Ammi
+@testable import AmmiCore
+
+/// A hub as the app meets it: its log holds every line of a job and gives the last one (src/relic5/jobs.py, read), and its status
+/// comes out of memory first and is made anew behind that (src/relic5/swr.py).
+final class FakeHub {
+    var now = When.parse("2026-12-25T15:00:00Z")!
+    var knowsSince = true                                             // false: a hub from before #472
+    var months: [String] = [], pending = 0, indexRuns = false, embedRuns = false, answers = true
+    private var lines: [[String: Any]] = [], kept: (Date, String)?
+    private(set) var asked: [String: Int] = [:]
+
+    func say(_ job: String, _ state: String, _ message: String = "", done: Int? = nil, total: Int? = nil) {
+        lines.append(["job": job, "verb": String(job.prefix { $0 != "-" }), "state": state, "at": When.stamp(now), "host": "reef", "message": message, "done": done as Any? ?? NSNull(), "total": total as Any? ?? NSNull(), "unit": "texts"])
+    }
+    private var jobs: [[String: Any]] {
+        var last: [String: [String: Any]] = [:], began: [String: Any] = [:]
+        for l in lines { let id = l["job"] as! String; if began[id] == nil { began[id] = l["at"] }; last[id] = knowsSince ? l.merging(["since": began[id]!]) { $1 } : l }
+        return last.values.sorted { ($0["at"] as! String, $0["job"] as! String) > ($1["at"] as! String, $1["job"] as! String) }
+    }
+    private func text(_ v: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: v), as: UTF8.self) }
+    private func status() -> String {
+        var j = try! JSONSerialization.jsonObject(with: Data(StatusTests.answer.utf8)) as! [String: Any]
+        j["jobs"] = ["running": jobs.filter { ["start", "progress"].contains($0["state"] as! String) }, "recent": Array(jobs.prefix(10))]
+        j["queue"] = ["auto": true, "index": ["months": months, "also": [], "running": indexRuns, "last": ["at": "2026-12-25T14:00:00Z", "seconds": 240]],
+                      "embed": ["pending": pending, "running": embedRuns, "embedder": "reef-ane"]]
+        return text(j)
+    }
+    func answer(_ r: URLRequest) -> (Int, [String: String], String) {
+        let path = r.url!.path(), n = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "n" }?.value ?? ""
+        asked[path + n, default: 0] += 1
+        guard answers else { return (0, [:], "") }
+        switch path {
+        case "/api/log": return (200, [:], text(Array(jobs.prefix(Int(n) ?? 100))))
+        case "/api/status":
+            let have = kept
+            if have == nil || now.timeIntervalSince(have!.0) >= 10 { kept = (now, status()) }
+            return (200, [:], (have ?? kept!).1)
+        default: return (404, [:], "{}")
+        }
+    }
+}
+
+@MainActor
+final class WatchTests: XCTestCase {
+    private let hub = FakeHub()
+    private var m: Model!
+
+    override func setUp() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), conf = home.appendingPathComponent(".config/relic5")
+        try FileManager.default.createDirectory(at: conf, withIntermediateDirectories: true)
+        for (name, text) in [("hub-url", "https://reef.example:8796\n"), ("token", "secret-1\n"), ("machine", "reef\n")] { try text.write(to: conf.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: home) }
+        let hub = hub
+        (Stub.answer, Stub.asked, Stub.delay) = ({ hub.answer($0) }, [], 0)
+        m = Model(client: HubClient(files: HubFiles(env: [:], home: home.path), protocols: [Stub.self]))
+    }
+
+    /// The loop of the app without its waiting: asks, and asks again two seconds later for as long as the hub owes it an answer.
+    private func look(after seconds: Double) async {
+        hub.now += seconds
+        await m.refresh(now: hub.now)
+        while m.owed > 0 { hub.now += 2; await m.refresh(now: hub.now) }
+    }
+    private var popup: Bool { m.scene.busySince.map { m.popupOpen || hub.now.timeIntervalSince($0) > 8 } ?? false }
+
+    func testAnIndexOfFourMinutesLastsFourMinutes() async throws {
+        for knows in [true, false] {
+            hub.knowsSince = knows
+            await look(after: 60)
+            let t0 = hub.now, id = "index-\(knows)"
+            hub.indexRuns = true
+            var out: [Bool] = [], next = 0.0
+            for step in 0..<48 {                                      // four minutes, asked every five seconds; a line now and then
+                if Double(step) * 5 >= next { hub.say(id, step == 0 ? "start" : "progress"); next += [5, 25, 40, 10, 15][step % 5] }
+                await look(after: 5)
+                XCTAssertEqual(m.scene.work?.since, t0, "\(knows) \(step)")
+                out.append(popup)
+                if popup { m.popupOpen = true }
+            }
+            XCTAssertEqual(out.firstIndex(of: true).map { out[$0...].contains(false) }, false, "the popup comes once and stays")
+            hub.say(id, "done")
+            hub.indexRuns = false
+            await look(after: 5)
+            XCTAssertNil(m.scene.work)
+            XCTAssertTrue(m.scene.ended?.hasPrefix("Done in 4 min") ?? false, m.scene.ended ?? "-")
+            XCTAssertEqual(HeaderView.words(m.scene, now: hub.now).0, "All caught up.")
+            m.popupOpen = false
+        }
+    }
+
+    func testAPushItsIndexAndTheEmbeddingAreOnePieceOfWork() async throws {
+        await look(after: 60)
+        XCTAssertEqual(m.scene.mood, .fine)
+        let t0 = hub.now
+        var titles: [String] = []
+        func step(_ seconds: Double, _ change: () -> Void) async { change(); await look(after: seconds); titles.append(m.scene.work?.title ?? m.scene.mood.rawValue) }
+        await step(5) { hub.say("push-1", "start", "machine harbor") }
+        await step(5) { hub.say("push-1", "done", "machine harbor"); hub.months = ["2026-12"] }       // and the index has not begun
+        await step(5) { hub.say("index-1", "start"); hub.indexRuns = true }
+        await step(60) { hub.say("index-1", "progress", "fts") }
+        await step(5) { hub.say("index-1", "done"); hub.indexRuns = false; hub.months = []; hub.pending = 187 }
+        await step(5) { hub.say("embed-1", "start"); hub.embedRuns = true }
+        await step(20) { hub.say("embed-1", "progress", done: 64, total: 187) }
+        XCTAssertEqual(m.scene.work?.detail, "64 of 187 texts")
+        XCTAssertEqual(m.scene.busySince, t0)
+        XCTAssertNil(m.scene.happyUntil)
+        await step(5) { hub.say("embed-1", "done"); hub.embedRuns = false; hub.pending = 0 }
+        XCTAssertEqual(titles, ["harbor is sending", "harbor is sending", "Indexing what harbor sent", "Indexing what harbor sent", "Indexing what harbor sent", "Embedding what is new", "Embedding what is new", "fine"])
+        XCTAssertEqual(m.scene.ended, "Done in \(When.duration(hub.now.timeIntervalSince(t0)))")
+        XCTAssertNotNil(m.scene.happyUntil)
+    }
+
+    func testWhatWaitsIsNoEnd() async throws {
+        hub.say("index-1", "start"); hub.indexRuns = true
+        await look(after: 5)
+        hub.say("index-1", "done"); hub.indexRuns = false; hub.pending = 300
+        await look(after: 5)
+        XCTAssertEqual(m.scene.mood, .working)                         // the embedding begins in a moment
+        for _ in 0..<12 { await look(after: 5) }                        // it does not
+        XCTAssertEqual(m.scene.mood, .fine)
+        XCTAssertNil(m.scene.happyUntil)
+        XCTAssertEqual(HeaderView.words(m.scene, now: hub.now).0, "Everything can be found by its words.")
+    }
+
+    func testAtRestOnlyTheEndOfTheLogIsRead() async throws {
+        hub.say("push-1", "done", "machine harbor")
+        for _ in 0..<20 { await look(after: 15) }
+        XCTAssertEqual(hub.asked["/api/status"], 1)
+        XCTAssertEqual(hub.asked["/api/log20"], 19)
+        hub.say("push-2", "done", "machine tide")                      // over before anybody saw it run
+        await look(after: 15)
+        XCTAssertEqual(hub.asked["/api/status"], 3)                    // the first answer was the one from before
+        XCTAssertEqual(m.scene.status?.recent.first?.id, "push-2")
+        for _ in 0..<5 { await look(after: 15) }
+        XCTAssertEqual(hub.asked["/api/status"], 3)
+    }
+
+    func testAMacThatWakesUpHasTimeForItsNetwork() async throws {
+        m.patience = .milliseconds(60)
+        await look(after: 5)
+        hub.answers = false
+        await look(after: 3); await look(after: 3)
+        XCTAssertEqual(m.scene.mood, .fine)
+        try await Task.sleep(for: .milliseconds(80))
+        await look(after: 3)
+        XCTAssertEqual(m.scene.mood, .down)
+        hub.answers = true
+        await look(after: 3)
+        XCTAssertEqual(m.scene.mood, .fine)
+    }
+
+    func testTheNewsDoesNotWaitForTheChart() async throws {
+        let hub = hub, slow = DispatchSemaphore(value: 0)
+        Stub.answer = { r in if r.url!.path().hasSuffix("/links") { slow.wait() }; return hub.answer(r) }
+        let t = Task { await m.refresh(now: hub.now) }
+        for _ in 0..<200 where m.scene.status == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(m.scene.status?.hub, "reef")
+        slow.signal()
+        await t.value
+    }
+
+    // MARK: the search
+
+    func testTheSearchIsQuietAgain() async throws {
+        (Stub.answer, Stub.delay) = ({ _ in (200, [:], #"{"hits": [{"uid": "a1", "text_snippet": "coral", "partition": "2026-12"}]}"#) }, 0.2)
+        let f = Finder()
+        f.client = m.client
+        f.query = "coral"
+        for _ in 0..<3 { f.now(); try await Task.sleep(for: .milliseconds(50)) }                         // return, three times
+        XCTAssertTrue(f.busy)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual([f.hits.count, Stub.asked.count], [1, 1])
+        XCTAssertFalse(f.busy)
+        f.query = "corals"
+        f.now()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(f.busy)
+        f.query = "coral"                                               // back again, while the hub looks for the longer word
+        XCTAssertFalse(f.busy)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual([f.asked, "\(f.busy)", "\(f.hits.count)"], ["coral", "false", "1"])
+    }
+
+    // MARK: the address of the page
+
+    func testAHubThatMovedIsOpenedAtItsNewPlace() async throws {
+        var opened: [String] = []
+        m.open = { opened.append($0.absoluteString) }
+        for host in ["reef", "atoll"] {
+            try "https://\(host).example:8796\n".write(toFile: m.client.files.hubURLFile, atomically: true, encoding: .utf8)
+            m.visit("/")
+            for _ in 0..<200 where opened.last?.contains(host) != true { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        XCTAssertEqual(opened, ["https://reef.example:8796/", "https://atoll.example:8796/"])
+    }
+
+    // MARK: keys
+
+    private func press(_ code: UInt16, _ characters: String = "", _ plain: String = "", _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: plain, isARepeat: false, keyCode: code)!
+    }
+
+    func testPasteOnAThaiKeyboard() {
+        XCTAssertEqual(KeyPanel.edit(press(9, "v", "อ", .command)), #selector(NSText.paste(_:)))
+        XCTAssertEqual(KeyPanel.edit(press(9, "v", "v", .command)), #selector(NSText.paste(_:)))
+        XCTAssertNil(KeyPanel.edit(press(9, "v", "v", [.command, .option])))
+        XCTAssertNil(KeyPanel.edit(press(9, "อ", "อ")))
+    }
+
+    func testAWordThatIsBeingComposedAndTheWordsFromBefore() throws {
+        _ = NSApplication.shared
+        let c = PanelController(model: m), p = c.build()               // built, never on the screen
+        p.contentView!.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        func field(_ v: NSView) -> NSTextField? { (v as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? v.subviews.lazy.compactMap(field).first }
+        XCTAssertTrue(p.makeFirstResponder(try XCTUnwrap(field(p.contentView!))))
+        let e = try XCTUnwrap(p.firstResponder as? NSTextView), end = NSRange(location: NSNotFound, length: 0)
+        e.insertText("coral", replacementRange: end)
+        e.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+        for code in [125, 126, 36, 53] as [UInt16] { XCTAssertFalse(c.key(press(code)), "\(code)") }     // for the input method
+        e.unmarkText()
+        XCTAssertTrue(c.key(press(125)))
+        c.selectAll()                                                    // as when the panel opens
+        e.insertText("budget", replacementRange: end)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(m.finder.query, "budget")
+    }
+}
+
+/// The app starts this Mac's `relic5`: here a stand-in that does what the first word of its file says.
+@MainActor
+final class CommandTests: XCTestCase {
+    private var dir = URL(fileURLWithPath: "/")
+    private let places = Commands.places
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        Commands.places = [dir.path, "/usr/bin", "/bin"]
+    }
+    override func tearDown() async throws {
+        Commands.places = places
+        try? FileManager.default.removeItem(at: dir)
+    }
+    private func relic5(_ does: String) throws {
+        let f = dir.appendingPathComponent("relic5")
+        try "#!/bin/sh\necho \"$*\" >> \(dir.path)/calls\n\(does)\n".write(to: f, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.path)
+    }
+    private var calls: [String] { ((try? String(contentsOf: dir.appendingPathComponent("calls"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+    private var child: Int32? { (try? String(contentsOf: dir.appendingPathComponent("child"), encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+    private func lives(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
+
+    func testAChildThatStaysDoesNotHoldTheEnd() async throws {
+        try relic5("echo sent; sleep 30 & exit 0")
+        let t0 = Date(), end = await Commands().run(["import"]) { _ in }
+        guard case .done = end else { return XCTFail("\(end)") }
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 6)
+    }
+
+    func testStopEndsItAndWhatItStarted() async throws {
+        try relic5("sleep 300 & echo $! > \(dir.path)/child; wait")
+        let c = Commands(), t0 = Date()
+        async let end = c.run(["import"]) { _ in }
+        for _ in 0..<300 where child == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let below = try XCTUnwrap(child)
+        XCTAssertTrue(lives(below))
+        c.stop()
+        let said = await end
+        XCTAssertEqual(said, .note("Stopped. The next import goes on from there."))
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 5)
+        for _ in 0..<100 where lives(below) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(lives(below))
+        try relic5("echo again")
+        let next = await c.run(["import"]) { _ in }                      // and the next one is not taken for stopped
+        guard case .done = next else { return XCTFail("\(next)") }
+    }
+
+    func testALinkThatEndsIsNotStartedAtEveryAnswer() async throws {
+        try relic5("echo 'relic5: unknown command: link' >&2; exit 2")
+        let link = Link()
+        for _ in 0..<6 { link.set(true); try await Task.sleep(for: .milliseconds(120)) }
+        XCTAssertEqual(calls, ["link --json --stdin-alive"])
+        XCTAssertEqual(link.state, .unknown)
+        link.set(false)
+        link.set(true)                                                   // switched off and on: at once
+        for _ in 0..<100 where calls.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(calls.count, 2)
+        link.stop()
+    }
+
+    func testTheEndOfTheOldLinkLeavesTheNewOneAlone() async throws {
+        try relic5("trap '' TERM; echo '{\"event\":\"online\"}'; sleep 1; exit 0")
+        let link = Link()
+        link.set(true)
+        for _ in 0..<100 where link.state != .online { try await Task.sleep(for: .milliseconds(20)) }
+        link.set(false)
+        try relic5("echo $$ > \(dir.path)/child; echo '{\"event\":\"online\"}'; exec cat > /dev/null")
+        link.set(true)
+        try await Task.sleep(for: .milliseconds(1500))                   // the first one has ended meanwhile
+        XCTAssertEqual(link.state, .online)
+        let new = try XCTUnwrap(child)
+        XCTAssertTrue(lives(new))
+        link.stop()                                                      // and the new one can still be ended
+        for _ in 0..<100 where lives(new) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(lives(new))
+    }
+}

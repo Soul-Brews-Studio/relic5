@@ -484,6 +484,10 @@ pub fn context(mut a: Args, json: bool) -> Result<(), Fail> {
             eprintln!("relic5 context: the hub answered {c}");
             return Ok(());
         }
+        Err(Fail::NoHub) => {
+            eprintln!("relic5 context: {}", hub::no_hub().lines().next().unwrap_or(""));
+            return Ok(());
+        }
         Err(Fail::Unreachable(why)) => {
             eprintln!("relic5 context: hub unreachable ({}): {why}", hub::url());
             return Ok(());
