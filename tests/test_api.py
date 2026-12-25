@@ -117,6 +117,19 @@ def test_status_says_which_door(client):
     assert json.loads(r["content"][0]["text"])["you"] == "token:m5"
 
 
+def test_status_names_its_own_caller_out_of_the_cache(client, monkeypatch):
+    """swr keeps one answer for ten seconds for everybody. The name in it is the caller's, not that of whoever asked first."""
+    from relic5 import swr
+    monkeypatch.setenv("RELIC5_SWR", "1")
+    swr.clear()
+    try:
+        for who in ("mba", "m5", "mba"):
+            assert client.get("/api/status", headers={"Authorization": f"Bearer tok-{who}"}).json()["you"] == f"token:{who}"
+        assert swr.STATS["hit"] >= 2          # the second and third answer did come out of the cache
+    finally:
+        swr.clear()
+
+
 def test_connected_devices(client):
     """/api/clients: each door + client that called, with its tools; the client is the header, else the User-Agent."""
     client.get("/login", params={"t": "tok-mba"})

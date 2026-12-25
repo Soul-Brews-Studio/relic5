@@ -1072,6 +1072,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             if ttl and not request.query_params.get("parent"):   # the page's polls, not a traced call
                 ok, r = swr.get(f"{tool}?{sorted(request.query_params.multi_items())}", ttl, lambda: logged(
                     relic, tool, args_of(request.query_params), request.state.door, client_of(request, "http")))
+                if ok and isinstance(r, dict) and "you" in r:
+                    r = {**r, "you": request.state.door}   # the kept answer names whoever asked first
             else:
                 ok, r = logged(relic, tool, args_of(request.query_params), request.state.door, client_of(request, "http"))
             if ok:
