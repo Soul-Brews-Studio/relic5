@@ -91,7 +91,8 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(asked("ammi://open?next=%2Fr%2F2026-12%2Fab12"), "/r/2026-12/ab12")
         XCTAssertEqual(asked("ammi://open?next=%2F%23tab%3Dsearch%26q%3Da%2520b"), "/#tab=search&q=a%20b")
         XCTAssertEqual(asked("ammi://open"), "/")
-        for bad in ["%2F%2Fevil.example", "https%3A%2F%2Fevil.example", "%2F%5Cevil", "%2Flogin%23c%3Dx", "%2Fa%0D%0Ab", "%2F%3Cscript%3E", "javascript%3Aalert(1)", ""] {
+        for bad in ["%2F%2Fevil.example", "https%3A%2F%2Fevil.example", "%2F%5Cevil", "%2Flogin%23c%3Dx", "%2Fa%0D%0Ab", "%2F%3Cscript%3E", "javascript%3Aalert(1)", "",
+                    "%2F%256cogin%3Ft%3Dabc", "%2Fx%2F..%2Flogin%3Ft%3Dabc", "%2Fx%2F%252e%252e%2Flogin", "%2F.%2Flogin", "%2Fpasskey%2Flist", "%2F%252Fevil.example", "%2F%25zz"] {
             XCTAssertEqual(asked("ammi://open?next=" + bad), "/", bad)
         }
         XCTAssertNil(asked("ammi://sync?machine=reef"))                                  // a page may open a page, and nothing else

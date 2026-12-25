@@ -304,7 +304,7 @@ def test_post_login_form(client):
     assert bad.status_code == 401 and "not one of this hub" in bad.text and "nope" not in bad.text
     assert "relic5_t" not in bad.headers.get("set-cookie", "")
     good = client.post("/login", data={"t": "tok-mba", "next": "/#/search?q=hub"}, headers=O, follow_redirects=False)
-    assert good.status_code == 303 and good.headers["location"] == "/"   # the fragment is not a path: refused, lands on /
+    assert good.status_code == 303 and good.headers["location"] == "/#/search?q=hub"   # the pages live behind a # (#475)
     sc = good.headers["set-cookie"].lower()
     assert "httponly" in sc and "samesite=strict" in sc and "max-age=7776000" in sc and "secure" not in sc   # plain http here
     assert client.get("/api/status").json()["you"] == "token:mba"

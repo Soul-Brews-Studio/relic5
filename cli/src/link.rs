@@ -66,7 +66,7 @@ fn registered() -> Result<Value, Fail> {
 }
 
 /// POST. No redirect is followed: a machine takes a call from the hub that its own config names, and from no other.
-fn post(path: &str, body: &Value, timeout_s: u64) -> Result<Value, Fail> {
+pub fn post(path: &str, body: &Value, timeout_s: u64) -> Result<Value, Fail> {
     let u = address()?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)

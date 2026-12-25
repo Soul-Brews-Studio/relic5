@@ -26,7 +26,8 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
 - **While the hub works**, Ammi comes out in the corner and says what it is doing. A push, its index and the embeddings are
   one piece of work: it stays until all of it is done, and says how long that took. Clicks go through it to what is behind.
 - **Pages open signed in** (#475). The app asks the hub for a code with this Mac's token. The code works once, for two
-  minutes, and stands behind the `#` of the address, where no server or log sees it. The token never goes to the browser.
+  minutes, and stands behind the `#` of the address, where no server or log sees it. The token itself is in no address and
+  no page: the browser has it as a cookie that scripts cannot read, as after a sign-in by hand.
   "Sign in with this Mac" on the hub's sign-in page comes here too (`ammi://open?next=...`, which can only name a page of
   this Mac's own hub).
 

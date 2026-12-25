@@ -7,7 +7,7 @@ import { makePoller, settle } from "./latest";
 const RETRY = [1000, 2000, 4000, 8000, 15000];
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-/** GET a hub route. The tailnet and loopback doors need no token; elsewhere /login?t=... sets the cookie once. */
+/** GET a hub route. The tailnet and loopback doors need no token; elsewhere the sign-in page has set a cookie. */
 export async function get<T>(path: string): Promise<T> {
   for (let i = 0; ; i++) {
     let r: Response;
@@ -18,7 +18,7 @@ export async function get<T>(path: string): Promise<T> {
       report("fetch", `${path.split("?")[0]}: ${(e as Error).message}`);
       throw new Error("the hub is not answering (restarting?), tried for 30 s");
     }
-    if (r.status === 401) throw new Error("no token: open /login?t=<your token> once");
+    if (r.status === 401) throw new Error("signed out: reload this page to sign in again");
     if (r.status === 502 || r.status === 503) { if (i < RETRY.length) { await sleep(RETRY[i]); continue; } }
     const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
     if (!r.ok) {

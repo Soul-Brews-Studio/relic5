@@ -82,6 +82,7 @@ just cli                 # relic5 + relic5-core; engine rs (default), ~200 MB: a
                          #   release, any other machine builds it (~25 min the first time)
 just cli --engine py     # the small binary (~2.6 MB): a no-hub search goes through Python
 relic5 --version         # "... (engine rs)" on the rs build
+relic5 open              # the page in the browser, signed in with this machine's token; relic5 open <words> searches
 git pull && just cli     # update
 ```
 

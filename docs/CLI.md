@@ -12,6 +12,7 @@ embedder and the MCP server stay in Python, unchanged.
 | `search`, `show`, `recap`, `conversation`, `readings`, `handoff`, `tail [-f] [--full]`, `pending`, `status`, `--version` | any machine, over the tailnet | **Rust** (`cli/src/cmds.rs`, line for line from `src/relic5/cli.py`) |
 | `searched <words>`, `searched --link relic5://…`, `trace [<id>]` | any machine | **Rust** (`cli/src/searched.rs`): search what was already searched (past queries, found notes, tags), the way back from a message to the searches that found it, a trace chain. Hub: `/api/searched`, MCP `relic_searched` |
 | `context [--repo PATH] [--days 14] [--limit 5]` | any machine, at a session's start | **Rust** (`cli/src/cmds.rs`; the Python CLI has it too): where the last sessions of this repo left off, as short plain text for a `SessionStart` hook (#352, below). Hub: `/api/context`; MCP `relic_context`; the core: `src/relic5/context.py` |
+| `open [<path> \| <words>] [--print]` | any machine with a browser | **Rust** (`cli/src/open.rs`, #475): the page in the browser, signed in with this machine's token ("Signing in from a browser", below). A path of the hub (`/r/2026-12/…`, `/#tab=perf`), or words to search for. `--print`, an ssh session or a machine with nothing to open a browser with: the link is printed, "works once, for 2 minutes" |
 | `memory status \| list \| search` | any machine | **Rust** (`cli/src/notes.rs`): relic5's memory notes on the hub |
 | `hindsight …` | m5 | **Rust** (`cli/src/memory.rs`, `top.rs`): the Hindsight bank, its dispatcher workers, the live TUI (docs/HINDSIGHT.md) |
 | `import [--wait]` (no subcommand) | each machine, by hand | **Rust** (`cli/src/import.rs`, docs/IMPORT.md); `bin/relic5-import` now calls it. Ends after the push when the hub indexes by itself; `--wait` stays until it has |
@@ -127,9 +128,24 @@ bar app (Swift, `tray/`), `relic5 eval` and `relic5 tui` keep the same rule.
 - Opening the hub in a browser without a door shows a **sign-in page** (not a JSON error). Scripts, `/api/*` and `/mcp`
   still get the JSON 401.
 - **Token box**: paste one of the hub's tokens (`relic5 token new <name>` on the hub). The browser keeps it as an
-  HttpOnly, SameSite=Strict cookie for 90 days (Secure on the https address). `GET /login?t=<token>` still works.
+  HttpOnly, SameSite=Strict cookie for 90 days (Secure on the https address).
   The form must come from that page: with no `Origin`, with `null` or with another site's it is refused (403). A browser
   then gets the page again with the reason, a script the JSON error.
+- **One click** (#475): the relic5 app on a Mac ("Sign in with this Mac") and `relic5 open` open a link that signs the
+  browser in, `https://<hub>/login#c=<code>&next=<path>`. The code works once and for two minutes, and the hub keeps it in
+  memory only. It is no token: it opens nothing but this page's form. But whoever opens the link first is signed in with
+  this machine's token, so do not send it to anybody.
+  - Who can make one: a program that sends one of the hub's tokens (`POST /api/signin` with `Authorization: Bearer …` and
+    `X-Relic5-Request: 1`). Who is let in without sending one (a cookie, a passkey, a tokenless door) gets `"code": null`.
+  - The browser then has the same cookie as with that token pasted, so revoking the token signs it out. A browser that is
+    let in already keeps what it has.
+  - `relic5 open` never puts the link on a command line, which `ps` shows to every account of the machine. The browser gets
+    it in a file, `~/.local/state/relic5/open.html` (0600 in a 0700 folder). For a hub at `http://127.0.0.1` it takes the
+    https name that `tailscale serve` gives that hub, because passkeys work only there.
+- `GET /login?t=<token>` stays for old bookmarks. Do not hand it out: a token in an address stays in the browser's history
+  and goes along with every copy of that address. Anybody can write such a link, so a browser that is let in as somebody else
+  keeps that, and from another site only the sign-in page opens (browsers say where a click came from to https and localhost
+  only, not to a plain `http://` name).
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
   the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
   (`tailscale serve`), never on `http://` or an IP.
