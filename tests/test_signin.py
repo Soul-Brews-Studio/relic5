@@ -192,6 +192,18 @@ def test_a_link_on_another_site_cannot_bring_a_token(app, T):
     assert browser(app).get("/login", headers=HTML | {"Sec-Fetch-Site": "cross-site"}).status_code == 401   # the page itself, for the link of `relic5 open`
 
 
+def test_a_token_in_an_address_does_not_replace_a_session(app, T):
+    """Such a link in a chat, a mail or behind ammi://open looks to a browser like a bookmark, and it sends its cookie along."""
+    old, dev, c = {"t": T.secret}, Authenticator(), browser(app)
+    register(c, dev)
+    login(c, dev)
+    r = c.get("/login", params=old, headers=HTML | {"Sec-Fetch-Site": "none"})
+    assert r.status_code == 303 and "set-cookie" not in r.headers and c.get("/api/status").json()["you"] == "passkey:mac"
+    c = browser(app)
+    for _ in "ab":   # one's own bookmark: the second time it only starts the 90 days again
+        assert "relic5_t" in c.get("/login", params=old, headers=HTML).headers["set-cookie"]
+
+
 @pytest.mark.parametrize("path", ["/", "/#tab=search&q=coral%20budget", "/#/search?q=hub", "/r/2026-12/abc?at=3", "/r/relic5://2026-12/abc%233",
                                   "/#", "/#tab=search&q=%E0%B9%84%E0%B8%97%E0%B8%A2", "/" + "a" * 1999])
 def test_next_may_carry_a_fragment(path):
