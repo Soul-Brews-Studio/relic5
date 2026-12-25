@@ -1,5 +1,5 @@
 """selfknow.py: the query log read by time, not by a fixed number of bytes."""
-import json, os, time
+import json, os, subprocess, time
 
 from relic5 import selfknow
 
@@ -35,3 +35,34 @@ def test_finish_takes_a_hits_count_as_well_as_rows(root):
         with open(os.path.join(root, "logs", "queries.jsonl")) as f:
             line = json.loads(f.read().splitlines()[-1])
         assert line["tool"] == tool and line["hits"] == want
+
+
+def test_the_note_about_the_load_says_when_the_hub_goes_last(monkeypatch, tmp_path):
+    """#482: launchd starts a job without `ProcessType` as a "daemon", which waits behind every other program of the Mac."""
+    fake, asked = tmp_path / "launchctl", tmp_path / "asked"
+    st, busy, idle = {"disk": {"free_pct": 50, "free": 1e12}}, {"load": [60, 60, 60], "cpus": 12}, {"load": [1, 1, 1], "cpus": 12}
+
+    def note(kind, job="laris.hub", platform="darwin"):
+        fake.write_text(f"""#!/bin/sh
+echo "$2" >> {asked}
+case "$2" in user/*/laris.hub) printf 'x = {{\\n\\tspawn type = {kind} (3)\\n}}\\n';; *) exit 113;; esac
+""")
+        fake.chmod(0o755)
+        monkeypatch.setattr(selfknow.sys, "platform", platform)
+        monkeypatch.setenv("XPC_SERVICE_NAME", job)
+        selfknow.spawn_type.cache_clear()
+        return selfknow.warnings(st, busy)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    plain = "load: 60.0 over 15 min on 12 cpus"
+    [late] = note("daemon")
+    assert late.startswith(plain + "; every other program goes before this hub") and "ProcessType Interactive" in late
+    assert selfknow.warnings(st, busy) == [late] and len(asked.read_text().splitlines()) == 2   # gui/, then user/: asked once and kept
+    assert selfknow.warnings(st, idle) == []
+    asked.write_text("")
+    assert note("interactive") == [plain] and asked.read_text()
+    asked.write_text("")
+    assert note("daemon", job="0") == note("daemon", platform="linux") == [plain] and not asked.read_text()   # a terminal; no launchd
+    monkeypatch.setattr(selfknow.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("launchctl", 10)))
+    assert note("daemon") == [plain]
+    monkeypatch.undo()
+    selfknow.spawn_type.cache_clear()

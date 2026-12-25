@@ -8,7 +8,7 @@ the tailnet: never in git, never in an eval file.
             logs; disk used/free; growth per day from logs/sizes.jsonl (one line a day, written by `relic5 index`)
   resources load average, memory, this process (RSS, open files, threads), the container's cgroup memory, running jobs
 """
-import json, os, shutil, statistics, threading, time
+import functools, json, os, re, shutil, statistics, subprocess, sys, threading, time
 from collections.abc import Callable
 from typing import TypedDict
 
@@ -264,6 +264,25 @@ def disk_low(disk: Json, pct: float = 20) -> bool:
     return bool(disk["free_pct"] < pct and disk.get("free", 0) < LOW_FREE_B)
 
 
+@functools.cache
+def spawn_type() -> str:
+    """How launchd started this process: "daemon", "interactive", ...; "" when it did not. Asked once, it stays so until the process ends."""
+    job = os.environ.get("XPC_SERVICE_NAME", "0")   # "0" in a terminal
+    for domain in ("gui", "user") if sys.platform == "darwin" and job != "0" else ():
+        r = subprocess.run(["launchctl", "print", f"{domain}/{os.getuid()}/{job}"], capture_output=True, text=True, timeout=10)
+        if r.returncode == 0:
+            return m[1] if (m := re.search(r"^\s*spawn type = (\w+)", r.stdout, re.M)) else ""
+    return ""
+
+
+def behind() -> bool:
+    """Does every other program of this Mac get the CPU before this one? So it is with a LaunchAgent that names no `ProcessType` (#482)."""
+    try:
+        return spawn_type() == "daemon"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def warnings(st: Json, res: Json) -> list[str]:
     w = []
     if disk_low(st["disk"]):
@@ -272,7 +291,9 @@ def warnings(st: Json, res: Json) -> list[str]:
                  f"(relic5 itself: {st.get('total', 0) / 1e9:.1f} GB; "
                  "`relic5 gc` lists what else is big)")
     if res["load"][2] > (res["cpus"] or 1) * 0.8:
-        w.append(f"load: {res['load'][2]:.1f} over 15 min on {res['cpus']} cpus")
+        w.append(f"load: {res['load'][2]:.1f} over 15 min on {res['cpus']} cpus"
+                 + ("; every other program goes before this hub, so it answers late: its LaunchAgent needs ProcessType Interactive "
+                    "(docs/SELF-HOSTING.md)" if behind() else ""))
     return w
 
 

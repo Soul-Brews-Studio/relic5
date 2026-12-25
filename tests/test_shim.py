@@ -1,6 +1,18 @@
 import io, json
 
+import pytest
+
 from relic5 import shim
+
+
+@pytest.fixture(autouse=True)
+def no_store_and_no_hub(tmp_path, monkeypatch):
+    """Not the store, the hub and the token of the machine that runs the tests."""
+    for k in ("RELIC5_URL", "RELIC5_LOCAL", "RELIC5_HUB"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("RELIC5_ROOT", str(tmp_path / "no-store"))
+    monkeypatch.setenv("RELIC5_HUB_URL_FILE", str(tmp_path / "hub-url"))
+    monkeypatch.setenv("RELIC5_TOKEN_FILE", str(tmp_path / "token"))
 
 
 def fake_encode(texts, model):
@@ -122,3 +134,42 @@ def test_forward_sends_this_hubs_token_only(monkeypatch, tmp_path):
     shim.forward("https://hub.example:8796", {"jsonrpc": "2.0", "id": 1, "method": "ping"})
     shim.forward("https://other.example:8796", {"jsonrpc": "2.0", "id": 2, "method": "ping"})
     assert seen == ["Bearer tok-hub", None]
+
+
+def test_a_note_comes_first_and_an_error_gets_one_too():
+    """A long reply is cut at its end, and "not found" in an old store is no proof either (#484)."""
+    def reply(text, **more):
+        return {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]} | more}
+    out = shim.with_note(reply('{"hits": [], "note": "older hits"}'), "from the store")
+    assert out["result"]["content"] == [{"type": "text", "text": '{"note": "from the store · older hits", "hits": []}'}]
+    for text in ("no session x", "[1, 2]"):
+        out = shim.with_note(reply(text, isError=True), "from the store")
+        assert [c["text"] for c in out["result"]["content"]] == ["from the store", text] and out["result"]["isError"]
+    for other in ({"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}, {"jsonrpc": "2.0", "id": 1, "error": {"code": 1}}, reply("")["result"]):
+        assert shim.with_note(dict(other), "x") == other
+
+
+def test_a_hub_that_says_no_is_told_with_the_line_that_fixes_it(monkeypatch, tmp_path):
+    """It is reachable, and no hub has to be started here: that was the advice of every error."""
+    import urllib.error
+    def refuses(url, msg):
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", None, io.BytesIO(b'{"error":"unauthorized"}'))
+    monkeypatch.setattr(shim, "forward", refuses)
+    ask = json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/list"})
+    out = io.StringIO()
+    shim.serve("https://hub-box.example:8796", [ask], out, fake_encode)
+    said = json.loads(out.getvalue())["error"]["message"]
+    assert said.startswith("the hub at https://hub-box.example:8796 answers 401 Unauthorized\n") and "relic5 serve" not in said
+    assert "`https://hub-box.example:8796 <token>`" in said and str(tmp_path / "token") in said
+    def gone(url, msg):
+        raise trouble
+    monkeypatch.setattr(shim, "forward", gone)
+    trouble, out = TimeoutError("timed out"), io.StringIO()   # it took the call and never answered: not switched off
+    shim.serve("https://hub-box.example:8796", [ask], out, fake_encode)
+    assert json.loads(out.getvalue())["error"]["message"] == "hub unreachable (https://hub-box.example:8796): timed out"
+    trouble = urllib.error.URLError("timed out")
+    for url, words in (("https://hub-box.example:8796", "Its machine is off, asleep, or nobody has signed in there yet"), ("http://127.0.0.1:9", "relic5 serve")):
+        out = io.StringIO()
+        shim.serve(url, [ask], out, fake_encode)
+        said = json.loads(out.getvalue())["error"]["message"]
+        assert said.startswith("hub unreachable") and words in said and ("relic5 serve" in said) == ("127" in url)

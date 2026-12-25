@@ -528,7 +528,7 @@ def _main(argv: list[str] | None = None) -> None:
         tui(_client.need(), _client.token_for(URL))   # --token asked for it once; a hub with closed doors needs it every time
     elif cmd == "mcp":
         from .shim import serve as shim
-        shim(URL)
+        shim()
     elif cmd == "import" and rest[:1] == ["repair-meta"] and rest[1:2]:   # on the hub: an import machine's counters
         import duckdb
         from . import importer
