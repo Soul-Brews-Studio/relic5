@@ -115,6 +115,8 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
   still get the JSON 401.
 - **Token box**: paste one of the hub's tokens (`relic5 token new <name>` on the hub). The browser keeps it as an
   HttpOnly, SameSite=Strict cookie for 90 days (Secure on the https address). `GET /login?t=<token>` still works.
+  The form must come from that page: with no `Origin`, with `null` or with another site's it is refused (403). A browser
+  then gets the page again with the reason, a script the JSON error.
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
   the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
   (`tailscale serve`), never on `http://` or an IP.
