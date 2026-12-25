@@ -511,9 +511,9 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             raise passkeys_mod.PasskeyError("passkeys need this hub's https:// address, opened in the browser", 403)
         return rp, origin
 
-    def signin_page(request: Request, nxt: str, error: str = "", status: int = 401) -> HTMLResponse:
+    def signin_page(request: Request, nxt: str, error: str = "", status: int = 401, mac: bool = True) -> HTMLResponse:
         n = signin.nonce()
-        return HTMLResponse(signin.page(n, signin.safe_next(nxt), error), status_code=status, headers=signin.headers(n))
+        return HTMLResponse(signin.page(n, signin.safe_next(nxt), error, mac), status_code=status, headers=signin.headers(n))
 
     def with_cookie(resp: Response, request: Request, value: str) -> Response:
         resp.set_cookie("relic5_t", value, httponly=True, samesite="strict", max_age=90 * 86400,
@@ -647,23 +647,43 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return JSONResponse({"error": "bad token"}, status_code=401)
         return with_cookie(RedirectResponse("/", status_code=303), request, t)
 
+    CODES = signin.Codes()
+
+    @app.post("/api/signin", response_model=None)
+    def signin_code(request: Request) -> Response:
+        """A code for a link that signs a browser in (signin.Codes), for a caller that sent a token of this hub. Whoever else is let in
+        (a cookie, a passkey, a tokenless door) has no token to hand on: no code, and the sign-in page asks as before."""
+        if request.headers.get("x-relic5-request") != "1":
+            return JSONResponse({"error": "needs X-Relic5-Request: 1"}, status_code=400)
+        h, d = request.headers.get("authorization", ""), str(request.state.door)
+        out: Json = {"code": None, "expires_s": 0}
+        if h.startswith("Bearer ") and d.startswith("token:"):
+            out = {"code": CODES.new(h[7:], d[6:]), "expires_s": signin.CODE_S, "name": d[6:]}
+        return JSONResponse(out, headers={"cache-control": "no-store"})
+
     @app.post("/login")
     async def login_form(request: Request) -> Response:
-        """The sign-in page's token box: field t, and next (a path on this hub to land on)."""
+        """The sign-in page's token box: field t (a token, or the code of a link), and next (a path on this hub to land on)."""
         if not same_origin(request):
             if signin.reads_html(request.headers.get("accept", "")):   # a person looks at the answer: the page, and why (#464)
                 return signin_page(request, "/", "That sign-in did not come from this hub's own page. Enter the token here.", 403)
             return JSONResponse({"error": "a sign-in must come from this hub's own page"}, status_code=403)
         form = _form(await request.body())
-        nxt, a = signin.safe_next(form.get("next")), addr_of(request)
+        nxt, a, t = signin.safe_next(form.get("next")), addr_of(request), form.get("t", "")
+        link = t.startswith(signin.CODE)
         if PK.limited(a):
-            return signin_page(request, nxt, "Too many failed sign-ins: wait a minute.", 429)
-        d = token_door(form.get("t", ""))
+            return signin_page(request, nxt, "Too many failed sign-ins: wait a minute.", 429, mac=not link)
+        if link:   # the token behind it, which has to be good now too: it may have been revoked since
+            t, _ = CODES.take(t) or ("", "")
+        d = token_door(t)
         if not d:
             PK.failed(a)
-            return signin_page(request, nxt, "That is not one of this hub's tokens.")
+            return signin_page(request, nxt, signin.USED if link and not t else "That is not one of this hub's tokens.", mac=not link)
         seen.touch(d, *where(request), "/login")
-        return with_cookie(RedirectResponse(nxt, status_code=303), request, form["t"])
+        resp = RedirectResponse(nxt, status_code=303)
+        if link and who(request):   # let in already: it keeps what it has, a passkey or a tokenless door may do more than a token
+            return resp
+        return with_cookie(resp, request, t)
 
     # ---- passkeys (passkeys.py) ----
     async def pk_body(request: Request) -> Json:

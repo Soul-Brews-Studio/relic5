@@ -115,9 +115,18 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
 - Opening the hub in a browser without a door shows a **sign-in page** (not a JSON error). Scripts, `/api/*` and `/mcp`
   still get the JSON 401.
 - **Token box**: paste one of the hub's tokens (`relic5 token new <name>` on the hub). The browser keeps it as an
-  HttpOnly, SameSite=Strict cookie for 90 days (Secure on the https address). `GET /login?t=<token>` still works.
+  HttpOnly, SameSite=Strict cookie for 90 days (Secure on the https address).
   The form must come from that page: with no `Origin`, with `null` or with another site's it is refused (403). A browser
   then gets the page again with the reason, a script the JSON error.
+- **One click** (#475): the relic5 app on a Mac ("Sign in with this Mac") and `relic5 open` open a link that signs the
+  browser in, `https://<hub>/login#c=<code>&next=<path>`. The code works once and for two minutes, and the hub keeps it in
+  memory only. It is no token: it opens nothing but this page's form.
+  - Who can make one: a program that sends one of the hub's tokens (`POST /api/signin` with `Authorization: Bearer …` and
+    `X-Relic5-Request: 1`). Who is let in without sending one (a cookie, a passkey, a tokenless door) gets `"code": null`.
+  - The browser then has the same cookie as with that token pasted, so revoking the token signs it out. A browser that is
+    let in already keeps what it has.
+- `GET /login?t=<token>` stays for old bookmarks. Do not hand it out: a token in an address stays in the browser's history
+  and goes along with every copy of that address.
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
   the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
   (`tailscale serve`), never on `http://` or an IP.
