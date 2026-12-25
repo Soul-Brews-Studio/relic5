@@ -15,8 +15,8 @@
 # generation folders plus pointer files (index/_search/*.json); the pointers are read first and sent last, so the
 # mirror never points at a generation it does not hold.
 #
-# Never copied: app/ (the mirror's own code checkout), logs/ (each hub keeps its own), switch/, backups/. The mirror
-# makes no backups and no offsite copies; it is rebuilt from the hub by running sync again.
+# Never copied: app/ (the mirror's own code checkout), fetch/ (what relic5-fetch keeps), logs/ (each hub keeps its own),
+# switch/, backups/. The mirror makes no backups and no offsite copies; it is rebuilt from the hub by running sync again.
 #
 # Settings: RELIC5_ROOT (the hub's store here, default ~/relic5) · RELIC5_HUB (the hub's loopback URL, default
 # http://127.0.0.1:8795) · RELIC5_MIRROR_PORT (default 8795) · RELIC5_MIRROR_REPO (default: this checkout's origin).
@@ -62,7 +62,7 @@ except (OSError, ValueError, KeyError):
 sealed = [x["month"] for x in m if x.get("state") != "open"]
 print(f"months: {len(sealed)} sealed (unchanged files are skipped), open: {', '.join(x['month'] for x in m if x.get('state') == 'open') or 'none'}")
 PY
-  keep=(--exclude=/app --exclude=/logs --exclude=/switch --exclude=/backups --exclude=.DS_Store)
+  keep=(--exclude=/app --exclude=/fetch --exclude=/logs --exclude=/switch --exclude=/backups --exclude=.DS_Store)
   del=(); [ "$arg" = prune ] && del=(--delete)
   remote "mkdir -p \$HOME/relic5"
   # the pointers as they are NOW: they name generations that exist at this moment. The hub may build a new

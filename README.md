@@ -26,6 +26,7 @@ Not on the owner's tailnet? Start at [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md
 | file | what | came from |
 |---|---|---|
 | `bin/relic5-push` | rsync `~/.relic-extract/{text,thinking,tools,vault}` and relic-scan's `meta/sessions.parquet` to `parts/<machine>/` | agent-relic-v3 `hub/push.sh` @6a6d9d8 |
+| `bin/relic5-fetch` | the other direction, run on the hub: one machine's `parts/<machine>/` from another relic5 store, for a machine that cannot log in to this hub (docs/MACHINES.md) | `src/relic5/fetch.py` |
 | `src/relic5/parts.py` | one partition per Bangkok month (relic3's week made a month), per-month manifest, sealed vs open | agent-relic-v3 `hub/indexer.sh` idea |
 | `src/relic5/query.py` | search / show / sessions / session over the parts, folded by `msgkey` across machines | result shapes from agent-relic-v3 `src/search/query.ts` @9f0bdb5 |
 | `src/relic5/mcp.py` | the MCP tools (33 today; the first five carry the v3 names and input schemas), JSON-RPC | agent-relic-v3 `src/mcp/tools.ts`, `server.ts` @9f0bdb5 |

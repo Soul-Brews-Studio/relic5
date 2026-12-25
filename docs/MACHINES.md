@@ -163,3 +163,38 @@ it is `relic5 occasional --not old` (and `relic5 streams-off --not old:<stream>`
 
 The way back: move the same files back, then both `relic5 index` commands. A push from a retired machine is refused like
 that of a new one.
+
+## One that cannot log in to the hub
+
+A push needs a login on the hub. Where only the hub can log in to the other side, it fetches: from another relic5 store that
+the machine does push to, such as an old hub. On the hub, in a relic5 checkout:
+
+```sh
+bin/relic5-fetch -n you@old-hub mba     # dry run: what would come, and whether it may
+bin/relic5-fetch you@old-hub mba        # and in it goes; the hub indexes by itself
+```
+
+The store there is `~/relic5`; `you@old-hub:data` names another folder of that login, and `/mnt/old-store` one on this machine.
+More machines go behind the first (`mba white`). One that this hub does not know yet needs `RELIC5_NEW_MACHINE=1`.
+
+- **Only that machine's folder changes, and nothing is deleted.** The other store is only read. What differs is first copied
+  beside the store (`~/relic5/fetch/`) and checked there; a copy that broke off never reaches `parts/`. A dry run copies too,
+  and throws it away.
+- **It is refused when this hub has rows that the other store lacks**: a message that is only here, or more rows here in one
+  stream. That store is behind then, or the machine has cut its months anew into fewer rows. If the other store is the right one,
+  move `parts/<machine>` away as under "Retire one", step 2, and fetch it as a new machine.
+- **It is refused when the machine pushed here after its last push there**, or that store does not say when that was. The rows may
+  be the same, but its notes, settings and vault would go back to older ones.
+- **The sealed months are compared** with the machine's own `receipts.json`, byte for byte. The open month has no receipt: its
+  parts must open, and have the size they have there. A link is not followed: where a stream's folder is one, the fetch stops.
+- **A push there in the meantime** is waited for, and the copy made again. After three tries it stops with exit 75, as it does
+  when another fetch of that machine runs, or the machine pushes to this hub itself: run it again later.
+- **The way back** is printed at the end, one command. The folder as it was stays in `~/relic5/fetch/before/`. It is made of hard
+  links, so it takes only the space of the files that were replaced since. Nobody clears it away: do so when the new rows are
+  good. It is in no backup.
+- In the job log it is a push of that machine, with `fetched_from`. One that failed is a failed push on Home until the next good
+  one.
+- **Not fetched:** the machine's readings (`readings/<machine>.jsonl`), and what a skip list put aside there
+  (`parts/<machine>-kept-import`, a folder that can be fetched by its own name).
+
+Nothing runs this by itself: there is no timer.
