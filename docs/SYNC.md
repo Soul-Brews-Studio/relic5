@@ -79,8 +79,9 @@ old   /mnt/old-store
   `missed`, which is no failure. One that failed is over when that machine has synced or pushed since.
 - A machine is "here" while its request is open, for 40 seconds after it, and for 2 minutes after a word about an import that runs.
 
-On the machine: `~/.local/state/relic5/link-import.log`, what the last such import printed. The hub gets only its step, its exit
-code and one line of it.
+On the machine: `~/.local/state/relic5/link-import.log`, what the last such import printed. The hub gets none of those words, because it
+keeps what it gets and shows it to every reader, and an error can name a file or an entry of the skip list. It gets the step, the exit
+code, and a reason out of a short list ("no ssh connection to the hub", "the skip list there stopped it").
 
 ## For a program
 

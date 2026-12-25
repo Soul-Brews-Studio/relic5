@@ -186,6 +186,22 @@ fn why(bad: Option<String>, said: &[String], rc: i32) -> String {
     if line.is_empty() { format!("it ended with exit code {rc}") } else { line }
 }
 
+/// The same for the hub. It keeps that for good and shows it to every reader there, and a program's own words can name a file, or an entry of
+/// the skip list. So: the step, its exit code, and one of these reasons. The words themselves are in the log here, and in what `link` says
+fn public(why: &str) -> String {
+    if ["it was stopped by signal ", "it ended with exit code ", "it could not be started: "].iter().any(|own| why.starts_with(own)) {
+        return why.into();
+    }
+    let low = why.to_lowercase();
+    let step = ["scan"].into_iter().chain(STAGES).find(|s| low.starts_with(&format!("{s} "))).unwrap_or("the import");
+    let rc: String = low.split_once("rc=").map_or(String::new(), |(_, r)| r.chars().take_while(char::is_ascii_digit).take(3).collect());
+    let rc = if rc.is_empty() { rc } else { format!(" (exit code {rc})") };
+    let known = [("skip list", "the skip list there stopped it"), ("permission denied (", "the hub does not take its ssh key"), ("host key", "its ssh does not know the hub"),
+        ("ssh: ", "no ssh connection to the hub"), ("no hub ssh target", "it does not know where to send (hub-ssh)"), ("no space left", "a disk is full")];
+    let reason = known.into_iter().find(|(words, _)| low.contains(words)).map_or("link-import.log there says why", |(_, r)| r);
+    format!("{step} failed{rc}: {reason}")
+}
+
 /// This machine's own import, by this very binary
 fn own_import(exe: &PathBuf) -> Command {
     let mut c = Command::new(exe);
@@ -262,7 +278,7 @@ impl Link {
         });
         let (state, line) = if rc == 0 { ("done", format!("imported in {}", took(began))) } else { ("failed", why) };
         self.say(state, &id, at, &line);
-        json!({"call": id, "state": state, "step": at, "rc": rc, "line": line})
+        json!({"call": id, "state": state, "step": at, "rc": rc, "line": if rc == 0 { line } else { public(&line) }})
     }
 }
 
@@ -680,6 +696,22 @@ mod tests {
         assert_eq!(why(None, &said("relic5 import: no hub ssh target. Write it\n"), 2), "relic5 import: no hub ssh target. Write it");
         assert_eq!(why(None, &said("2026-12-25 15:00:00 relic5 import (m5 -> x)\n  push    ✓ 1s\n"), 1), "it ended with exit code 1");
         assert_eq!(why(None, &said("half a li"), 137), "it was stopped by signal 9");
+    }
+
+    #[test]
+    fn the_hub_hears_no_word_of_a_program() {
+        for (why, hub) in [
+            ("push failed: rc=255 3.2s ssh: connect to host m6 port 22: timed out", "push failed (exit code 255): no ssh connection to the hub"),
+            ("push failed: rc=2 0.2s skip list: /Users/x/.config/relic5/skip-sessions line 2: 'a-name' is no session id", "push failed (exit code 2): the skip list there stopped it"),
+            ("push failed: rc=255 1.0s x@m6: Permission denied (publickey).", "push failed (exit code 255): the hub does not take its ssh key"),
+            ("scan rc=3: /Users/x/.claude/projects/-Users-x-a-customer/1.jsonl: Permission denied", "scan failed (exit code 3): link-import.log there says why"),
+            ("relic5 import: no hub ssh target. Write it to /Users/x/.config/relic5/hub-ssh", "the import failed: it does not know where to send (hub-ssh)"),
+            ("thread 'main' panicked at /Users/x/a.rs", "the import failed: link-import.log there says why"),
+            ("it was stopped by signal 9", "it was stopped by signal 9"),
+            ("it ended with exit code 1", "it ended with exit code 1"),
+        ] {
+            assert_eq!(public(why), hub);
+        }
     }
 
     #[test]
