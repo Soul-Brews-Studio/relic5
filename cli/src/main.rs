@@ -7,6 +7,7 @@
 //! `open` (the page in the browser, signed in) is only here.
 mod cmds;
 mod core;
+mod guarded;
 mod hub;
 mod import;
 mod link;

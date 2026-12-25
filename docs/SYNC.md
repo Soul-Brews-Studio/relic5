@@ -49,6 +49,8 @@ WantedBy=default.target
 
 - **"import" is the only word.** No path, no command and no argument goes over the line, in either direction: the hub refuses a
   call with anything else in it, and so does the machine. The machine decides what it sends, and its skip list holds as always.
+- **It asks nothing on the machine's screen.** A folder that macOS guards, and that nobody has decided about, is left out of that
+  import (docs/IMPORT.md).
 - **Who may call:** the hub's own machine, a node of the owner's tailnet, or somebody signed in with a passkey. The token of
   another machine may not. The hub's own machine is the one that tailscale names there; where that is not what the hub's
   `~/.config/relic5/machine` says, start the hub with `RELIC5_HUB_MACHINE=<that name>`.

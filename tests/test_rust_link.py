@@ -7,7 +7,7 @@ import pytest
 from test_rust_cli import RUST, pytestmark   # noqa: F401  (the mark is for this file too)
 
 TOOLS = {   # what an import runs, made up; every step is long enough to be seen
-    "relic-scan": 'echo ran >> $HOME/scans; sleep 0.4',
+    "relic-scan": 'echo "$@" >> $HOME/scans; sleep 0.4',
     "relic-extract": '[ "$1" = status ] && echo \'{"streams": {}}\' && exit; sleep 0.5; echo "1 part(s) cut in 0.1s · 1 chunks"',
     "relic5-push": 'sleep 0.5; [ -e $HOME/no-ssh ] && echo "cannot reach x@m6: ssh: connect to host m6 port 22: timed out" && exit 1; echo "stream text files=1 sent=1"',
     "relic5-fetch": 'echo "$1 $2" >> $HOME/fetched; [ "$1" = /gone ] && echo "relic5-fetch: $2: /gone holds no parts/$2" >&2 && exit 2; exit 0'}
@@ -116,6 +116,21 @@ def test_a_machine_imports_when_the_hub_calls(fleet):
     assert r.returncode == 1 and "from the hub's own machine or from somebody signed in" in r.stderr and white.scans() == 0
     link.stdin.close()   # the app that started it is gone
     assert link.wait(3) == 0
+
+
+def test_an_import_does_not_go_where_macos_would_ask(fleet):
+    """#490: relic-scan stood still for 16 minutes, before a question on a screen that nobody looked at."""
+    m5 = fleet("m5", "tok-m5")
+    m5.env["RELIC_CHAIN_LOG"] = str(m5.home / "chain.log")
+    for f in ("Documents", "Documents (old)", "Downloads", "code"):
+        (m5.home / f).mkdir()
+    for asks, scan, said in (("Desktop,Documents", f"run --exclude {m5.home}/Documents", "not read: ~/Documents, ~/Documents (old). macOS would first ask on the screen (docs/IMPORT.md)"),
+                             ("", "run", None)):   # there is no Desktop; and a person said yes to all of them
+        m5.env["RELIC5_GUARDED"] = asks
+        r = m5.run("import")
+        assert r.returncode == 0 and (m5.home / "scans").read_text().splitlines()[-1] == scan, r.stdout + r.stderr
+        assert said in r.stdout if said else "not read" not in r.stdout
+    assert (m5.home / "chain.log").read_text().count("not read: ~/Documents, ~/Documents (old)") == 1
 
 
 def test_sync_brings_in_every_machine(fleet):
