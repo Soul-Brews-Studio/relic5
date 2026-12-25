@@ -31,8 +31,12 @@ Set `RELIC5_URL=http://127.0.0.1:8795`, or write that line to `~/.config/relic5/
 
 ## A hub that launchd starts (macOS)
 
-Its LaunchAgent needs `<key>ProcessType</key><string>Interactive</string>`, and so does the one of the embedder. Without that line
-launchd starts a job as a background daemon, and on a busy Mac every other program goes first: 0.6 s of work took 13 s (#482).
+Its LaunchAgent needs `<key>ProcessType</key><string>Interactive</string>`. Without that line launchd starts a job as a background
+daemon, and on a busy Mac every other program goes first: beside 40 busy programs a search on the main hub took 19 to 23 s, and
+with the line 0.3 to 0.5 s (#482).
+
+The embedder can do without it. Its work is on the Neural Engine: a search took 0.45 s beside those programs without the line and
+0.44 s with it, and a bulk embedding slowed other work by 12 % either way.
 
 - `bin/relic5-mirror serve` writes the line. On the main hub it is added by hand.
 - The hub's own note about a high load says when the line is missing.

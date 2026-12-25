@@ -21,8 +21,8 @@ happens because a person asked for it.
 3. `relic5 link` says `online`. Ctrl-C ends it. An import that runs goes on.
 
 To keep it running on a Mac: the menu bar app does it by itself, on every Mac that is not the hub (docs/TRAY.md). Without the app
-there is a LaunchAgent, `deploy/launchd/studio.soulbrews.relic5-link.plist`: its first lines say how to start and stop it, and
-where its log is. With both, one of the two holds the line and the other one keeps out.
+there is a LaunchAgent, `deploy/launchd/studio.soulbrews.relic5-link.plist`: its first lines say how to start it, how to switch it
+off for good, and where its log is. With both, one of the two holds the line and the other one keeps out.
 
 On Linux, `~/.config/systemd/user/relic5-link.service`:
 

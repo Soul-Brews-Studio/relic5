@@ -16,7 +16,8 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
 ## What it does
 
 - **⌥⌘K** opens it from any app, with the cursor in the search. Arrows choose, return opens the message in the browser,
-  ⌘return opens all results, esc clears and then closes.
+  ⌘return opens all results, esc clears and then closes. The same words said several times in one session are one row, with
+  their number.
 - **How the hub is**, in words. If something needs a person, it says what, and **Copy** puts a text on the clipboard that an
   agent can work with. What nobody has to act on is behind "notes".
 - **The machines:** when each one sent last. The button on a row asks that machine for what is new: it reads its own sessions and

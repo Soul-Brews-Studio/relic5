@@ -1,8 +1,8 @@
 # Session-history apps: inventory and verdicts (2026-10-24)
 
 Every app or tool the fleet built to collect, search, watch, serve or embed agent session history, sorted by
-the job it does. (A survey of that day. Since then RelicFeeder has retired too, for Ammi: [RETIRED.md](RETIRED.md),
-[TRAY.md](TRAY.md).) Each one gets a verdict: **KEEP**, **MERGE into X** (port a named feature, then retire), or
+the job it does. (A survey of that day. Since then the main hub has moved from white to m6, see [README](../README.md), and
+RelicFeeder has retired too, for Ammi: [RETIRED.md](RETIRED.md), [TRAY.md](TRAY.md).) Each one gets a verdict: **KEEP**, **MERGE into X** (port a named feature, then retire), or
 **RETIRE**. Retiring means an archive notice in that repo's README. Nothing gets deleted. This file edits no other
 repo.
 
