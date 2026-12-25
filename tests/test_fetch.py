@@ -225,8 +225,11 @@ def test_a_push_that_lands_during_the_copy_is_copied_again(two, gone):
     assert "10:10" in (hub / "parts/mba/_versions.json").read_text()
 
 
-def test_a_push_that_still_runs_there_is_waited_for_and_then_left(two):
+@pytest.mark.parametrize("junk", [b"", b"\0\0\0\n", b'\xb8", "message": "machine mba"}\n'])   # after a power loss; a letter cut in half
+def test_a_push_that_still_runs_there_is_waited_for_and_then_left(two, junk):
     hub, old, env = two
+    with open(old / "logs/jobs.jsonl", "ab") as f:
+        f.write(junk)
     pushed(old, "mba", "2026-12-25T10:00:00+0700", state="start", job="open")
     before, runs = everything(hub / "parts"), fake_rsync(env, "")
     r = fetch(env, old, "mba")

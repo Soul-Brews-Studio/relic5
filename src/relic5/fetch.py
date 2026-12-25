@@ -57,10 +57,11 @@ class Source:
     def look(self, m: str) -> Seen:
         sh = (f"cd {shlex.quote(self.store)} && test -d parts/{m} || exit 3; "
               f"cat parts/{m}/{VERSIONS} 2>/dev/null; echo; echo ==; wc -c parts/{m}/*/*.parquet 2>/dev/null; echo; echo ==; "
-              f"tail -c {jobs.TAIL} logs/jobs.jsonl 2>/dev/null | grep '\"message\": \"machine {m}\"' | tail -20; true")
+              f"tail -c {jobs.TAIL} logs/jobs.jsonl 2>/dev/null | grep -a '\"message\": \"machine {m}\"' | tail -20; true")
+        # -a: a power loss can leave zero bytes in a log, and grep prints no line of such a file
         # quoted, for the login shell there reads it first: to zsh `==` is a command, and csh knows no `2>`
         cmd = [*SSH.split(), self.host, "sh -c " + shlex.quote(sh)] if self.host else ["sh", "-c", sh]
-        r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
         if r.returncode == 3:
             raise Stop(f"{self.host or self.store} holds no parts/{m}", 2)
         if r.returncode:
