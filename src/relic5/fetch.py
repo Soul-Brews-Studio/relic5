@@ -73,13 +73,13 @@ class Source:
                     lines.append(e)
         return [versions, *listed.split()], lines
 
-    def copy(self, m: str, have: str, stage: str) -> None:
-        """What differs from `have` in size or time -> stage. No links and no owners: a file is a file of this hub's user."""
+    def copy(self, m: str, have: str, stage: str) -> str:
+        """What differs from `have` in size or time -> stage. -> why it failed, or "". No links and no owners: a file is a file
+        of this hub's user."""
         cmd = ["rsync", "-rpt", "--timeout=120", *HIDDEN, f"--compare-dest={have}"]
         cmd += ["-e", SSH, f"{self.host}:{self.store}/parts/{m}/"] if self.host else [f"{self.store}/parts/{m}/"]
         r = subprocess.run([*cmd, stage + "/"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        if r.returncode:
-            raise Stop(f"rsync failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout).split())[-300:]}")
+        return f"rsync failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout).split())[-300:]}" if r.returncode else ""
 
 
 def pushing(lines: list[Json]) -> bool:
@@ -210,8 +210,10 @@ class Fetch:
             if not pushing(before[1]):
                 self.clear()
                 os.makedirs(self.stage)
-                self.src.copy(self.m, self.target, self.stage)
+                failed = self.src.copy(self.m, self.target, self.stage)
                 if self.src.look(self.m) == before:
+                    if failed:   # not by a push, which can take a file away that rsync was about to send
+                        raise Stop(failed)
                     came = set(files(self.stage))
                     names = [p.split("/", 2)[2] for p in before[0][1:]] + ["meta/receipts.json"]
                     at = {rel: os.path.join(self.stage if rel in came else self.target, rel) for rel in names}

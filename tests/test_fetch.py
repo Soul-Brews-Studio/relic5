@@ -189,14 +189,16 @@ def test_a_broken_copy_is_an_error_and_the_old_data_is_whole(two, harm, says):
     assert everything(hub / "parts") == before and not (hub / "fetch/stage-mba").exists()
 
 
-def test_a_push_that_lands_during_the_copy_is_copied_again(two):
+@pytest.mark.parametrize("gone", ["", "sys.stderr.write('file has vanished'); rc = 24"])   # a push renames its files: rsync may miss one
+def test_a_push_that_lands_during_the_copy_is_copied_again(two, gone):
     hub, old, env = two
     runs = fake_rsync(env, f"""if n == 1:
     import test_fetch as T
     old = Path({str(old)!r})
     T.part(old, 'mba', 'text/2026-11.parquet', list('xcdef'), at=1_770_000_000)
     T.receipts(old, 'mba', 'text/2026-10.parquet', 'text/2026-11.parquet')
-    T.pushed(old, 'mba', '2026-12-25T10:10:00+0700')""")
+    T.pushed(old, 'mba', '2026-12-25T10:10:00+0700')
+    {gone}""")
     r = fetch(env, old, "mba")
     assert r.returncode == 0 and runs.read_text() == "xx", r.stderr
     assert pq.read_table(hub / "parts/mba/text/2026-11.parquet").num_rows == 5
