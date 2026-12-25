@@ -13,7 +13,12 @@ BIN = Path(__file__).parent.parent / "bin" / "relic5-fetch"
 FAKE_SSH = """#!/bin/sh
 while :; do case "$1" in -o|-l) shift 2 ;; -4|-6) shift ;; *) break ;; esac; done
 echo "$1" >> "$FAKE_LOG"; shift
-cd "$FAKE_HOME" && exec sh -c "$*"
+cd "$FAKE_HOME" && exec "$FAKE_SHELL" -c "$*"
+"""
+# a login shell that knows nothing of sh: it starts a program with its words, as every shell does, and no more
+PLAIN_SHELL = """#!/bin/sh
+case "$2" in "sh -c '"*|rsync\\ --server*) exec sh "$@" ;; esac
+echo "not understood: $2" >&2; exit 127
 """
 
 
@@ -284,12 +289,15 @@ def test_a_store_that_is_none(two, store):
     assert fetch(env, hub, "mba").returncode == 2                # itself
 
 
-def test_over_ssh(two, tmp_path):
+@pytest.mark.parametrize("shell", ["sh", "zsh", "tcsh", "fish", "plain"])   # zsh is what a Mac has
+def test_over_ssh(two, tmp_path, shell):
     hub, old, env = two
-    ssh = tmp_path / "bin/ssh"
-    ssh.write_text(FAKE_SSH)
-    ssh.chmod(0o755)
-    env = env | {"FAKE_HOME": str(tmp_path), "FAKE_LOG": str(tmp_path / "hosts")}
+    for name, text in (("ssh", FAKE_SSH), ("plain", PLAIN_SHELL)):
+        (tmp_path / "bin" / name).write_text(text)
+        (tmp_path / "bin" / name).chmod(0o755)
+    if not shutil.which(shell, path=env["PATH"]):
+        pytest.skip(f"no {shell} here")
+    env = env | {"FAKE_HOME": str(tmp_path), "FAKE_LOG": str(tmp_path / "hosts"), "FAKE_SHELL": shell}
     r = fetch(env, "me@old-hub:old", "mba", "white")
     assert r.returncode == 0, r.stderr
     assert {h.split("@")[-1] for h in (tmp_path / "hosts").read_text().split()} == {"old-hub"}   # GNU rsync gives the login as -l
