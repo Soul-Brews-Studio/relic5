@@ -274,7 +274,6 @@ def test_a_curl_that_hides_a_missing_file(mac, what):
     assert (r.returncode, is_now(mac), names(mac)) == (0, "relic5 v2 (rust)", ["relic5", "relic5.bak-v1"]), r.stderr
 
 
-@pytest.mark.xfail(strict=True, reason="a bug: the script goes by curl's exit code, and then says that the sha256 or the content is wrong, not that the file is not there")
 @pytest.mark.parametrize("what", [not_attached, no_sums, nothing_attached])
 def test_the_reason_when_curl_hides_a_missing_file(mac, what):
     script(mac / "stubs/curl", SILENT)

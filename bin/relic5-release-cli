@@ -78,6 +78,8 @@ def protoc():
     if not at.exists():
         got = WORK / "protoc.zip"
         out("curl", "-fsSL", "--retry", "2", "-o", got, PROTOC)
+        if not got.exists():   # macOS' curl with --retry can end with 0 all the same
+            die(f"could not get {PROTOC}")
         if sha256(got) != PROTOC_SHA:
             die(f"{PROTOC} is not the file it was: its sha256 is another one")
         with zipfile.ZipFile(got) as z:
