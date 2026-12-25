@@ -4,6 +4,7 @@
 //! handed, with the same arguments (chain, at and arc too), to the Python core `relic5-core`, which stays the one implementation of the hub.
 //! `link`, `links` and `sync` (the hub has machines import, #473) are here only.
 //! Output, flags and exit codes match the Python CLI (src/relic5/cli.py); tests/test_rust_cli.py compares the two.
+//! `open` (the page in the browser, signed in) is only here.
 mod cmds;
 mod core;
 mod hub;
@@ -13,6 +14,7 @@ mod memory;
 #[cfg(feature = "native")]
 mod native;
 mod notes;
+mod open;
 mod top;
 mod py;
 mod searched;
@@ -79,6 +81,8 @@ fn main() {
         // search what was already searched, and read trace chains (Nat, 2026-10-27)
         "searched" => searched::searched(Args(rest), json),
         "trace" => searched::trace(Args(rest), json),
+        // the page in the browser, signed in with this machine's token (#475)
+        "open" => open::main(Args(rest)),
         // relic5's own memory notes (the hub); Hindsight is its own command (Nat, 2026-10-26)
         "memory" => notes::main(rest, json),
         "hindsight" => memory::main(rest, json),
