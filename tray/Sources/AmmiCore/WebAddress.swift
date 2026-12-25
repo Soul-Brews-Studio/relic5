@@ -32,12 +32,15 @@ public enum WebAddress {
     }
 
     /// ammi://open?next=/r/2026-12/ab12, from the button on the hub's sign-in page -> the path. Any page on the web can send this,
-    /// so it names a page of this Mac's own hub or nothing.
+    /// so it names a page of this Mac's own hub or nothing. The sign-in page is none, however it is written (/%6cogin, /x/../login): a link
+    /// could bring somebody else's token to it. The hub looks in the same way (safe_next in src/relic5/signin.py).
     public static func asked(_ u: URL) -> String? {
         guard u.scheme?.lowercased() == "ammi", u.host()?.lowercased() == "open" else { return nil }
         let next = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "next" }?.value ?? "/"
         let odd = next.unicodeScalars.contains { $0.value < 33 || $0.value > 126 || $0 == "\\" || $0 == "<" || $0 == ">" || $0 == "\"" }
-        return next.hasPrefix("/") && !next.hasPrefix("//") && !next.hasPrefix("/login") && !odd && next.count <= 2000 ? next : "/"
+        guard !odd, next.count <= 2000, let path = next.prefix(while: { $0 != "?" && $0 != "#" }).removingPercentEncoding, path.hasPrefix("/"), !path.hasPrefix("//"),
+              !path.hasPrefix("/login"), !path.hasPrefix("/passkey"), !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { return "/" }
+        return next
     }
 
     private static func encode(_ s: String) -> String {
