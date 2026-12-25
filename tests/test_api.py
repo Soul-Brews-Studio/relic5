@@ -1,4 +1,4 @@
-import json, os
+import json, os, re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -307,6 +307,25 @@ def test_post_login_form(client):
     # CSRF: no Origin of ours, no Bearer -> refused before the token is even looked at
     assert client.post("/login", data={"t": "tok-mba"}, headers={"Origin": "https://evil.example"}).status_code == 403
     assert client.post("/login", data={"t": "tok-mba"}).status_code == 403
+
+
+def test_the_sign_in_page_lets_a_browser_name_its_origin(client):
+    """#464: under no-referrer a browser posts the form with `Origin: null`, and the hub refused every pasted token."""
+    r = client.get("/", headers=HTML)
+    assert r.headers["referrer-policy"] == "same-origin"
+    assert re.findall(r'<meta name="referrer" content="([^"]*)">', r.text) == ["same-origin"]   # the tag would win over the header
+
+
+@pytest.mark.parametrize("origin", [None, "null", "https://evil.example", "http://testserver:81"])
+def test_a_refused_form_shows_a_browser_the_page(client, origin):
+    """#464: also with a good token it is refused; a person gets the page with the reason, a client the JSON."""
+    o = {"Origin": origin} if origin else {}
+    r = client.post("/login", data={"t": "tok-mba", "next": "/settings"}, headers=HTML | o, follow_redirects=False)
+    assert r.status_code == 403 and "set-cookie" not in r.headers and "tok-mba" not in r.text
+    assert r.headers["content-type"].startswith("text/html") and 'name="t"' in r.text and r.headers["cache-control"] == "no-store"
+    assert '<p class="err" role="alert">That sign-in did not come from this hub&#x27;s own page.' in r.text
+    j = client.post("/login", data={"t": "tok-mba"}, headers=o, follow_redirects=False)
+    assert (j.status_code, j.json()) == (403, {"error": "a sign-in must come from this hub's own page"})
 
 
 def test_post_login_secure_cookie_on_https(root):

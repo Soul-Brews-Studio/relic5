@@ -651,6 +651,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     async def login_form(request: Request) -> Response:
         """The sign-in page's token box: field t, and next (a path on this hub to land on)."""
         if not same_origin(request):
+            if signin.reads_html(request.headers.get("accept", "")):   # a person looks at the answer: the page, and why (#464)
+                return signin_page(request, "/", "That sign-in did not come from this hub's own page. Enter the token here.", 403)
             return JSONResponse({"error": "a sign-in must come from this hub's own page"}, status_code=403)
         form = _form(await request.body())
         nxt, a = signin.safe_next(form.get("next")), addr_of(request)
