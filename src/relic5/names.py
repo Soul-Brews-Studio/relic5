@@ -51,8 +51,10 @@ def _write(con: "duckdb.DuckDBPyConnection", table: str, p: str) -> None:
 
 
 def build_homes(root: str, con: "duckdb.DuckDBPyConnection", parts: "Parts") -> int:
-    """index/_search/homes.parquet: per session, the machine, the .claude (or .codex) it was written in, relic-scan's
-    user@host, its messages and first/last time (Nat, 2026-10-25: separate .claude of nat, of beta, of a project).
+    """index/_search/homes.parquet: per session and machine that holds it, the .claude (or .codex) it was written in there,
+    relic-scan's user@host, its messages and first/last time (Nat, 2026-10-25: separate .claude of nat, of beta, of a project).
+    One row per session put the first machine's name beside a folder of the other: a copy on mini was called a home of m5,
+    and nothing named it on mini (#467). <machine>-kept-import is that machine's own row again (skiplist.py), not one more.
     Parts from before relic-scan wrote src_path give home NULL: unknown, never guessed."""
     from .fts import HOME_SQL, _columns
     from .parts import sql_list
@@ -63,11 +65,11 @@ def build_homes(root: str, con: "duckdb.DuckDBPyConnection", parts: "Parts") -> 
     home = HOME_SQL if "src_path" in have else "NULL::VARCHAR"
     agent = "src_agent" if "src_agent" in have else "NULL::VARCHAR"
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _homes AS
-                    SELECT sid, min(machine) AS machine, mode({home}) AS home, mode({agent}) AS agent, count(DISTINCT (msgkey, chunk)) AS messages,
+                    SELECT sid, machine, mode({home}) AS home, mode({agent}) AS agent, count(DISTINCT (msgkey, chunk)) AS messages,
                            min(ts) AS first_ts, max(ts) AS last_ts
-                    FROM (SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, *
+                    FROM (SELECT regexp_extract(filename, '/parts/([^/]+?)(?:-kept-import)?/', 1) AS machine, *
                           FROM read_parquet({sql_list(fs)}, union_by_name = true, filename = true))
-                    WHERE sid IS NOT NULL GROUP BY sid""")
+                    WHERE sid IS NOT NULL GROUP BY sid, machine""")
     _write(con, "_homes", homes_path(root))
     n = con.execute("SELECT count(*) FROM _homes").fetchone()
     return int(n[0]) if n else 0

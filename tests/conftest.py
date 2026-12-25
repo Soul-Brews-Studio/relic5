@@ -11,6 +11,7 @@ os.environ.setdefault("RELIC5_WARM", "0")
 import tempfile
 # never the real ~/.config/relic5/hub-url or machine name: where the hub lives decides who answers a read (#386)
 os.environ["RELIC5_HUB_URL_FILE"] = os.path.join(tempfile.mkdtemp(), "hub-url")
+os.environ["RELIC5_TOKEN_FILE"] = os.path.join(tempfile.mkdtemp(), "token")   # nor the tokens: a test sends none of ours
 os.environ.pop("RELIC5_URL", None)
 os.environ["RELIC5_SEEN_JSON"] = os.path.join(tempfile.mkdtemp(), "seen.json")   # never the real ~/.config/relic5
 os.environ["RELIC5_LINKS_JSON"] = os.path.join(tempfile.mkdtemp(), "links.json")   # nor the machines that registered there (#473)

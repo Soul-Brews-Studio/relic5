@@ -200,6 +200,18 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             r = r | {"trace": {"id": rid, "root": top or rid, "parent": parent}}
         return ok, r
 
+    POLLED: dict[tuple[str | None, str | None], float] = {}   # (door, client) -> when its last status went into the query log
+
+    def polled(relic_: Relic5, tool: str, args: Json, door: str | None, client: str | None) -> mcp.ToolReply:
+        """The status, for the pages and the menu bar that ask all day: a line in the query log every ten minutes, so the list of
+        devices knows them, not one for each poll. The status reads a week of that log back, so its own lines made it slower."""
+        if time.time() - POLLED.get((door, client), 0) < 600:
+            return mcp.call_tool(relic_, tool, args, door)
+        if len(POLLED) > 500:
+            POLLED.clear()
+        POLLED[door, client] = time.time()
+        return logged(relic_, tool, args, door, client)
+
     def saved_call(tool: str, args: Json, parent: str | None, client: str) -> tuple[bool, object, str | None]:
         ok, r = logged(relic, tool, args | ({"parent": parent} if parent else {}), "saved-search", client)
         return ok, r, (r.get("trace") or {}).get("id") if ok and isinstance(r, dict) else None
@@ -1139,7 +1151,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
 
         def route(request: Request) -> Response:
             if ttl and not request.query_params.get("parent"):   # the page's polls, not a traced call
-                ok, r = swr.get(f"{tool}?{sorted(request.query_params.multi_items())}", ttl, lambda: logged(
+                ok, r = swr.get(f"{tool}?{sorted(request.query_params.multi_items())}", ttl, lambda: (polled if tool == "relic_status" else logged)(
                     relic, tool, args_of(request.query_params), request.state.door, client_of(request, "http")))
                 if ok and isinstance(r, dict) and "you" in r:
                     r = {**r, "you": request.state.door}   # the kept answer names whoever asked first

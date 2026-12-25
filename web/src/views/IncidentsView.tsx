@@ -40,7 +40,7 @@ function PageErrors() {
 }
 
 export function IncidentsView({ items, s }: { items: Incident[]; s: Status | null }) {
-  const failed = items.filter(i => i.level === "failed"), warn = items.filter(i => i.level !== "failed");
+  const failed = items.filter(i => i.level === "failed"), notes = items.filter(i => i.note), warn = items.filter(i => i.level !== "failed" && !i.note);
   const group = (title: string, sub: string, xs: typeof items) => xs.length > 0 && (
     <section className="mb-8">
       <SectionHead sub={sub}>{title} · {xs.length}</SectionHead>
@@ -51,11 +51,12 @@ export function IncidentsView({ items, s }: { items: Incident[]; s: Status | nul
   );
   return (
     <>
-      <PageHead title="Incidents" sub="What the hub says is wrong right now: failing and late checks first, then its own warnings. Each one goes away by itself when the hub no longer sees it." />
+      <PageHead title="Incidents" sub="What the hub says is wrong right now: failing and late checks first, then what it only noticed. Each one goes away by itself when the hub no longer sees it." />
       {!items.length && <p className={"m-0 rounded-2xl border border-line bg-panel px-5 py-4 text-sm " + (s ? "text-ok" : "text-muted")}>
         {!s ? "Reading the hub…" : s.copy ? "Nothing open: this copy's index and disk are fine, and the hub has no warnings." : "Nothing open: every check passes and the hub has no warnings."}</p>}
       {group("Failing", "something stopped working", failed)}
       {group("Needs a look", "late, stale or out of step, still serving", warn)}
+      {group("Notes", "what the hub noticed by itself; nothing here waits for you", notes)}
       <PageErrors />
     </>
   );

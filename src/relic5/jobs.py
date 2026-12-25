@@ -132,14 +132,16 @@ def last_done(root: str, verb: str) -> JobEvent | None:
 
 
 def read(root: str, now: float | None = None) -> tuple[list[JobEvent], list[JobEvent]]:
-    """-> (last event per job, newest first; running ones)."""
+    """-> (last event per job, newest first; running ones). Each says `since` when its job runs, by the first line that this tail holds."""
     data = rfs.tail_lines(log_path(root), TAIL)
     if not data:
         return [], []
     last: dict[str, JobEvent] = {}
+    began: dict[str, str] = {}
     for line in data:
         try:
             ev = json.loads(line)
+            ev["since"] = began.setdefault(ev["job"], ev.get("at", ""))
             last[ev["job"]] = ev
         except (ValueError, KeyError, TypeError):
             continue   # the first line of a tail may be cut

@@ -539,6 +539,10 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("relic5 import: no hub ssh target. Write it (user@host, or 'local' on the hub itself) to {}", hub::hub_ssh_file());
         return 2;
     };
+    if hub_url.is_empty() {   // the sync check at the end asks the hub what it holds
+        eprintln!("relic5 import: {}", hub::no_hub());
+        return 2;
+    }
     let hostname = run({ let mut x = Command::new("hostname"); x.arg("-s"); x }).1.trim().to_string();
     let hub_here = hub::ssh_is_here(&hub_ssh, &machine, &hostname);
     c.hub_ssh = if hub_here { "local".into() } else { hub_ssh.clone() };

@@ -29,10 +29,7 @@ def forward(url: str, msg: object) -> object:
     # only this hub's own token (#324: token_for matches the origin). It was sent only with RELIC5_USE_TOKEN=1, which
     # nothing set: fine while the hub let its owner's tailnet in without one (m5), a 401 on every call from m6, whose
     # tailnet has another owner, so every machine needs its token there.
-    tok = client.token_for(url)
-    if tok:
-        req.add_header("Authorization", "Bearer " + tok)
-    with urllib.request.urlopen(req, timeout=180) as r:
+    with urllib.request.urlopen(client.bearer(req), timeout=180) as r:
         body = r.read()
     return json.loads(body) if body else None
 
@@ -89,11 +86,14 @@ def serve(url: str, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, enco
           reader: "local.Reader | local.Worker | None" = None) -> None:
     """Forward to the hub; embedded (local.py) when RELIC5_LOCAL=1, or while the hub cannot be reached and a store is
     here (#311). The embedded store is opened on a call and closed again after RELIC5_LOCAL_IDLE seconds idle."""
-    from . import local, mcp
+    from . import client, local, mcp
     rd = reader or local.Worker()   # the store in a child process, ended when idle
     if reader is None:
         rd.keep_closing()
     local_until = float("inf") if local.forced() else 0.0
+    if not url and not local.forced() and local.has_store(rd.root):   # #466: no hub is set, now or later in this process
+        print(f"relic5 mcp: no hub is set; answering from {rd.root} (embedded)", file=sys.stderr)
+        local_until = float("inf")
 
     def embedded(msg: object) -> object:
         if isinstance(msg, list):
@@ -113,6 +113,8 @@ def serve(url: str, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, enco
         try:
             if _time.monotonic() < local_until:
                 out = embedded(msg)
+            elif not url:
+                raise client.NoHub
             else:
                 sent = add_vector(msg, encode) if isinstance(msg, dict) else msg
                 failed = sent.pop("_embed_failed", None) if isinstance(sent, dict) else None
@@ -129,7 +131,7 @@ def serve(url: str, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, enco
         except Exception as ex:
             out = None if isinstance(msg, dict) and "id" not in msg else \
                 {"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None, "error": {"code": -32603, "message":
-                 f"hub unreachable: {ex} (start it: relic5 serve --root {rd.root}, or run relic5 mcp with RELIC5_LOCAL=1 and a store at --root/RELIC5_ROOT)"}}
+                 str(ex) if isinstance(ex, client.NoHub) else f"hub unreachable: {ex} (start it: relic5 serve --root {rd.root}, or run relic5 mcp with RELIC5_LOCAL=1 and a store at --root/RELIC5_ROOT)"}}
         if out is not None:
             stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
             stdout.flush()

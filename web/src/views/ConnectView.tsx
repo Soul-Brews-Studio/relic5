@@ -119,7 +119,7 @@ function Devices() {
     <>
       <SectionHead>Connected devices</SectionHead>
       <p className="m-0 px-5 pb-3 font-sans text-sm text-muted">
-        Every machine (its door) and program (its client) that called this hub in the last {p.data?.days ?? 7} days, from the query log. The Mac shim shows as python-urllib (mcp), RelicFeeder as relic-feeder.
+        Every machine (its door) and program (its client) that called this hub in the last {p.data?.days ?? 7} days, from the query log. The Mac shim shows as python-urllib (mcp), the menu bar app as ammi.
       </p>
       <DataTable rows={list} rowKey={d => d.door + d.client} empty="no calls yet" cols={[
         { key: "door", head: "door", cell: d => <Chip tone={d.door.startsWith("token") ? "warn" : "ok"}>{d.door}</Chip> },

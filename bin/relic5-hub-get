@@ -1,0 +1,64 @@
+#!/bin/sh
+# relic5 hub get: curl a hub with this machine's token for it (#465). The scripts in bin/ and the justfile ask the hub
+# through this, so that the rule for the token is in one place, and the token never on a command line.
+#
+#   relic5-hub-get [curl options] <url>       # the url is the last word
+#   relic5-hub-get [curl options] /api/status # a path: at the hub this machine reads
+#   relic5-hub-get --hub                      # that hub's address
+#   relic5-hub-get --header <url>             # the header alone, or nothing (web/vite.config.ts, bin/relic5-hub-to)
+#
+# The rule is client.token_for's (src/relic5/client.py; cli/src/hub.rs keeps it too): the token file's line
+# `<origin> <token>` that names this hub, else the bare token when this is the default hub (hub-url's), else none.
+# A token never goes to another hub than its own, and so never give curl -L here.
+# The header reaches curl on stdin: every account of a machine can read a command line in `ps`.
+# It needs no other file: bin/relic5-mirror runs it on the mirror with `ssh <host> sh -s`.
+set -u
+home() { case "$1" in "~/"*) printf '%s' "${HOME:-}/${1#??}";; *) printf '%s' "$1";; esac; }
+TOKENS=$(home "${RELIC5_TOKEN_FILE-$HOME/.config/relic5/token}")
+URLFILE=$(home "${RELIC5_HUB_URL_FILE-$HOME/.config/relic5/hub-url}")
+default=$( [ -r "$URLFILE" ] && sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 1q "$URLFILE")
+
+hub() {   # RELIC5_URL, else the hub-url file. No built-in one: an old hub that still answers looks like the live one (#466)
+  h=${RELIC5_URL:-$default}
+  [ -n "$h" ] || { echo "relic5-hub-get: no hub is set: RELIC5_URL is empty and $URLFILE names none" >&2
+    echo "  write its address there, one line, for example:  mkdir -p $(dirname "$URLFILE") && echo http://hub.example:8795 > $URLFILE" >&2; return 2; }
+  printf '%s\n' "${h%/}"
+}
+
+token() {   # the token for the hub at $1, or nothing
+  [ -r "$TOKENS" ] && U=$1 D=$default awk '
+    # client.origin: scheme://host:port in lower case, the port filled in. "" for what is no address: it matches nothing
+    function origin(u,  s, h, p) {
+      if (!match(u, /^[A-Za-z][A-Za-z0-9+.-]*:\/\//)) return ""
+      s = tolower(substr(u, 1, RLENGTH)); h = substr(u, RLENGTH + 1)
+      sub(/[\/?#].*$/, "", h); sub(/^.*@/, "", h)
+      if (match(h, /:[0-9]*$/)) { p = substr(h, RSTART + 1) + 0; h = substr(h, 1, RSTART - 1) }
+      if (h == "" || (h ~ /:/ && h !~ /^\[.*\]$/)) return ""
+      return s tolower(h) ":" (p ? p : (s == "https://" ? 443 : 80))
+    }
+    BEGIN { want = origin(ENVIRON["U"]); dflt = origin(ENVIRON["D"]) }
+    { sub(/\r$/, "") }
+    !NF || $1 ~ /^#/ { next }
+    NF == 1 { if (bare == "") bare = $1; next }
+    want != "" && origin($1) == want { hit = $2; exit }
+    END { if (hit == "" && want != "" && want == dflt) hit = bare; print hit }' "$TOKENS"
+}
+
+for url; do :; done
+case "${1:-}" in
+  "") echo "usage: relic5-hub-get [curl options] <url or /path> | --hub | --header <url>" >&2; exit 2;;
+  --hub) hub; exit;;
+  --header) tok=$(token "$url"); [ -z "$tok" ] || printf 'Authorization: Bearer %s\n' "$tok"; exit 0;;
+esac
+case "$url" in /*)
+  h=$(hub) || exit
+  url=$h$url
+  i=$#; while [ "$i" -gt 1 ]; do set -- "$@" "$1"; shift; i=$((i - 1)); done   # the same words, with the whole url as the last
+  shift; set -- "$@" "$url";;
+esac
+tok=$(token "$url")
+if [ -n "$tok" ]; then printf 'Authorization: Bearer %s\n' "$tok" | curl -H @- "$@"; else curl "$@" </dev/null; fi
+rc=$?
+# curl -f says the number (401); this says what to do about it
+[ $rc -ne 22 ] || [ -n "$tok" ] || echo "  no token went along: $TOKENS on $(hostname) has none for $url (a hub that wants one: a line \`<hub url> <token>\` there, 0600; \`relic5 token new <name>\` on the hub makes one)" >&2
+exit $rc
