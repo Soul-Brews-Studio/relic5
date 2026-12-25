@@ -236,11 +236,13 @@ def test_a_push_that_still_runs_there_is_waited_for_and_then_left(two):
     assert fetch(env, old, "mba").returncode == 0
 
 
-def test_a_push_to_this_hub_during_the_copy_wins(two):
+@pytest.mark.parametrize("does", ["", "T.part(hub, 'mba', 'text/2026-10.parquet', 'abc')", "(hub / 'parts/mba/text/2026-10.parquet').write_bytes(b'')"])
+def test_a_push_to_this_hub_during_the_copy_wins(two, does):
+    """Also when a check fails by it: rsync left the part out as the same one, and then the push put another in its place."""
     hub, old, env = two
-    fake_rsync(env, f"import test_fetch as T; T.pushed(Path({str(hub)!r}), 'mba', '2026-12-25T11:00:00+0700')")
+    fake_rsync(env, f"import test_fetch as T; hub = Path({str(hub)!r}); T.pushed(hub, 'mba', '2026-12-25T11:00:00+0700'); {does}")
     r = fetch(env, old, "mba")
-    assert r.returncode == 75 and "pushed to this hub itself" in r.stderr
+    assert r.returncode == 75 and "pushed to this hub itself" in r.stderr, r.stderr
     assert "11:00" in (hub / "parts/mba/_versions.json").read_text() and not (hub / "parts/mba/tools").exists()
 
 
@@ -254,6 +256,21 @@ def test_a_push_to_this_hub_after_the_copy_wins_too(two, monkeypatch):
         f.run()
     assert "11:00" in (hub / "parts/mba/_versions.json").read_text() and not (hub / "parts/mba/tools").exists()
     assert f.back is None and os.listdir(hub / "fetch/before") == []
+
+
+def test_a_folder_that_cannot_be_kept(two, monkeypatch):
+    """No way back, no change: and what was kept of it does not stay, for it looks like a whole one."""
+    hub, old, _ = two
+    link = os.link
+    def not_all(a, b, **kw):
+        if a.endswith("2026-11.parquet"):
+            raise OSError(18, "Cross-device link", a)
+        link(a, b, **kw)
+    monkeypatch.setattr(os, "link", not_all)
+    before = everything(hub / "parts")
+    with pytest.raises(shutil.Error):
+        F.Fetch(str(hub), F.Source(str(old)), "mba", False).run()
+    assert everything(hub / "parts") == before and os.listdir(hub / "fetch/before") == [] and lines(hub)[-1]["state"] == "error"
 
 
 def test_a_long_job_log(two):

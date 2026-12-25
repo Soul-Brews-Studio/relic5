@@ -226,6 +226,7 @@ class Fetch:
         self.stage = os.path.join(self.work, f"stage-{m}")
         self.back: str | None = None   # the command, once there is something to put back
         self.job = f"push-{m}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{os.getpid()}"
+        self.kept = os.path.join(self.work, "before", self.job.removeprefix("push-"))
 
     def say(self, state: str, **more: object) -> None:
         if not self.dry:   # the message is a push's own, by which the hub knows whose it is (status.py)
@@ -240,14 +241,27 @@ class Fetch:
         versions, parts, lines = Source(self.root).look(self.m)
         return versions, parts, [e for e in lines if e["job"] != self.job]
 
-    def unlock(self) -> None:
+    @contextlib.contextmanager
+    def alone(self, was: Seen) -> Iterator[None]:
+        """A push to this hub meanwhile wins. A check that fails can come of it too: files that it replaces are being read."""
+        failed: Exception | None = None
+        try:
+            yield
+        except (Stop, OSError, shutil.Error) as ex:
+            failed = ex
+        if not quiet(was, self.here()):
+            raise Stop(f"{self.m} pushed to this hub itself meanwhile: nothing was put in", 75)
+        if failed:
+            raise failed
+
+    def unlock(self, top: str) -> None:
         """rsync gives a folder its mode too, and nothing can be moved out of a read-only one, or removed from it."""
-        for d, _, _ in os.walk(self.stage):
+        for d, _, _ in os.walk(top):
             os.chmod(d, 0o700)
 
-    def clear(self) -> None:
-        self.unlock()
-        shutil.rmtree(self.stage, ignore_errors=True)   # ours only: a copy that a killed fetch left, or this one's
+    def clear(self, top: str) -> None:
+        self.unlock(top)
+        shutil.rmtree(top, ignore_errors=True)   # ours only: a copy that a killed fetch left, or this one's
 
     def bring(self) -> tuple[dict[str, str], dict[str, int]]:
         """A whole copy of what differs, into the stage. -> {part file or receipts: where it lies}, as the folder would be, and
@@ -257,10 +271,10 @@ class Fetch:
                 print(f"{self.m} pushed there meanwhile: once more")
             before = self.src.look(self.m)
             if not pushing(before[2]):
-                self.clear()
+                self.clear(self.stage)
                 os.makedirs(self.stage)
                 failed = self.src.copy(self.m, self.target, self.stage)
-                self.unlock()
+                self.unlock(self.stage)
                 if quiet(before, self.src.look(self.m)):
                     if failed:   # not by a push, which can take a file away that rsync was about to send
                         raise Stop(failed)
@@ -271,19 +285,17 @@ class Fetch:
                 time.sleep(float(os.environ.get("RELIC5_FETCH_PAUSE", "10")))
         raise Stop(f"{self.m} keeps pushing to that store: try later", 75)
 
-    def keep(self) -> str:
+    def keep(self) -> None:
         """The way back. Hard links: no copy, on any disk, and whole, for every push and fetch puts a new file in the place of the old."""
-        kept = os.path.join(self.work, "before", self.job.removeprefix("push-"))
-        os.makedirs(os.path.dirname(kept), exist_ok=True)
-        q = shlex.quote
+        os.makedirs(os.path.dirname(self.kept), exist_ok=True)
         if os.path.isdir(self.target):
-            shutil.copytree(self.target, kept, symlinks=True, copy_function=os.link)
-            self.back = f"mv {q(self.target)} {q(kept + '.fetched')} && mv {q(kept)} {q(self.target)}"
-        else:
-            self.back = f"mv {q(self.target)} {q(kept + '.fetched')}"
-        return kept
+            shutil.copytree(self.target, self.kept, symlinks=True, copy_function=os.link)
 
     def put(self) -> None:
+        q = shlex.quote
+        self.back = f"mv {q(self.target)} {q(self.kept + '.fetched')}"
+        if os.path.isdir(self.kept):
+            self.back += f" && mv {q(self.kept)} {q(self.target)}"
         for rel in sorted(files(self.stage), key=lambda f: (f == VERSIONS, f.split("/")[0] not in STREAMS, f)):   # parts, the rest, the push time
             p = os.path.join(self.target, rel)
             d = os.path.dirname(p)
@@ -296,23 +308,20 @@ class Fetch:
         was = self.here()
         if pushing(was[2]):
             raise Stop(f"{self.m} is pushing to this hub itself: try later", 75)
-        there, sizes = self.bring()
-        came = files(self.stage)
-        size = sum(os.path.getsize(os.path.join(self.stage, f)) for f in came)
-        check_parts(self.stage, there, sizes)
-        check_push(was[0], self.stage)
-        check_rows({rel: os.path.join(self.target, rel) for rel in was[1]}, there)
-        check_places(self.stage, self.target)
-        print(f"{'would come' if self.dry else 'new'}{'' if self.dry else '       '} {len(came)} files, {size:,} bytes")
-        if self.dry or not came:
-            return size
-        self.say("progress")   # a new time: the index believes a start for 10 minutes only, and the copy may have taken them
-        kept = self.keep()
-        if not quiet(was, self.here()):   # last of all: keep() takes seconds for thousands of files
-            self.back = None
-            shutil.rmtree(kept, ignore_errors=True)
-            raise Stop(f"{self.m} pushed to this hub itself meanwhile: nothing was put in", 75)
-        self.put()
+        with self.alone(was):
+            there, sizes = self.bring()
+            came = files(self.stage)
+            size = sum(os.path.getsize(os.path.join(self.stage, f)) for f in came)
+            check_parts(self.stage, there, sizes)
+            check_push(was[0], self.stage)
+            check_rows({rel: os.path.join(self.target, rel) for rel in was[1]}, there)
+            check_places(self.stage, self.target)
+            print(f"{'would come' if self.dry else 'new'}{'' if self.dry else '       '} {len(came)} files, {size:,} bytes")
+            if came and not self.dry:
+                self.say("progress")   # a new time: the index believes a start for 10 minutes only, and the copy may have taken them
+                self.keep()   # seconds, for thousands of files
+        if came and not self.dry:
+            self.put()
         return size
 
     def run(self) -> None:
@@ -325,9 +334,11 @@ class Fetch:
                 self.say("error", rc=ex.rc if isinstance(ex, Stop) else 1, error=(str(ex) or type(ex).__name__)[:400])
                 raise
             finally:
-                self.clear()
+                self.clear(self.stage)
                 if self.back:
                     print(f"way back   {self.back}")
+                else:
+                    self.clear(self.kept)   # nothing went in
             self.say("done", rc=0, done=size, unit="bytes")
         print(f"fetch {self.m}: ok, {time.time() - t0:.0f}s" + (" (dry run, nothing changed)" if self.dry else ""))
 
