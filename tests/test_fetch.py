@@ -244,6 +244,22 @@ def test_a_push_to_this_hub_during_the_copy_wins(two):
     assert "11:00" in (hub / "parts/mba/_versions.json").read_text() and not (hub / "parts/mba/tools").exists()
 
 
+def test_a_long_job_log(two):
+    """Old lines leave the end of the log that is read, and nobody pushed for that. Here the fetch's own lines moved them out: from the
+    eighth one of a machine on, each stopped with "pushed to this hub itself"."""
+    hub, old, env = two
+    for n in range(30):
+        pushed(hub, "mba", f"2026-12-03T10:00:{n:02d}+0700")
+    log = old / "logs/jobs.jsonl"                                # mba's line is the first that a look finds; others push during the copy
+    other = json.dumps({"job": "push-m5", "verb": "push", "state": "done", "message": "machine m5"}) + "\n"
+    full = F.jobs.TAIL - len(log.read_text())
+    with open(log, "a") as f:
+        f.write(other * (full // len(other) - 1) + " " * (full % len(other) + len(other) - 1) + "\n")
+    runs = fake_rsync(env, f"open({str(log)!r}, 'a').write({other!r})")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 0 and runs.read_text() == "x", r.stdout + r.stderr
+
+
 def test_two_fetches_at_once(two):
     hub, old, env = two
     (hub / "fetch").mkdir()

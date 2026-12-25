@@ -55,7 +55,6 @@ class Source:
             raise Stop("which store? An ssh name, or a folder of this machine that begins with /", 2)
 
     def look(self, m: str) -> Seen:
-        """The same twice = nobody pushed in between."""
         sh = (f"cd {shlex.quote(self.store)} && test -d parts/{m} || exit 3; "
               f"cat parts/{m}/{VERSIONS} 2>/dev/null; echo; echo ==; wc -c parts/{m}/*/*.parquet 2>/dev/null; echo; echo ==; "
               f"tail -c {jobs.TAIL} logs/jobs.jsonl 2>/dev/null | grep '\"message\": \"machine {m}\"' | tail -20; true")
@@ -90,6 +89,12 @@ class Source:
         cmd += ["-e", SSH, f"{self.host}:{self.store}/parts/{m}/"] if self.host else [f"{self.store}/parts/{m}/"]
         r = subprocess.run([*cmd, stage + "/"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         return f"rsync failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout).split())[-300:]}" if r.returncode else ""
+
+
+def quiet(first: Seen, then: Seen) -> bool:
+    """Whether nobody pushed between two looks. Of the lines only a new one counts: an old one leaves the end of the log, which is
+    all that a look reads, when others are written behind it."""
+    return first[:2] == then[:2] and all(e in first[2] for e in then[2])
 
 
 def pushing(lines: list[Json]) -> bool:
@@ -256,7 +261,7 @@ class Fetch:
                 os.makedirs(self.stage)
                 failed = self.src.copy(self.m, self.target, self.stage)
                 self.unlock()
-                if self.src.look(self.m) == before:
+                if quiet(before, self.src.look(self.m)):
                     if failed:   # not by a push, which can take a file away that rsync was about to send
                         raise Stop(failed)
                     came = set(files(self.stage))
@@ -301,7 +306,7 @@ class Fetch:
         if self.dry or not came:
             return size
         self.say("progress")   # a new time: the index believes a start for 10 minutes only, and the copy may have taken them
-        if self.here() != was:
+        if not quiet(was, self.here()):
             raise Stop(f"{self.m} pushed to this hub itself meanwhile: nothing was put in", 75)
         self.keep()
         self.put()
