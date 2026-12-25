@@ -29,6 +29,20 @@ uv run relic5 serve  --root ~/relic5          # optional: web pages and MCP on h
 it, and without a store at the root, a client asks the hub you name; none is built in, and with none it stops and says so.
 Set `RELIC5_URL=http://127.0.0.1:8795`, or write that line to `~/.config/relic5/hub-url`, once.
 
+## A hub that launchd starts (macOS)
+
+Its LaunchAgent needs `<key>ProcessType</key><string>Interactive</string>`, and so does the one of the embedder. Without that line
+launchd starts a job as a background daemon, and on a busy Mac every other program goes first: 0.6 s of work took 13 s (#482).
+
+- `bin/relic5-mirror serve` writes the line. On the main hub it is added by hand.
+- The hub's own note about a high load says when the line is missing.
+- `launchctl kickstart` goes on with the old settings. After a change of the file:
+
+```sh
+launchctl bootout gui/$(id -u)/<label>
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist   # "error 5": the old one is not gone yet, once more
+```
+
 ## Settings whose default is the owner's
 
 Each is an environment variable; set the ones for the pieces you use. A default that names another host only matters
@@ -121,9 +135,10 @@ It refuses to apply while the new hub does not answer, holds no `parts/<this mac
 When the new hub holds the old one's tokens, a bare token keeps working, and a line `<old hub url> <token>` needs a second
 line with the new address first. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`.
 
-A session that is open keeps the old address until it reconnects (`/mcp`), and a bare token goes to the hub in `hub-url`
-only. So `apply` also adds the line `<old hub url> <the bare token>` to the token file, unless the old address has one
-(2026-12-25: without it every open session got a 401 from the old hub). The dry run says when it would.
+A session that has the hub's own address in its MCP entry keeps it until it reconnects (`/mcp`); `relic5 mcp` reads `hub-url`
+for every call and follows by itself (#484). A bare token goes to the hub in `hub-url` only. So `apply` also adds the line
+`<old hub url> <the bare token>` to the token file, unless the old address has one (2026-12-25: without it every open session
+got a 401 from the old hub). The dry run says when it would.
 
 ## Not done yet
 

@@ -8,8 +8,8 @@ is ever written to stdout.
 
   claude mcp add -s user relic5 -- <repo>/.venv/bin/relic5 mcp      (needs the `embed` extra: uv sync --extra embed)
 """
-import json, os, sys, urllib.error, urllib.request
-from typing import TYPE_CHECKING, Callable, TextIO
+import json, os, sys, time, urllib.error, urllib.request
+from typing import TYPE_CHECKING, Callable, Iterable, TextIO
 
 from .types_ import Json
 from . import store as rfs
@@ -24,7 +24,7 @@ MODEL = os.environ.get("RELIC5_MODEL", "unsloth--embeddinggemma-300m@806f5f90")
 
 
 def forward(url: str, msg: object) -> object:
-    req = urllib.request.Request(f"{url}/mcp", data=json.dumps(msg).encode(), headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(f"{url.rstrip('/')}/mcp", data=json.dumps(msg).encode(), headers={"Content-Type": "application/json"})
     from . import client
     # only this hub's own token (#324: token_for matches the origin). It was sent only with RELIC5_USE_TOKEN=1, which
     # nothing set: fine while the hub let its owner's tailnet in without one (m5), a 401 on every call from m6, whose
@@ -61,14 +61,20 @@ def add_vector(msg: Json, encode: Encoder | None = None) -> Json:
 
 
 def with_note(out: Json, note: str) -> Json:
-    """Prepend a note to a tools/call reply's JSON text (the hub's own notes stay after it)."""
+    """The note first in a tools/call reply (a long reply is cut at its end), the hub's own note after it. A reply that is no JSON object, as an
+    error's text, gets it as a text of its own before it."""
+    content = (out.get("result") or {}).get("content")
+    if not isinstance(content, list) or not content:
+        return out
     try:
-        c = out["result"]["content"][0]
-        body = json.loads(c["text"])
-        body["note"] = note + (f" · {body['note']}" if body.get("note") else "")
-        c["text"] = json.dumps(body, ensure_ascii=False)
-    except (KeyError, IndexError, TypeError, ValueError):
-        pass
+        body = json.loads(content[0]["text"])
+    except (KeyError, TypeError, ValueError):
+        body = None
+    if isinstance(body, dict):
+        had = body.pop("note", None)
+        content[0]["text"] = json.dumps({"note": note + (f" · {had}" if had else "")} | body, ensure_ascii=False)
+    else:
+        content.insert(0, {"type": "text", "text": note})
     return out
 
 
@@ -77,30 +83,60 @@ STICKY_S = float(os.environ.get("RELIC5_LOCAL_STICKY", "60"))
 address can take a connect timeout per call)."""
 
 
-def _unreachable(ex: BaseException) -> bool:
-    """Never reached the hub (refused, no route, connect timeout), as opposed to the hub answering with an error."""
-    return isinstance(ex, urllib.error.URLError) and not isinstance(ex, urllib.error.HTTPError) or isinstance(ex, ConnectionError)
+def _away(url: str, ex: BaseException) -> str:
+    """Why this was no answer of the hub: nobody there, or something else in front of it (tailscale's 502 while the hub is down). "" when the
+    hub itself answered with an error, and that is the answer."""
+    from . import client
+    if isinstance(ex, urllib.error.HTTPError):
+        return "" if client.hub_json(_body(ex)) else f"hub answered {ex.code} (not relic5)"
+    return f"hub unreachable ({url}): {getattr(ex, 'reason', ex)}" if isinstance(ex, (urllib.error.URLError, ConnectionError)) else ""
 
 
-def serve(url: str, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, encode: Encoder | None = None,
+def _body(ex: urllib.error.HTTPError) -> str:
+    """An error's body, also a second time."""
+    if not hasattr(ex, "said"):
+        ex.said = ex.read().decode(errors="replace")   # type: ignore[attr-defined]
+    return str(ex.said)
+
+
+def _trouble(url: str, ex: BaseException, root: str) -> str:
+    """What a call that nobody answered says: what is wrong, and what to do."""
+    from . import client, local
+    if isinstance(ex, client.NoHub):
+        return str(ex)
+    if isinstance(ex, urllib.error.HTTPError):
+        return f"the hub at {client.origin(url)} answers {ex.code} {ex.reason}\n{client.error_hint(ex.code, _body(ex), url)}".rstrip()
+    if local.elsewhere(url):   # not "start it here": that would be a second hub
+        off = ". Its machine is off, asleep, or nobody has signed in there yet; no store here can answer instead"
+        return f"hub unreachable ({url}): {ex}" + (off if _away(url, ex) else "")
+    return f"hub unreachable: {ex} (start it: relic5 serve --root {root}, or run relic5 mcp with RELIC5_LOCAL=1 and a store at --root/RELIC5_ROOT)"
+
+
+def serve(url: str | None = None, stdin: Iterable[str] = sys.stdin, stdout: TextIO = sys.stdout, encode: Encoder | None = None,
           reader: "local.Reader | local.Worker | None" = None) -> None:
-    """Forward to the hub; embedded (local.py) when RELIC5_LOCAL=1, or while the hub cannot be reached and a store is
-    here (#311). The embedded store is opened on a call and closed again after RELIC5_LOCAL_IDLE seconds idle."""
+    """Forward to the hub. This machine's store (local.py) answers with RELIC5_LOCAL=1, while the hub cannot be reached (#311) and when none is
+    set (#466), and every such reply says so in its `note`, with the store's newest row: on a machine that was the hub once it is an old copy,
+    and an agent sees no stderr (#484). The hub's address is read for every call (url None): one that moved needs no new session. The
+    embedded store is opened on a call and closed again after RELIC5_LOCAL_IDLE seconds idle."""
     from . import client, local, mcp
     rd = reader or local.Worker()   # the store in a child process, ended when idle
     if reader is None:
         rd.keep_closing()
-    local_until = float("inf") if local.forced() else 0.0
-    if not url and not local.forced() and local.has_store(rd.root):   # #466: no hub is set, now or later in this process
-        print(f"relic5 mcp: no hub is set; answering from {rd.root} (embedded)", file=sys.stderr)
-        local_until = float("inf")
+    away, why, until = "", "", 0.0   # the hub that did not answer, the reason, and until when it is not asked again
 
-    def embedded(msg: object) -> object:
-        if isinstance(msg, list):
-            return [r for r in (mcp.handle(None, m, local.DOOR, lambda _r, n, a, _d: rd.tool(n, a)) for m in msg) if r is not None] or None  # type: ignore[arg-type]
-        return mcp.handle(None, msg, local.DOOR, lambda _r, n, a, _d: rd.tool(n, a))  # type: ignore[arg-type]
+    def embedded(msg: object, why: str) -> object:
+        def one(m: object) -> Json | None:
+            out = mcp.handle(None, m, local.DOOR, lambda _r, n, a, _d: rd.tool(n, a))  # type: ignore[arg-type]
+            asked = isinstance(m, dict) and m.get("method") == "tools/call"
+            return with_note(out, local.notice(why, at=rd.root).removeprefix("relic5: ")) if out and asked else out
+        return ([r for r in map(one, msg) if r is not None] or None) if isinstance(msg, list) else one(msg)
 
-    import time as _time
+    def ask(hub: str, msg: object) -> object:
+        sent = add_vector(msg, encode) if isinstance(msg, dict) else msg
+        failed = sent.pop("_embed_failed", None) if isinstance(sent, dict) else None
+        out = forward(hub, sent)
+        return with_note(out, "query embedding failed on this Mac (" + "; ".join(failed) + "): keyword hits") if failed and isinstance(out, dict) else out
+
     for line in stdin:
         if not line.strip():
             continue
@@ -110,28 +146,31 @@ def serve(url: str, stdin: TextIO = sys.stdin, stdout: TextIO = sys.stdout, enco
             stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}) + "\n")
             stdout.flush()
             continue
+        hub, out = client.url() if url is None else url, None
         try:
-            if _time.monotonic() < local_until:
-                out = embedded(msg)
-            elif not url:
-                raise client.NoHub
+            if local.forced():
+                out = embedded(msg, "RELIC5_LOCAL=1")
+            elif not hub:
+                if not local.has_store(rd.root):
+                    raise client.NoHub
+                out = embedded(msg, "no hub is set")
+            elif hub == away and time.monotonic() < until:
+                out = embedded(msg, why)
             else:
-                sent = add_vector(msg, encode) if isinstance(msg, dict) else msg
-                failed = sent.pop("_embed_failed", None) if isinstance(sent, dict) else None
                 try:
-                    out = forward(url, sent)
+                    if local.elsewhere(hub) and local.has_store(rd.root) and (no := local.hub_connects(hub)):
+                        raise urllib.error.URLError(no)   # #386: do not wait a minute for a Mac that is switched off
+                    out = ask(hub, msg)
                 except Exception as ex:
-                    if not (_unreachable(ex) and local.has_store(rd.root)):
+                    if not (reason := _away(hub, ex)) or not local.has_store(rd.root):
                         raise
-                    print(f"relic5 mcp: hub unreachable ({url}: {ex}); answering from {rd.root} (embedded) for {STICKY_S:g}s", file=sys.stderr)
-                    local_until = _time.monotonic() + STICKY_S
-                    out = embedded(msg)
-                if failed and isinstance(out, dict):
-                    out = with_note(out, "query embedding failed on this Mac (" + "; ".join(failed) + "): keyword hits")
+                    away, why, until = hub, reason, time.monotonic() + STICKY_S
+                    print(f"relic5 mcp: {why}; answering from {rd.root} (embedded) for {STICKY_S:g}s", file=sys.stderr)
+                    out = embedded(msg, why)
         except Exception as ex:
-            out = None if isinstance(msg, dict) and "id" not in msg else \
-                {"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None, "error": {"code": -32603, "message":
-                 str(ex) if isinstance(ex, client.NoHub) else f"hub unreachable: {ex} (start it: relic5 serve --root {rd.root}, or run relic5 mcp with RELIC5_LOCAL=1 and a store at --root/RELIC5_ROOT)"}}
+            if not isinstance(msg, dict) or "id" in msg:
+                out = {"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None,
+                       "error": {"code": -32603, "message": _trouble(hub, ex, rd.root)}}
         if out is not None:
             stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
             stdout.flush()
