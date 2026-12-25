@@ -121,6 +121,9 @@ The token file is not touched: when the new hub holds the old one's tokens, a ba
 `<old hub url> <token>` needs a second line with the new address first. Run it on every machine that pushes; on the new
 hub itself `hub-ssh` becomes `local`.
 
+A session that is open keeps the old address until it reconnects (`/mcp`). A bare token goes to the hub in `hub-url` only,
+so after the switch such a session gets a 401 from the old hub: give the old address a line of its own too, before `apply`.
+
 ## Not done yet
 
 The defaults above are not neutral: a fresh clone that runs a client with no settings calls the owner's hub and gets
