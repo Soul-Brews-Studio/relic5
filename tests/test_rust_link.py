@@ -225,3 +225,24 @@ def test_what_a_machine_does_not_do_for_a_hub(tmp_path):
                                     (302, "http://127.0.0.1:9/api/link", "refused", "the hub answers 302"), (502, "x", "offline", "the hub answers 502")):
         m, asked = ask(tmp_path, (code, body), enough=len)
         assert [(e["event"], e["line"]) for e in m.events()] == [(event, line)] and len(asked) == 1 and asked[0]["path"] == "/api/link"
+
+
+def test_the_list_draws_nothing_that_a_hub_says(tmp_path):
+    bad = "\x1b[2Jdone\x07\r\nand more"
+    said = json.dumps({"links": [{"machine": bad, "online": False, "last_seen": bad, "app": bad, "os": bad, "sends": bad,
+                                  "call": dict.fromkeys(("state", "at", "ended_at", "step", "line"), bad)}]}).encode()
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(said)))
+            self.end_headers()
+            self.wfile.write(said)
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    out = Machine(tmp_path / "m", "m6", f"http://127.0.0.1:{srv.server_address[1]}", "tok").run("links")
+    srv.shutdown()
+    assert out.returncode == 0 and out.stdout.count("\n") == 1 and "done and more" in out.stdout and not set(out.stdout) & set("\x1b\x07\r"), out

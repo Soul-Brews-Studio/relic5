@@ -401,7 +401,7 @@ pub fn links(args: &[String], json: bool) -> Result<(), Fail> {
             None => "never called".into(),
             Some("waiting") => format!("called {}", ago(&c["at"])),
             Some("running") => format!("importing ({}), called {}", text(&c["step"]), ago(&c["at"])),
-            Some(s) => format!("{s} {}: {}", ago(&c["ended_at"]), text(&c["line"])),
+            Some(_) => format!("{} {}: {}", text(&c["state"]), ago(&c["ended_at"]), text(&c["line"])),
         };
         let own = if x["sends"] == "own" { "own store, " } else { "" };
         [text(&x["machine"]), if x["online"] == true { "here".into() } else { format!("last seen {}", ago(&x["last_seen"])) }, call,

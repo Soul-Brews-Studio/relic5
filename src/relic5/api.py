@@ -450,8 +450,12 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     # the port `tailscale serve` (HTTPS on the tailnet) forwards to, on loopback only; its callers are named by tailscaled
     SERVE_PORT = int(os.environ.get("RELIC5_SERVE_PORT") or 0)
 
+    def host_of(request: Request) -> str:
+        """The name it was asked by. With a dot at its end it is the same one: the public name got past its check that way."""
+        return (request.url.hostname or "").lower().rstrip(".")
+
     def base_of(request: Request) -> str:
-        return PUBLICS.get((request.url.hostname or "").lower()) or PUBLIC or f"{request.url.scheme}://{request.url.netloc}"
+        return PUBLICS.get(host_of(request)) or PUBLIC or f"{request.url.scheme}://{request.url.netloc}"
 
     def where(request: Request) -> tuple[str, str]:
         """The caller's address: through the tunnel, cloudflared connects from loopback and names the real one."""
@@ -541,7 +545,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             name, mime = ICONS[path]
             return Response(open(os.path.join(os.path.dirname(__file__), "icons", name), "rb").read(), media_type=mime,
                             headers={"cache-control": "public, max-age=86400"})
-        if (request.url.hostname or "").lower() in PUBLICS and not (path == "/mcp" or path.startswith(OPEN)):
+        if host_of(request) in PUBLICS and not (path == "/mcp" or path.startswith(OPEN)):
             return JSONResponse({"error": "not found"}, status_code=404)   # the tunnel shows only the MCP door
         if path == "/login" or path.startswith(OPEN) or path in ("/passkey/login/options", "/passkey/login/verify"):
             return await call_next(request)   # they check the token or the passkey themselves, or need none
@@ -566,13 +570,14 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return JSONResponse({"error": "missing or bad Authorization: Bearer token"}, status_code=401, headers=hdr)
         request.state.door = d
         # from outside (the public host, an OAuth connector): no Discord layer (discord.py; Nat, 2026-10-26)
-        discord.PUBLIC.set((request.url.hostname or "").lower() in PUBLICS or d.startswith("oauth:"))
+        discord.PUBLIC.set(host_of(request) in PUBLICS or d.startswith("oauth:"))
         seen.touch(d, *where(request), path)
         t0 = time.perf_counter()
         perf.ROUTE.set(request.url.path)   # the queries this request runs are filed under it (perf.query)
         resp = await call_next(request)
-        # a machine's question is held on purpose (machinelinks.py): no slow route, and no line in the log for each one
-        if request.url.path.startswith(("/api/", "/mcp")) and request.url.path not in ("/api/perf", "/api/link"):
+        # a machine's question is held on purpose (machinelinks.py): no slow route, and no line in the log for each one. A refused one has its line
+        quiet = path == "/api/perf" or path == "/api/link" and resp.status_code == 200
+        if path.startswith(("/api/", "/mcp")) and not quiet:
             route = request.scope.get("route")
             perf.record(request.method, request.url.path, getattr(route, "path", None), resp.status_code,
                         (time.perf_counter() - t0) * 1000, int(resp.headers.get("content-length") or 0) or None, d, request.url.query)
