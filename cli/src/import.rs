@@ -4,7 +4,7 @@
 //! relic-scan's palette. Exit 0 = every stage ran and the hub agrees. docs/IMPORT.md.
 //! A hub that indexes and embeds by itself (`queue.auto` of its /api/status, #442) takes over after the push, and the import
 //! ends there; --wait stays until it is done.
-use crate::hub;
+use crate::{guarded, hub};
 use crate::py::{commas, head};
 use serde_json::Value;
 use std::io::Write;
@@ -561,8 +561,10 @@ pub fn main(args: &[String]) -> i32 {
     // the log keeps relic-chain's line format, so `relic-scan ops` reads a manual import as a pass (relic4-scan)
     c.log(&format!("{} chain start ({machine})", stamp()));
 
-    // 1. relic-scan draws itself on the terminal
-    let scan_rc = c.cmd("relic-scan").arg("run").status().map(|s| s.code().unwrap_or(1)).unwrap_or(127);
+    // 1. relic-scan draws itself on the terminal. It does not go where macOS would first ask a person
+    let (texts, not_read) = guarded::leave_out(&home, &guarded::unasked());
+    let not_read = (!not_read.is_empty()).then(|| format!("not read: {}. macOS would first ask on the screen (docs/IMPORT.md)", not_read.join(", ")));
+    let scan_rc = c.cmd("relic-scan").arg("run").args(texts.iter().flat_map(|t| ["--exclude", t.as_str()])).status().map(|s| s.code().unwrap_or(1)).unwrap_or(127);
     if scan_rc != 0 {
         c.fails += 1;
     }
@@ -582,6 +584,9 @@ pub fn main(args: &[String]) -> i32 {
     };
     if let Some(j) = &scan {
         c.log(&format!("run: {scan_line}\nrun: done in {:.1}s", j["secs"].as_f64().unwrap_or(0.0)));
+    }
+    if let Some(l) = &not_read {
+        c.log(l);
     }
     println!();
 
@@ -642,6 +647,7 @@ pub fn main(args: &[String]) -> i32 {
         if let Some(s) = &sk {
             lines.insert(3, stays(s));
         }
+        lines.splice(2..2, not_read);
         draw(&lines, c.fails == 0);
         return if c.fails > 0 { 1 } else { 0 };
     }
@@ -761,6 +767,7 @@ pub fn main(args: &[String]) -> i32 {
     if let Some(why) = &hub_said {
         lines.insert(3, format!("hub: {}", head(why.trim().lines().last().unwrap_or(""), 120)));
     }
+    lines.splice(2..2, not_read);
     draw(&lines, c.fails == 0 && sync_rc == 0);
     if c.fails > 0 { 1 } else { sync_rc }
 }

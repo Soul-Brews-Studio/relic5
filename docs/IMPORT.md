@@ -225,6 +225,18 @@ To send a session after all, take its line out. The next push sends its months w
 there twice and counts once, so that folder can stay. Move it away only when no session is on the list any more and this
 machine still has those months: it holds the rows of every session that was ever listed.
 
+## Folders that macOS guards: Desktop, Documents, Downloads
+
+macOS lets a program into these only after a person has said yes. It asks on the screen when an app's first program opens one, and
+that program waits for the answer. Nobody may be there, so an import never makes macOS ask (#490): a folder that nobody has decided
+about is left out of the scan, and the import says `not read: ~/Documents, …`. What is known from there stays, and what is new there
+waits for an import that may read it. Few machines have anything there: an agent keeps its sessions in `~/.claude`, `~/.codex` and
+the like, whatever folder it works in.
+
+To have them read, say yes once in the terminal you import from: `ls ~/Desktop ~/Documents ~/Downloads`. Or give that terminal Full
+Disk Access (System Settings, Privacy & Security). What counts is the app an import is started from: the terminal, Ammi, or for
+`relic5 link` as a LaunchAgent the shell that launchd starts.
+
 ## Is the hub current?
 
 ```sh
