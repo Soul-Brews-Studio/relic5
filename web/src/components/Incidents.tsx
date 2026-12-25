@@ -1,12 +1,13 @@
-// Every open problem in one floating card, on every page (Nat, 2026-10-25: "all warning should floating card? like
-// incident and issues?"). Failing and late checks (the same checks as Home's), then the hub's own warnings that no
-// check already says, then a failed poll. Each one with its severity and the command that fixes it. It folds to a
-// small badge; a new set of problems opens it again. It sits bottom-right, above the phone's tab bar.
+// What is open at the hub: failing and late checks (the same checks as Home's), the hub's own notes that no check already
+// says, a failed poll. Each one with its severity and the command that fixes it. Only what FAILED floats, in one card on every
+// page: it held the warnings too (2026-10-25), covered what was being read for things nobody had to do, and came back
+// whenever the load in one of them changed (Nat, 2026-12-25: "the right yellow very annoying"). It folds to a small badge;
+// another failure opens it again. It sits bottom-right, above the phone's tab bar.
 import { copyText } from "../format";
 import { useEffect, useMemo, useState } from "react";
 import { usePoll } from "../api";
 import { bkk } from "../format";
-import { checks, rank, untold } from "../views/GlancePage";
+import { checks, isNote, rank, untold } from "../views/GlancePage";
 import type { JobEvent, Status } from "../types";
 import { Badge, type Level } from "./HealthCard";
 import { Close } from "./Icons";
@@ -14,7 +15,7 @@ import type { HubState } from "./Shell";
 import { allIn, apart, unclear } from "./sync";
 import { cx } from "./ui";
 
-export interface Incident { key: string; title: string; level: Level; text: string; command?: string }
+export interface Incident { key: string; title: string; level: Level; text: string; command?: string; note?: boolean }
 
 /** The open incidents, each once: a poll without an answer, the failing and late checks, then the hub's warnings that none of
  *  them says. Of a copy only its index and its disk count: its other checks speak of the live hub. */
@@ -25,7 +26,7 @@ export function openItems(s: Status | null, evs: JobEvent[], error: string | nul
   const bad = checks(s, evs).filter(c => (c.level === "failed" || c.level === "warning") && (!s.copy || c.key === "index" || c.key === "disk"))
     .sort((a, b) => rank[a.level] - rank[b.level]);
   for (const c of bad) out.push({ key: c.key, title: c.title, level: c.level, text: c.text, command: c.command });
-  for (const w of untold(s.warnings, bad)) out.push({ key: "w:" + w, title: "The hub warns", level: "warning", text: w });
+  for (const w of untold(s.warnings, bad)) out.push({ key: "w:" + w, title: isNote(w) ? "The hub noticed" : "The hub warns", level: "warning", text: w, note: isNote(w) });
   return out;
 }
 
@@ -40,7 +41,7 @@ export function useIncidents(s: Status | null, error: string | null): Incident[]
 export function shellWords(s: Status | null, error: string | null, items: Incident[]): { state: HubState; short: string; long: string } {
   if (error) return { state: "failed", short: "Hub unreachable", long: "The hub did not answer." };
   if (!s) return { state: "unknown", short: "Reading", long: "Reading the hub…" };
-  const n = items.length, copy = s.copy ? `A copy of ${s.copy.of}'s hub, as of ${bkk(s.copy.at)}.` : "";
+  const n = items.filter(i => !i.note).length, copy = s.copy ? `A copy of ${s.copy.of}'s hub, as of ${bkk(s.copy.at)}.` : "";
   if (n) return { state: items.some(i => i.level === "failed") ? "failed" : "warning", short: `${n} need${n === 1 ? "s" : ""} you`,
     long: `${n} ${n === 1 ? "thing needs" : "things need"} you, see Home.${copy && " " + copy}` };
   if (copy) return { state: "ok", short: "A copy", long: copy };
@@ -54,7 +55,7 @@ export function IncidentRow({ i, full }: { i: Incident; full?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <li className={cx("flex gap-3 border-b border-line last:border-b-0", full ? "px-5 py-4" : "px-4 py-3")}>
-      <span className={cx("mt-1.5 size-2.5 flex-none rounded-full", i.level === "failed" ? "bg-danger" : "bg-warning")} aria-label={i.level === "failed" ? "failed" : "warning"} />
+      <span className={cx("mt-1.5 size-2.5 flex-none rounded-full", i.level === "failed" ? "bg-danger" : i.note ? "bg-muted" : "bg-warning")} aria-label={i.level === "failed" ? "failed" : i.note ? "note" : "warning"} />
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold text-text">{i.title}</div>
         <p className={cx("m-0 mt-0.5 text-sm break-words text-soft", !full && "line-clamp-3")} title={full ? undefined : i.text}>{i.text}</p>
@@ -71,32 +72,28 @@ export function IncidentRow({ i, full }: { i: Incident; full?: boolean }) {
 }
 
 export function Incidents({ items, open, hidden }: { items: Incident[]; open: () => void; hidden?: boolean }) {
-  const sig = items.map(i => i.key + i.level).join("|");
+  const failed = items.filter(i => i.level === "failed"), n = failed.length, sig = failed.map(i => i.key).join("|");
   const [folded, setFolded] = useState(() => localStorage.getItem("relic5-incidents") === sig && sig !== "");
-  useEffect(() => { setFolded(localStorage.getItem("relic5-incidents") === sig); }, [sig]);   // a new set opens again
+  useEffect(() => { setFolded(localStorage.getItem("relic5-incidents") === sig); }, [sig]);   // another failure opens it again
   const fold = (v: boolean) => { localStorage.setItem("relic5-incidents", v ? sig : ""); setFolded(v); };
-  if (!items.length || hidden) return null;
-  const worst: Level = items.some(i => i.level === "failed") ? "failed" : "warning";
-  const tone = worst === "failed" ? "border-danger" : "border-warning";
+  if (!n || hidden) return null;
+  const what = `${n} ${n === 1 ? "thing" : "things"} failed`;
   if (folded) return (
-    <button type="button" onClick={() => fold(false)} aria-label={`${items.length} open incidents: show them`}
-      className={cx("fixed right-4 bottom-20 z-40 inline-flex min-h-11 items-center gap-2 rounded-full border bg-panel py-1.5 pr-4 pl-1.5 text-sm font-semibold text-text shadow-[var(--shadow-pop)] sm:bottom-4", tone)}>
-      <Badge level={worst} /> {items.length} open
+    <button type="button" onClick={() => fold(false)} aria-label={`${what}: show`}
+      className="fixed right-4 bottom-20 z-40 inline-flex min-h-11 items-center gap-2 rounded-full border border-danger bg-panel py-1.5 pr-4 pl-1.5 text-sm font-semibold text-text shadow-[var(--shadow-pop)] sm:bottom-4">
+      <Badge level="failed" /> {n} failed
     </button>
   );
   return (
-    <aside aria-label="Open incidents" role="status"
-      className={cx("fixed right-4 bottom-20 z-40 flex max-h-[min(70dvh,560px)] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border bg-panel shadow-[var(--shadow-pop)] sm:bottom-4", tone)}>
+    <aside aria-label="What failed" role="status"
+      className="fixed right-4 bottom-20 z-40 flex max-h-[min(70dvh,560px)] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-danger bg-panel shadow-[var(--shadow-pop)] sm:bottom-4">
       <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <a href="#tab=incidents" onClick={e => { e.preventDefault(); open(); }} className="text-sm font-bold text-text hover:text-accent" title="Open every incident on its own page">
-          {items.length} open {items.length === 1 ? "incident" : "incidents"}
-        </a>
-        <span className={cx("text-xs font-semibold", worst === "failed" ? "text-danger" : "text-warning")}>{worst === "failed" ? "something failed" : "needs a look"}</span>
+        <a href="#tab=incidents" onClick={e => { e.preventDefault(); open(); }} className="text-sm font-bold text-text hover:text-accent" title="Open it on its own page">{what}</a>
         <a href="#tab=incidents" onClick={e => { e.preventDefault(); open(); }} className="ml-auto inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-accent hover:bg-raised">See all</a>
-        <button type="button" onClick={() => fold(true)} aria-label="Fold the incidents" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-raised hover:text-text"><Close size={16} /></button>
+        <button type="button" onClick={() => fold(true)} aria-label="Fold it" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-raised hover:text-text"><Close size={16} /></button>
       </header>
       <ol className="m-0 flex list-none flex-col overflow-y-auto p-0">
-        {items.map(i => <IncidentRow key={i.key} i={i} />)}
+        {failed.map(i => <IncidentRow key={i.key} i={i} />)}
       </ol>
     </aside>
   );
