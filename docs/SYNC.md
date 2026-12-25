@@ -54,11 +54,12 @@ WantedBy=default.target
   `~/.config/relic5/machine` says, start the hub with `RELIC5_HUB_MACHINE=<that name>`.
 - **Who may register as m5:** only m5, see above. And m5 takes a call only from the hub that its own `hub-url` names.
 - **A call is never kept for later.** A machine that is not here is not called. One that does not take the call within 60
-  seconds, such as a laptop that has just gone to sleep, does not import when it wakes up.
+  seconds, such as a laptop that has just gone to sleep, does not import when it wakes up. When the hub starts anew in that time,
+  the 60 seconds begin again, and 2 minutes after the call it is over in any case.
 - **One call at a time.** Who calls a machine that already works gets the same call. One that says nothing for 15 minutes
   counts as failed; the hub believes it again when it does speak. The hub does not know of an import that somebody began by hand
-  there, nor of one whose `relic5 link` was ended meanwhile. Two that meet do no harm: they share a lock, and the later one ends
-  with "push later".
+  there, nor of one whose `relic5 link` was ended meanwhile. Two that meet do no harm: they share a lock, and the one that finds
+  it taken ends with "another import runs there".
 - **An import that hangs keeps its call open,** and so its machine busy. End `relic5 import` on that machine, and the call is over.
 
 ## A machine that imports into a store of its own
@@ -83,9 +84,10 @@ old   /mnt/old-store
   `missed`, which is no failure. One that failed is over when that machine has synced or pushed since.
 - A machine is "here" while its request is open, for 40 seconds after it, and for 2 minutes after a word about an import that runs.
 
-On the machine: `~/.local/state/relic5/link-import.log`, what the last such import printed. The hub gets none of those words, because it
-keeps what it gets and shows it to every reader, and an error can name a file or an entry of the skip list. It gets the step, the exit
-code, and a reason out of a short list ("no ssh connection to the hub", "the skip list there stopped it").
+On the machine: `~/.local/state/relic5/link-import.log`, what the last such import printed, and `relic-chain.log`, all that its steps said
+(docs/IMPORT.md). The hub gets none of those words, because it keeps what it gets and shows it to every reader, and an error can name a
+file or an entry of the skip list. It gets the step, the exit code, and a reason out of a short list ("no ssh connection to the hub", "the
+skip list there stopped it").
 
 ## For a program
 

@@ -27,7 +27,8 @@ TAKE, SILENT = 60, 900     # a call that nobody takes is over after the one, a r
 LOG = 300                  # a line in the job log at least this often: jobs.read believes a job that says nothing for 10 minutes
 WORDS = 50                 # so many changes of what a machine says of one call go to the job log: more would push the hub's own failures out of it
 KEEP = 600                 # when each machine was last seen is on the disk at least this often, for a hub that is killed
-YOUNG = 300                # a call that is no older than this when the hub starts anew has its time to be taken again
+YOUNG = 120                # a call has its 60 seconds again when the hub starts anew, but it is never handed out later than this
+STALE = 3600               # a call that runs, says the file, but whose machine was not here for so long is over
 MUTE = "no word for 15 minutes"   # how the hub itself ends a running call: the only `failed` after which a machine is still heard
 OPEN = ("waiting", "running")
 FIELDS = ("since", "last_seen", "app", "os", "sends", "token")
@@ -36,6 +37,11 @@ CALL = ("id", "state", "by", "at", "taken_at", "ended_at", "step", "rc", "line")
 
 def now() -> float:
     return time.time()
+
+
+def tick() -> float:
+    """For how long something takes: this clock is never set back."""
+    return time.monotonic()
 
 
 def iso(t: float) -> str:
@@ -88,7 +94,10 @@ def load(path: str) -> dict[str, Json]:
             c = r.get("call")
             if not (isinstance(c, dict) and isinstance(c.get("id"), str) and isinstance(c.get("state"), str)):
                 c = None
-            out[m] = {k: r.get(k) for k in FIELDS} | {"call": c and {k: c.get(k) for k in CALL}}
+            c = c and {k: c.get(k) for k in CALL}
+            if c and c["state"] == "running" and now() - epoch(r.get("last_seen")) > STALE:
+                c.update(state="failed", line=MUTE, ended_at=r.get("last_seen"))
+            out[m] = {k: r.get(k) for k in FIELDS} | {"call": c}
     return out
 
 
@@ -97,23 +106,23 @@ class Links:
         self.root, self.path = root, place()
         self.machines = load(self.path)
         self.held: dict[str, asyncio.Future[bool]] = {}   # the question a machine waits with: True is news, False a newer question
-        self.spoke: dict[str, float] = {}    # when it last said something about its call
-        self.logged: dict[str, float] = {}   # when that last went to the job log
+        self.due: dict[str, float] = {}      # until when its open call has to be taken, or something said about it (tick)
+        self.logged: dict[str, float] = {}   # when that last went to the job log (tick)
         self.words: dict[str, int] = {}      # how often it changed its word on this call
         self.timer: asyncio.TimerHandle | None = None
         self.closing = False
-        self.began = self.saved = now()
+        self.saved = tick()
         self.kept = True
 
     def save(self) -> None:
-        self.saved = now()
+        self.saved = tick()
         try:
             os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
             rfs.write_json(self.path, self.machines, 0o600, indent=1)
             self.kept = True
         except OSError as e:   # a full disk or a read-only folder: all of it still works until a restart
             if self.kept:
-                print(f"relic5: {self.path} cannot be written ({e.strerror}): a restart of the hub forgets its machines and their calls", file=sys.stderr, flush=True)
+                print(f"relic5: {self.path} cannot be written ({e.strerror}): a hub that starts anew knows its machines and calls as this file has them now", file=sys.stderr, flush=True)
             self.kept = False
 
     def here(self, m: str) -> bool:
@@ -138,7 +147,7 @@ class Links:
         if not self.here(m):
             r["since"] = iso(now())   # it comes, or comes back: since when it is here
         r["last_seen"] = iso(now())
-        if any(r[k] != v for k, v in new.items()) or now() - self.saved > KEEP:
+        if any(r[k] != v for k, v in new.items()) or tick() - self.saved > KEEP:
             r.update(new)
             self.save()
         return True
@@ -151,7 +160,7 @@ class Links:
         if not c or not isinstance(said, dict) or said.get("call") != c["id"] or said.get("state") not in ("running", "done", "failed") \
                 or c["state"] == "done" or (c["state"] == "failed" and c["line"] != MUTE):
             return
-        self.spoke[m] = now()
+        self.due[m] = tick() + SILENT
         rc = said.get("rc")
         new = {"state": said["state"], "step": clean(said.get("step"), 20), "line": clean(said.get("line"), 200),
                "rc": rc if isinstance(rc, int) and not isinstance(rc, bool) and abs(rc) < 1000 else None}
@@ -159,9 +168,9 @@ class Links:
             c.update(new, taken_at=c["taken_at"] or iso(now()), ended_at=None if new["state"] == "running" else iso(now()))
             self.save()
             self.words[m] = self.words.get(m, 0) + 1
-            if self.words[m] <= WORDS:
+            if self.words[m] <= WORDS or new["state"] != "running":   # its end always: it says that once
                 self.log(m)
-        elif c["state"] == "running" and now() - self.logged.get(m, 0) > LOG:
+        elif c["state"] == "running" and tick() - self.logged.get(m, -math.inf) > LOG:
             self.log(m)
 
     async def ask(self, m: str, wait: float, hangs_up: Callable[[], Awaitable[object]]) -> Json:
@@ -206,6 +215,7 @@ class Links:
         r["call"] = {**dict.fromkeys(CALL), "id": f"sync-{m}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime(t))}-{secrets.token_hex(2)}",
                      "state": "waiting", "by": by, "at": iso(t)}
         self.words.pop(m, None)
+        self.due[m] = tick() + TAKE
         self.save()
         self.log(m)
         if (held := self.held.get(m)) and not held.done():
@@ -223,7 +233,7 @@ class Links:
         ev = {"job": c["id"], "verb": "sync", "state": state, "at": iso(now()), "host": m, "message": f"machine {m}", "step": c["step"], **ended}
         with contextlib.suppress(OSError):
             jobs.emit(self.root, {k: v for k, v in ev.items() if v is not None})
-        self.logged[m] = now()
+        self.logged[m] = tick()
 
     def sweep(self) -> None:
         """Ends the calls that nobody took and those that went silent, and comes back when the next one can run out."""
@@ -232,8 +242,11 @@ class Links:
             c = r["call"]
             if not c or c["state"] not in OPEN:
                 continue
-            waits, at = c["state"] == "waiting", epoch(c["at"])   # while the hub is away nobody can take a call, or say a word: both have their time again
-            left = ((self.began if 0 < self.began - at < YOUNG else at) + TAKE if waits else self.spoke.setdefault(m, t) + SILENT) - t
+            waits = c["state"] == "waiting"
+            # a hub that starts anew: nobody could take a call or say a word while it was away, so both have their time again
+            left = self.due.setdefault(m, tick() + (TAKE if waits else SILENT)) - tick()
+            if waits:
+                left = min(left, epoch(c["at"]) + YOUNG - t)
             if left > 0:
                 soon = min(soon, left)
                 continue

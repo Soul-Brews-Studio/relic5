@@ -104,7 +104,9 @@ case "$HUB" in local|s3://*) ;; *) hh=${HUB#*@}; hh=$(printf %s "${hh%%.*}" | tr
 # RELIC5_HUB=local: this machine is the hub (white pushing its own parts): same rsync, no ssh to itself.
 if [ "$HUB" = local ]; then R=""; on_hub() { sh -c "$1"; }; else R="$HUB:"; on_hub() { $SSH "$HUB" "$1"; }; fi
 
-home=$(on_hub 'printf %s "$HOME"') || { echo "cannot reach $HUB" >&2; exit 1; }
+words=$(mktemp) || exit 1
+home=$(on_hub 'printf %s "$HOME"' 2> "$words"); r=$?; cat "$words" >&2; why=$(grep . "$words" | tail -1); rm "$words"
+[ $r = 0 ] || { echo "cannot reach $HUB${why:+: $why}" >&2; exit 1; }   # one line with the reason: an import shows a stage's last line only
 [ -n "$S3HUB" ] && { home="$STAGE"; DEST=parts; }
 target="$home/$DEST/$MACHINE"
 known() {   # does the hub hold this machine already?

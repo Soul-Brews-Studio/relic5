@@ -25,6 +25,7 @@ def bearer(token):
 def clock(monkeypatch):
     t = [float(int(time.time()))]
     monkeypatch.setattr(ML, "now", lambda: t[0])
+    monkeypatch.setattr(ML, "tick", lambda: t[0] - 1e9)
     return t
 
 
@@ -172,7 +173,8 @@ def test_a_machine_cannot_fill_the_job_log(app, root):
             i = (await hub.sync(machine="m5"))["called"][0]["id"]
             for n in range(80):
                 await hub.ask("m5", now={"call": i, "state": ("running", "done")[n == 79], "step": f"s{n}"})
-            assert len(lines(root)) == calls * (1 + ML.WORDS) and (await hub.of("m5"))["call"]["step"] == "s79"   # the list knows it all the same
+            assert len(lines(root)) == calls * (1 + ML.WORDS + 1) and lines(root)[-1]["state"] == "done"   # its end is always there
+            assert (await hub.of("m5"))["call"]["step"] == "s79"   # the list knows it all the same
     on(app, scenario)
 
 
@@ -260,7 +262,7 @@ def test_the_hub_stops_and_comes_back(app, root, clock):
     on(make_app(root, TOKENS, Doors(TOKENS, enabled=False)), after)
 
 
-@pytest.mark.parametrize("away, state", [(70, "waiting"), (400, "missed")])
+@pytest.mark.parametrize("away, state", [(70, "waiting"), (130, "missed")])
 def test_a_call_that_was_out_when_the_hub_stopped(app, root, clock, away, state):
     async def scenario(hub):
         await hub.ask("m5")
@@ -270,10 +272,45 @@ def test_a_call_that_was_out_when_the_hub_stopped(app, root, clock, away, state)
         later.sweep()
         c = later.machines["m5"]["call"]
         assert (c["id"], c["state"]) == (i, state)
-        clock[0] += 61
+        clock[0] += 51
         later.sweep()
-        assert c["state"] == "missed"        # its time is the same as before
+        assert c["state"] == "missed"        # two minutes after the call it is over in any case
         later.timer and later.timer.cancel()
+    on(app, scenario)
+
+
+def test_a_file_that_says_running_for_days(app, root, clock):
+    """It could not be written when that import ended. The call of today is a new one, and the machine gets it."""
+    async def scenario(hub):
+        await hub.ask("m5")
+        old = (await hub.sync(machine="m5"))["called"][0]["id"]
+        await hub.ask("m5", now={"call": old, "state": "running", "step": "push"})
+        clock[0] += 3 * 86400
+        later = make_app(root, TOKENS, Doors(TOKENS, enabled=False))
+        async with Hub(later).http as http:
+            hub.http, hub.links = http, later.state.links
+            await hub.ask("m5")
+            new = (await hub.sync(machine="m5"))["called"][0]["id"]
+            assert new != old and (await hub.ask("m5"))["call"]["id"] == new
+            await hub.ask("m5", now={"call": new, "state": "done"})
+    on(app, scenario)
+
+
+@pytest.mark.parametrize("state, after", [("waiting", 61), ("running", 901)])
+def test_a_clock_that_is_set_back(app, clock, monkeypatch, state, after):
+    ticks = [5.0]
+    monkeypatch.setattr(ML, "tick", lambda: ticks[0])
+
+    async def scenario(hub):
+        await hub.ask("m5")
+        i = (await hub.sync(machine="m5"))["called"][0]["id"]
+        if state == "running":
+            await hub.ask("m5", now={"call": i, "state": "running", "step": "scan"})
+        clock[0] -= 3600
+        ticks[0] += after - 2
+        assert (await hub.of("m5"))["call"]["state"] == state
+        ticks[0] += 2
+        assert (await hub.of("m5"))["call"]["state"] == {"waiting": "missed", "running": "failed"}[state]
     on(app, scenario)
 
 
