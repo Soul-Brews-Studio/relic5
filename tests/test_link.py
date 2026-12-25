@@ -164,6 +164,33 @@ def test_a_call_that_nobody_takes_or_that_goes_silent(app, root, clock):
     assert jobs.read(root)[0][0]["state"] == "done"
 
 
+def test_a_machine_cannot_fill_the_job_log(app, root):
+    """jobs.read sees the end of the log only: one that says something else all the time would hide a backup that failed."""
+    async def scenario(hub):
+        await hub.ask("m5")
+        for calls in (1, 2):
+            i = (await hub.sync(machine="m5"))["called"][0]["id"]
+            for n in range(80):
+                await hub.ask("m5", now={"call": i, "state": ("running", "done")[n == 79], "step": f"s{n}"})
+            assert len(lines(root)) == calls * (1 + ML.WORDS) and (await hub.of("m5"))["call"]["step"] == "s79"   # the list knows it all the same
+    on(app, scenario)
+
+
+@pytest.mark.parametrize("end", ["failed", "done"])
+def test_after_its_end_no_late_word_opens_a_call_again(app, end):
+    """A hub that stood still reads what a machine said in any order, also after the machine has given that word up."""
+    async def scenario(hub):
+        await hub.ask("m5")
+        i = (await hub.sync(machine="m5"))["called"][0]["id"]
+        for state in ("running", end, "running", "failed", "done"):
+            await hub.ask("m5", now={"call": i, "state": state, "step": "scan", "line": f"it says {state}"})
+        c = (await hub.of("m5"))["call"]
+        assert (c["state"], c["line"]) == (end, f"it says {end}") and c["ended_at"]
+        again = (await hub.sync(machine="m5"))["called"][0]["id"]
+        assert again != i and (await hub.ask("m5"))["call"]["id"] == again
+    on(app, scenario)
+
+
 def test_the_hub_ends_a_missed_call_by_itself(app, root, clock, monkeypatch):
     monkeypatch.setattr(ML, "TAKE", 0.1)
 
@@ -233,6 +260,46 @@ def test_the_hub_stops_and_comes_back(app, root, clock):
     on(make_app(root, TOKENS, Doors(TOKENS, enabled=False)), after)
 
 
+@pytest.mark.parametrize("away, state", [(70, "waiting"), (400, "missed")])
+def test_a_call_that_was_out_when_the_hub_stopped(app, root, clock, away, state):
+    async def scenario(hub):
+        await hub.ask("m5")
+        i = (await hub.sync(machine="m5"))["called"][0]["id"]
+        clock[0] += away                     # killed, and here again
+        later = hub.links.__class__(root)
+        later.sweep()
+        c = later.machines["m5"]["call"]
+        assert (c["id"], c["state"]) == (i, state)
+        clock[0] += 61
+        later.sweep()
+        assert c["state"] == "missed"        # its time is the same as before
+        later.timer and later.timer.cancel()
+    on(app, scenario)
+
+
+def test_what_a_killed_hub_remembers(app, clock):
+    async def scenario(hub):
+        for _ in range(30):
+            await hub.ask("m5")
+            clock[0] += 25
+        kept = json.load(open(hub.links.path))["m5"]
+        assert kept["since"] == ML.iso(clock[0] - 750) and ML.epoch(kept["last_seen"]) - ML.epoch(kept["since"]) == ML.KEEP + 25   # and not each time
+    on(app, scenario)
+
+
+def test_a_list_that_cannot_be_kept_is_said_once(app, tmp_path, capsys):
+    async def scenario(hub):
+        folder = os.path.dirname(hub.links.path)
+        os.makedirs(folder)
+        for mode, said in [(0o500, 1), (0o700, 0), (0o500, 1)]:
+            os.chmod(folder, mode)
+            for n in range(3):
+                await hub.ask("m5", app=f"26.12.{n}")
+            assert (await hub.of("m5"))["app"] == "26.12.2" and capsys.readouterr().err.count("links.json cannot be written (Permission denied)") == said
+        os.chmod(folder, 0o700)
+    on(app, scenario)
+
+
 @pytest.mark.parametrize("text", ["", "[]", "{\"m5\": 7, \"M 5\": {}, \"mba\": {\"call\": {\"id\": 7}}}"])
 def test_a_broken_file_is_begun_anew(app, root, text):
     path = app.state.links.path
@@ -297,6 +364,15 @@ def test_a_question_is_no_slow_request(app):
     assert [r["path"] for r in perf.RING] == ["/api/links"]
     assert c.post("/api/link", json={"machine": "m5", "wait": 0}, headers=bearer("tok-reader")).status_code == 403
     assert [(r["path"], r["status"]) for r in perf.RING][1:] == [("/api/link", 403)]   # somebody tried to be m5
+
+
+def test_the_log_says_where_a_call_is_and_why_it_failed(root, capsys):
+    from relic5.cli import main
+    for job, state, more in [("a", "progress", {"step": "push"}), ("b", "error", {"step": "push", "line": "push failed (exit code 255): no ssh connection to the hub"})]:
+        jobs.emit(root, {"job": job, "verb": "sync", "state": state, "at": ML.iso(time.time()), "host": "m5", "message": "machine m5", **more})
+    main(["log", "--root", root])
+    said = capsys.readouterr().out
+    assert "machine m5: push\n" in said and "machine m5: push failed (exit code 255): no ssh connection to the hub" in said
 
 
 def test_a_missed_call_is_no_warning_and_hides_none(root):

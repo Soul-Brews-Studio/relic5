@@ -23,7 +23,7 @@ function RunCard({ e }: { e: JobEvent }) {
         {frac == null ? <div className="loading-bar h-full" /> : <div className="h-full bg-accent" style={{ width: `${frac * 100}%` }} />}
       </div>
       <div className="mt-2 text-xs text-muted">
-        {frac == null ? (e.done != null ? `${num(e.done)} ${e.unit ?? ""} so far, total unknown` : "no progress reported yet")
+        {frac == null ? (e.done != null ? `${num(e.done)} ${e.unit ?? ""} so far, total unknown` : e.step ? `at its step “${e.step}”` : "no progress reported yet")
           : `${num(e.done)} of ${num(e.total)} ${e.unit ?? ""} · ${Math.round(frac * 100)}%`}
         {e.message ? ` · ${e.message}` : ""}
       </div>

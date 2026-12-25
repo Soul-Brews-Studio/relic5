@@ -186,6 +186,22 @@ fn why(bad: Option<String>, said: &[String], rc: i32) -> String {
     if line.is_empty() { format!("it ended with exit code {rc}") } else { line }
 }
 
+/// The same for the hub. It keeps that for good and shows it to every reader there, and a program's own words can name a file, or an entry of
+/// the skip list. So: the step, its exit code, and one of these reasons. The words themselves are in the log here, and in what `link` says
+fn public(why: &str) -> String {
+    if ["it was stopped by signal ", "it ended with exit code ", "it could not be started: "].iter().any(|own| why.starts_with(own)) {
+        return why.into();
+    }
+    let low = why.to_lowercase();
+    let step = ["scan"].into_iter().chain(STAGES).find(|s| low.starts_with(&format!("{s} "))).unwrap_or("the import");
+    let rc: String = low.split_once("rc=").map_or(String::new(), |(_, r)| r.chars().take_while(char::is_ascii_digit).take(3).collect());
+    let rc = if rc.is_empty() { rc } else { format!(" (exit code {rc})") };
+    let known = [("skip list", "the skip list there stopped it"), ("permission denied (", "the hub does not take its ssh key"), ("host key", "its ssh does not know the hub"),
+        ("ssh: ", "no ssh connection to the hub"), ("no hub ssh target", "it does not know where to send (hub-ssh)"), ("no space left", "a disk is full")];
+    let reason = known.into_iter().find(|(words, _)| low.contains(words)).map_or("link-import.log there says why", |(_, r)| r);
+    format!("{step} failed{rc}: {reason}")
+}
+
 /// This machine's own import, by this very binary
 fn own_import(exe: &PathBuf) -> Command {
     let mut c = Command::new(exe);
@@ -262,7 +278,7 @@ impl Link {
         });
         let (state, line) = if rc == 0 { ("done", format!("imported in {}", took(began))) } else { ("failed", why) };
         self.say(state, &id, at, &line);
-        json!({"call": id, "state": state, "step": at, "rc": rc, "line": line})
+        json!({"call": id, "state": state, "step": at, "rc": rc, "line": if rc == 0 { line } else { public(&line) }})
     }
 }
 
@@ -278,17 +294,20 @@ fn os() -> String {
     format!("{name} {}", std::env::consts::ARCH.replace("aarch64", "arm64"))
 }
 
-/// What stands between this machine and a call: the event, one line on it, and the seconds until the hub is asked again
+/// What stands between this machine and a call: the event, one line on it, and the seconds until the hub is asked again; `misses` is how
+/// often it was so already
 fn trouble(e: Fail, misses: usize) -> (&'static str, String, u64) {
     let again = AWAY[misses.min(AWAY.len() - 1)];
     match e {
-        Fail::Http(401, _) => ("refused", "the hub wants a token of this machine (docs/SYNC.md)".into(), 300),
+        // a hub that has just started, before its tailscale: it does not know yet who asks. Every minute, and later like any other no
+        Fail::Http(401, _) => ("refused", "the hub wants a token of this machine, or its tailscale does not say who this is (docs/SYNC.md)".into(), if misses < 5 { 60 } else { 300 }),
         Fail::Http(404, _) => ("old-hub", "this hub does not know `link` yet".into(), 600),
         Fail::Http(c, body) if c < 500 => {
             let said = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["error"].as_str().map(|s| tidy(s, 200)));
             ("refused", said.unwrap_or_else(|| format!("the hub answers {c}")), 300)
         }
         Fail::Http(c, _) => ("offline", format!("the hub answers {c}"), again),
+        Fail::Unreachable(why) if why.starts_with("timeout: ") => ("offline", "no answer from the hub".into(), again),
         Fail::Unreachable(why) | Fail::Other(why, _) => ("offline", tidy(why.trim_start_matches("relic5: "), 200), again),
         Fail::NoHub => ("offline", tidy(hub::no_hub().lines().next().unwrap_or(""), 200), again),
         Fail::Exit(code) => ("offline", format!("exit code {code}"), again),
@@ -346,7 +365,7 @@ pub fn link(args: &[String], json: bool) -> i32 {
     }
     let mut me = Link { json, name, os: os(), exe: std::env::current_exe().unwrap_or_else(|_| "relic5".into()), was: ("", String::new()) };
     let (mut now, mut last) = (None, Value::Null);   // a word that the hub has not heard yet; the last call and what became of it
-    let (mut wait, mut misses) = (0, 0);             // the first question is not held: so it is known at once whether the hub is there
+    let (mut wait, mut misses, mut denied) = (0, 0, false);   // the first question is not held: so it is known at once whether the hub is there
     loop {
         let (asked, at) = (Instant::now(), clock());
         let pause = match me.ask(wait, now.as_ref()) {
@@ -368,6 +387,9 @@ pub fn link(args: &[String], json: bool) -> i32 {
                 Duration::from_secs(1).saturating_sub(asked.elapsed())   // a hub that answers at once is no reason to run in circles
             }
             Err(e) => {
+                if denied != matches!(e, Fail::Http(401, _)) {
+                    (denied, misses) = (!denied, 0);
+                }
                 let (event, line, s) = trouble(e, misses);
                 me.stands(event, &line);
                 (wait, misses) = (0, misses + 1);
@@ -493,6 +515,7 @@ impl Sync {
             let c = linked(list).find(|x| x["machine"] == *r.machine).map_or(&Value::Null, |x| &x["call"]);
             let (step, line) = (tidy(c["step"].as_str().unwrap_or(""), 20), tidy(c["line"].as_str().unwrap_or(""), 200));
             match c["state"].as_str() {
+                _ if c.is_null() => self.end(i, "failed", "the hub has lost this call, and how it ended is not known"),
                 _ if c["id"] != *r.id => self.end(i, "failed", "somebody called it again meanwhile, and how this call ended is not known"),
                 Some("waiting") => {}
                 Some("running") if r.state == "importing" && r.step == step => {}
@@ -683,6 +706,22 @@ mod tests {
     }
 
     #[test]
+    fn the_hub_hears_no_word_of_a_program() {
+        for (why, hub) in [
+            ("push failed: rc=255 3.2s ssh: connect to host m6 port 22: timed out", "push failed (exit code 255): no ssh connection to the hub"),
+            ("push failed: rc=2 0.2s skip list: /Users/x/.config/relic5/skip-sessions line 2: 'a-name' is no session id", "push failed (exit code 2): the skip list there stopped it"),
+            ("push failed: rc=255 1.0s x@m6: Permission denied (publickey).", "push failed (exit code 255): the hub does not take its ssh key"),
+            ("scan rc=3: /Users/x/.claude/projects/-Users-x-a-customer/1.jsonl: Permission denied", "scan failed (exit code 3): link-import.log there says why"),
+            ("relic5 import: no hub ssh target. Write it to /Users/x/.config/relic5/hub-ssh", "the import failed: it does not know where to send (hub-ssh)"),
+            ("thread 'main' panicked at /Users/x/a.rs", "the import failed: link-import.log there says why"),
+            ("it was stopped by signal 9", "it was stopped by signal 9"),
+            ("it ended with exit code 1", "it ended with exit code 1"),
+        ] {
+            assert_eq!(public(why), hub);
+        }
+    }
+
+    #[test]
     fn a_log_is_kept_small() {
         let path = std::env::temp_dir().join(format!("relic5-link-log-{}", std::process::id()));
         let f = OpenOptions::new().read(true).append(true).create_new(true).open(&path).unwrap();
@@ -706,7 +745,8 @@ mod tests {
         assert_eq!(trouble(Fail::Other("relic5: x".into(), 1), 9), ("offline", "x".into(), 60));
         let (event, line, again) = trouble(Fail::NoHub, 9);
         assert!((event, again) == ("offline", 60) && line.starts_with("no hub is set: ") && !line.contains("mkdir"), "{line}");   // its first line
-        assert_eq!(after(Fail::Http(401, "".into()), 3), ("refused", 300));
+        assert_eq!([0, 4, 5].map(|n| after(Fail::Http(401, "".into()), n)), [("refused", 60), ("refused", 60), ("refused", 300)]);
+        assert_eq!(trouble(Fail::Unreachable("timeout: global".into()), 0).1, "no answer from the hub");
         assert_eq!(after(Fail::Http(404, "{\"detail\":\"Not Found\"}".into()), 0), ("old-hub", 600));
         assert_eq!(trouble(Fail::Http(403, "{\"error\": \"only m5 itself\\n registers\"}".into()), 0).1, "only m5 itself registers");
         assert_eq!(trouble(Fail::Http(403, "<html>".into()), 0).1, "the hub answers 403");

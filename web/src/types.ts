@@ -3,7 +3,8 @@
 
 export interface JobEvent {
   job: string; verb: string; state: "start" | "progress" | "done" | "error" | "missed"; at: string;   // missed: a machine that was called did not come
-  pid?: number; host?: string; message?: string | null; line?: string | null; rc?: number | null;   // line: how it ended
+  pid?: number; host?: string; message?: string | null; rc?: number | null;
+  step?: string | null; line?: string | null;   // of a call to a machine: where its import is, and how it ended
   done?: number | null; total?: number | null; unit?: string | null; who?: string;
 }
 

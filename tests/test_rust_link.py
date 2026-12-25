@@ -107,7 +107,8 @@ def test_a_machine_imports_when_the_hub_calls(fleet):
     (m5.home / "no-ssh").write_text("")
     rc, rows, end = m6.rows("m5")
     assert rc == 1 and end == (0, 1, 0) and rows[-1]["state"] == "failed"
-    assert rows[-1]["line"].startswith("push failed: rc=255 ") and rows[-1]["line"].endswith("ssh: connect to host m6 port 22: timed out")
+    assert rows[-1]["line"] == "push failed (exit code 255): no ssh connection to the hub"   # in our words; those of ssh are on m5
+    assert "ssh: connect to host m6 port 22: timed out" in (state / "link-import.log").read_text() and m5.events()[-1]["line"].endswith("ssh: connect to host m6 port 22: timed out")
     white = fleet("white", "tok-white")
     white.link()
     until(white.events, "it says nothing")
