@@ -211,6 +211,9 @@ def test_what_a_machine_does_not_do_for_a_hub(tmp_path):
     assert asked[0]["wait"] == 0 and asked[1]["wait"] == 25 and asked[0]["sends"] == "hub" and asked[0]["app"] and asked[0]["os"]
     assert asked[2]["t"] - asked[1]["t"] > 0.9   # answered at once, and still a second apart
 
+    m, asked = ask(tmp_path, (200, {"call": {"id": "x1", "do": "import", "by": "m6", "at": "2026-12-25T15:00:00Z", "path": "/etc"}}), nothing, enough=lambda q: len(q) > 2)
+    assert asked[1]["now"]["state"] == "failed" and [e["event"] for e in m.events()] == ["online", "failed"] and m.scans() == 0   # one word, and nothing beside it
+
     call = (200, {"call": {"id": "x2", "do": "import", "by": "m6", "at": "2026-12-25T15:00:00Z"}})   # the same one for ever
     m, asked = ask(tmp_path, call, enough=lambda q: [x["now"]["state"] for x in q if "now" in x].count("done") > 1)
     assert m.scans() == 1   # done once, and its end is said again

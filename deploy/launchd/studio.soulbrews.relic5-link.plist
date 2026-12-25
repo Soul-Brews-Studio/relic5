@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- For a Mac without the menu bar app: `relic5 link` while somebody is logged in, so that the hub can ask this Mac to import
+     (docs/SYNC.md). Where Ammi runs, it does this by itself, and this job ends at once without being started again.
+     Start:  cp deploy/launchd/studio.soulbrews.relic5-link.plist ~/Library/LaunchAgents/
+             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/studio.soulbrews.relic5-link.plist
+     Stop:   launchctl bootout gui/$(id -u)/studio.soulbrews.relic5-link        an import that runs goes on
+     Log:    ~/Library/Logs/relic5-link.log   (what an import printed: ~/.local/state/relic5/link-import.log)
+     A login shell, so that an import on a call has the settings of ~/.zshenv and ~/.zprofile, as one by hand has. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>studio.soulbrews.relic5-link</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/zsh</string><string>-lc</string>
+    <string>PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; relic5 link >> "$HOME/Library/Logs/relic5-link.log" 2>&amp;1; rc=$?; case $rc in 2|75) exit 0;; esac; exit $rc</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>60</integer>
+</dict></plist>

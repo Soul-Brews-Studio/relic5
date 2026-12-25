@@ -173,7 +173,8 @@ def test_the_hub_ends_a_missed_call_by_itself(app, root, clock, monkeypatch):
         assert [e["state"] for e in lines(root)] == ["start"]
         clock[0] += 1
         await asyncio.sleep(0.4)
-        assert [e["state"] for e in lines(root)] == ["start", "error"]   # and nobody asked how it goes
+        assert [e["state"] for e in lines(root)] == ["start", "missed"]   # and nobody asked how it goes
+        assert lines(root)[1]["line"].startswith("nobody took it within") and "rc" not in lines(root)[1]
     on(app, scenario)
 
 
@@ -270,6 +271,9 @@ def test_what_is_refused(app, monkeypatch):
     assert call(headers=FORM | {"Content-Type": "text/plain"}, content=b'{"all": true}').status_code == 400
     for body in ({}, {"machines": "m5"}, {"machines": [5]}, {"machine": None}, {"all": 1}, {"all": "yes"}):
         assert call(json=body).status_code == 400, body
+    for more in ({"command": "ls"}, {"do": "import"}, {"path": "/etc"}, {"args": ["--all"]}, {"all": True}, {"machines": ["mba"]}):   # one word, and nothing beside it
+        r = call(json={"machine": "m5"} | more)
+        assert r.status_code == 400 and r.json()["error"].startswith("a call says which machines, and nothing else"), more
 
 
 def test_another_sites_page_calls_nobody(root, app):

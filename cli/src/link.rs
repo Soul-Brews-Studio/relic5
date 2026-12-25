@@ -240,7 +240,9 @@ impl Link {
     /// A call: the import, and what became of it. The hub hears every new step, and at least twice a minute that it still runs.
     fn called(&self, call: &Value) -> Value {
         let id = tidy(call["id"].as_str().unwrap_or(""), 100);
-        if id.is_empty() || call["do"] != "import" {
+        // "import" is the only word: a call that brings anything else, such as a path, is refused and not half done
+        let plain = call.as_object().is_some_and(|c| c.keys().all(|k| ["id", "do", "by", "at"].contains(&k.as_str())));
+        if id.is_empty() || call["do"] != "import" || !plain {
             let line = "this app does not know what to do with that call";
             self.say("failed", &id, "", line);
             return json!({"call": id, "state": "failed", "line": line});

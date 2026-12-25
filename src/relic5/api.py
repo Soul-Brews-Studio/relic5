@@ -626,8 +626,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
 
     @app.post("/api/sync", response_model=None)
     async def sync_call(request: Request) -> Response:
-        """{"machine": m} | {"machines": [m, ...]} | {"all": true}: they import now, as if by hand. It says who was called and who is not here;
-        GET /api/links follows them."""
+        """{"machine": m} | {"machines": [m, ...]} | {"all": true}, and nothing beside it: they import now, as if by hand. It says who was
+        called and who is not here; GET /api/links follows them."""
         if request.headers.get("x-relic5-request") != "1":
             return JSONResponse({"error": "needs Content-Type: application/json and X-Relic5-Request: 1"}, status_code=400)
         if not same_origin(request):
@@ -640,8 +640,9 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return body
         one, names = body.get("machine"), body.get("machines")
         names = sorted(LINKS.machines) if body.get("all") is True else [one] if isinstance(one, str) else names
-        if not isinstance(names, list) or not all(isinstance(m, str) for m in names):
-            return JSONResponse({"error": "which machine? {\"machine\": \"m5\"}, {\"machines\": [\"m5\", \"mba\"]} or {\"all\": true}"}, status_code=400)
+        # a field that nobody knows, such as a path or an argument for the import, is refused and not left out without a word
+        if len(body) != 1 or not isinstance(names, list) or not all(isinstance(m, str) for m in names):
+            return JSONResponse({"error": "a call says which machines, and nothing else: {\"machine\": \"m5\"}, {\"machines\": [\"m5\", \"mba\"]} or {\"all\": true}"}, status_code=400)
         by = hub if d == "loopback" or ML.speaks(d, hub, hub) else d.partition(":")[2]
         said = {m: LINKS.call(m, by) for m in names}
         return JSONResponse({"called": [{"machine": m, "id": i} for m, (i, _) in said.items() if i],

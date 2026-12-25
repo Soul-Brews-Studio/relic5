@@ -19,7 +19,11 @@ happens because a person asked for it.
    none on the owner's tailnet when it is called m5 there too and the hub's doors are open (docs/SELF-HOSTING.md).
 3. `relic5 link` says `online`. Ctrl-C ends it. An import that runs goes on.
 
-To keep it running on Linux, `~/.config/systemd/user/relic5-link.service`:
+To keep it running on a Mac: the menu bar app does it by itself, on every Mac that is not the hub (docs/TRAY.md). Without the app
+there is a LaunchAgent, `deploy/launchd/studio.soulbrews.relic5-link.plist`: its first lines say how to start and stop it, and
+where its log is. With both, one of the two holds the line and the other one keeps out.
+
+On Linux, `~/.config/systemd/user/relic5-link.service`:
 
 ```ini
 [Unit]
@@ -42,8 +46,8 @@ WantedBy=default.target
 
 ## What a call can do, and what not
 
-- **"import" is the only word.** No path, no command and no argument goes over the line, in either direction. The machine
-  decides what it sends, and its skip list holds as always.
+- **"import" is the only word.** No path, no command and no argument goes over the line, in either direction: the hub refuses a
+  call with anything else in it, and so does the machine. The machine decides what it sends, and its skip list holds as always.
 - **Who may call:** the hub's own machine, a node of the owner's tailnet, or somebody signed in with a passkey. The token of
   another machine may not. The hub's own machine is the one that tailscale names there; where that is not what the hub's
   `~/.config/relic5/machine` says, start the hub with `RELIC5_HUB_MACHINE=<that name>`.
@@ -71,7 +75,8 @@ old   /mnt/old-store
 - `~/.config/relic5/links.json` (0600; `RELIC5_LINKS_JSON`): for each machine since when it is here, when it was last seen,
   its relic5 version and system, whether it has its own store, the name of its token (not the token), and its last call. At
   most 64 machines. To forget one, stop the hub, take it out of the file, and start the hub.
-- A job for each call in `logs/jobs.jsonl` (verb `sync`), which `relic5 log` and the Jobs page show.
+- A job for each call in `logs/jobs.jsonl` (verb `sync`), which `relic5 log` and the Jobs page show. One that nobody took ends as
+  `missed`, which is no failure. One that failed is over when that machine has synced or pushed since.
 - A machine is "here" while its request is open, for 40 seconds after it, and for 2 minutes after a word about an import that runs.
 
 On the machine: `~/.local/state/relic5/link-import.log`, what the last such import printed. The hub gets only its step, its exit

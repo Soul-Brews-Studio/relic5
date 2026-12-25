@@ -105,8 +105,20 @@ test("the checks leave to the hub what the hub does by itself, and only that", (
   expect(levels()).toEqual(["warning", "relic5 index --wait", "ok", undefined]);   // an older hub
 });
 
+const jobs = (...e: JobEvent[]) => checks(hub(queue()), e).find(c => c.key === "jobs")!.level;
+
+test("a machine that was called and did not come is no failure, and a call that failed is one until that machine sent", () => {
+  const of = (verb: string, m: string, state: JobEvent["state"], min: number, line?: string) => job(verb, { job: verb + min, state, at: at(min), host: verb === "push" ? "m6" : m, message: `machine ${m}`, line });
+  const failed = of("sync", "mba", "error", -600, "push failed: ssh: Operation timed out");
+  expect(jobs(of("sync", "mba", "missed", -600, "nobody took it within 60 s"))).toBe("ok");
+  expect(jobs(failed)).toBe("failed");
+  expect(checks(hub(queue()), [failed]).find(c => c.key === "jobs")!.text).toContain("machine mba: push failed: ssh: Operation timed out");
+  expect(jobs(failed, of("sync", "m5", "done", -60), of("push", "m5", "done", -60))).toBe("failed");
+  for (const verb of ["sync", "push"]) expect(jobs(failed, of(verb, "mba", "done", -60))).toBe("ok");
+  expect(jobs(of("push", "mba", "error", -600), of("sync", "mba", "done", -60))).toBe("failed");   // a push that failed needs a push
+});
+
 test("a failed index is over when the next one ran fine, also when its message names a month", () => {
-  const jobs = (...e: JobEvent[]) => checks(hub(queue()), e).find(c => c.key === "jobs")!.level;
   const boom = job("index", { job: "i1", state: "error", at: at(-600), host: "m6", message: 'IO Error: Could not read file "/r/parts/m5/text/2026-12/part-0.parquet"' });
   expect(jobs(boom)).toBe("failed");
   expect(jobs(boom, job("index", { job: "i2", state: "done", at: at(-60), host: "m5" }))).toBe("ok");

@@ -33,7 +33,7 @@ public enum Needs {
                             covers: ["^seal: "]))
         }
         for f in unrecovered(log, warnings: s.warnings, now: now) {
-            let what = f.message.isEmpty ? "" : " " + clip(f.message, 140), at = When.clock(f.at, now: now)
+            let why = f.line.isEmpty ? f.message : f.line, what = why.isEmpty ? "" : " " + clip(why, 140), at = When.clock(f.at, now: now)
             out.append(Need(id: "job-\(f.verb)-\(subject(f))", title: "\(Say.noun(f)) failed at \(at)", detail: "It has not run well since.\(what)",
                             ask: "On the relic5 hub \(s.hub), \(f.verb) failed at \(at)\(f.id.isEmpty ? "" : " (job \(f.id), host \(f.host))"):\(what) Find the cause: relic5 doctor, relic5 log.",
                             covers: ["^last \(literal(f.verb)) failed at \(When.stamp(f.at))"] + (f.verb == "index" ? notIndexed : [])))
@@ -124,7 +124,8 @@ public enum Needs {
         var seen = Set<String>()
         var out = day.filter { f in
             guard f.state == "error" else { return false }
-            guard !day.contains(where: { $0.state == "done" && $0.verb == f.verb && subject($0) == subject(f) && $0.at > f.at }) else { return false }
+            // a sync is an import on its machine, so a push of that machine makes it good too
+            guard !day.contains(where: { $0.state == "done" && ($0.verb == f.verb || f.verb == "sync" && $0.verb == "push") && subject($0) == subject(f) && $0.at > f.at }) else { return false }
             return seen.insert(f.verb + " " + subject(f)).inserted
         }
         for w in warnings {

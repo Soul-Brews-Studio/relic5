@@ -1,7 +1,8 @@
 # MACHINES: add one, mark one that comes and goes, retire one
 
-To the hub a machine is a folder, `parts/<name>/`, that one computer pushes to. The hub never calls a machine. It knows
-two things: when the machine pushed last, and what the sync check of its last import said (`_sync.json`).
+To the hub a machine is a folder, `parts/<name>/`, that one computer pushes to. The hub opens no connection to a machine; one
+that runs `relic5 link` holds a line to the hub, and the hub can ask it to import (docs/SYNC.md). It knows two things: when the
+machine pushed last, and what the sync check of its last import said (`_sync.json`).
 
 A folder `parts/<name>-import/` is no machine: it came once, and nobody waits for more. `parts/<name>-kept-import/` is one of
 these. The hub makes it itself when `<name>` puts a session on its skip list, and it holds what the hub had of that session

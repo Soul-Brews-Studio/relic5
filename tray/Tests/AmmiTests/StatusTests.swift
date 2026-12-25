@@ -65,6 +65,19 @@ final class StatusTests: XCTestCase {
         XCTAssertEqual(ids([boom, job("i2", "index", "done", 50)]), [])
     }
 
+    func testAMachineThatWasCalled() throws {
+        let s = try status()
+        func needs(_ l: [HubJob]) -> [Need] { Needs.of(s, log: l, now: now) }
+        XCTAssertEqual(needs([job("s1", "sync", "missed", 5, host: "tide", "machine tide")]), [])   // a laptop that sleeps
+        var failed = job("s1", "sync", "error", 5, host: "tide", "machine tide")
+        failed.line = "push failed: ssh: Operation timed out"
+        let n = needs([failed])
+        XCTAssertEqual(n.map(\.title), ["The sync of tide failed at 21:55"])
+        XCTAssertEqual(n[0].detail, "It has not run well since. push failed: ssh: Operation timed out")
+        XCTAssertEqual(needs([failed, job("s2", "sync", "done", 1, host: "harbor", "machine harbor")]).count, 1)
+        for verb in ["sync", "push"] { XCTAssertEqual(needs([failed, job("x", verb, "done", 1, host: "tide", "machine tide")]), []) }
+    }
+
     func testAnOldFailureThatNothingMadeGoodStays() throws {
         var s = try status()
         s.warnings = ["last push failed at 2026-12-24T09:00:00Z: machine tide", "last recap failed at 2026-12-25T14:00:00Z: no file for 2026-11"]

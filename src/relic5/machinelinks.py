@@ -197,10 +197,11 @@ class Links:
 
     def log(self, m: str) -> None:
         """A call is a job like any other (jobs.py). Its host is the machine that works: nothing of this hub does, so there is no pid, and a
-        page that looks for "the same job, gone well since" looks at that machine."""
+        page that looks for "the same job, gone well since" looks at that machine. One that nobody took is `missed`, not an error: a
+        laptop that sleeps is no fault, and who called it was told."""
         c = self.machines[m]["call"]
-        state = {"waiting": "start", "running": "progress", "done": "done"}.get(c["state"], "error")
-        ended = {} if c["state"] in OPEN else {"rc": 0 if state == "done" else c["rc"] or 1, "line": c["line"]}
+        state = {"waiting": "start", "running": "progress", "failed": "error"}.get(c["state"], c["state"])
+        ended = {} if c["state"] in OPEN else {"rc": {"done": 0, "missed": None}.get(state, c["rc"] or 1), "line": c["line"]}
         ev = {"job": c["id"], "verb": "sync", "state": state, "at": iso(now()), "host": m, "message": f"machine {m}", "step": c["step"], **ended}
         with contextlib.suppress(OSError):
             jobs.emit(self.root, {k: v for k, v in ev.items() if v is not None})

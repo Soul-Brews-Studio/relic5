@@ -29,6 +29,7 @@ SUMS = "SHA256SUMS"
 # lance's build scripts run protoc. A machine without one gets this one, in WORK and for this build only
 PROTOC = "https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-osx-aarch_64.zip"
 PROTOC_SHA = "54960dc0dd71d714d653ec2050bd3f3b0e8393f4c3f174dffc89445e5cee601f"
+RUST_TESTS = ("tests/test_rust_cli.py", "tests/test_rust_link.py", "tests/test_open.py")   # those that the tag has
 ENGINE_TEST = "test_native_engine_matches_the_core"
 # tests/test_rust_cli.py takes the small build for the first of its two binaries. Here the rs one is both, and these ask what the small one says of itself
 OF_THE_SMALL_BUILD = ("test_version_is_pyprojects", "test_embedded_mode_matches_python", "test_engine_switch", "test_moved_hub_stub_and_tokens")
@@ -150,7 +151,7 @@ def test(src, binary):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("RELIC5_", "PYTEST_"))}
     env.update(HOME=str(src / "home"), RELIC5_ROOT=str(src / "home/relic5"), RELIC5_RUST_BIN=str(at))
     (src / "home").mkdir()
-    r = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-rA", "--show-capture=no", "--color=no", "-p", "no:cacheprovider", "tests/test_rust_cli.py",
+    r = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-rA", "--show-capture=no", "--color=no", "-p", "no:cacheprovider", *[t for t in RUST_TESTS if (src / t).exists()],
                         "-k", " and ".join(f"not {name}" for name in OF_THE_SMALL_BUILD)], cwd=src, env=env, capture_output=True, text=True)
     if r.returncode or not re.search(rf"^PASSED \S+::{ENGINE_TEST}$", r.stdout, re.M):   # skipped is not passed
         die(f"the binary does not answer as the Python core does, nothing was attached:\n{(r.stdout + r.stderr)[-3000:]}")

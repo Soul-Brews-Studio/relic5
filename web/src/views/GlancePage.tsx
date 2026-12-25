@@ -10,6 +10,7 @@ import { QueueCard } from "../components/Queue";
 import { Resources } from "../components/Resources";
 import { HourBars, Latency } from "../components/AskedCharts";
 import { cx, Stat as Kpi } from "../components/ui";
+import { over, said } from "../jobs";
 import type { AskedStats, HomeRow, JobEvent, MachineFresh, Queries, Status } from "../types";
 
 /* Home: the glance page inside the hub's shell. The direction contract for the whole hub is in web/index.html. */
@@ -78,21 +79,11 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
       `${sealedN} machine-months sealed; each one's parts still hold the rows they were sealed with.`,
     command: sv?.problems.length ? "relic5 seals --verify" : undefined });
   const day = evs.filter(e => Date.now() - Date.parse(e.at) < 86400e3), failed = day.filter(e => e.state === "error");
-  // a failure the same job kind on the same machine has since finished cleanly is recovered, not failing (mba's push
-  // failed at 19:31 on 10-24 and pushed fine every pass after; the card stayed red for 24 h)
-  // a failure is over when the same job ran fine after it: the same verb, for the same month when the message names one
-  // (a recap's "written" never repeats its "no file naming…", so matching whole messages kept a fixed recap red for 24 h)
-  // embed, index, index-vectors and backup work on the whole hub, not on one machine's data: a clean run on any host
-  // recovers them (2026-11-13: white's gb300 embed failed, m5's ANE then embedded everything; the card stayed red)
-  const HUBWIDE = new Set(["embed", "index", "index-vectors", "backup"]);
-  // and so does the month that such a failure names: it is in the path of the file that the index could not read
-  const subject = (e: typeof evs[number]) => HUBWIDE.has(e.verb) ? "" : (e.message ?? "").match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? e.host ?? "";
-  const same = (a: typeof evs[number], b: typeof evs[number]) => a.verb === b.verb && subject(a) === subject(b);
-  const open = failed.filter(f => !day.some(e => e.state === "done" && same(e, f) && Date.parse(e.at) > Date.parse(f.at)));
+  const open = failed.filter(f => !over(f, day));
   out.push({ key: "jobs", title: "Jobs, 24 h", icon: Pulse, level: open.length ? "failed" : evs.length ? "ok" : "unknown",
     big: `${day.length - failed.length}/${day.length}`,
-    text: open.length ? `${open.length} failed; the newest: ${open[0].verb} at ${bkk(open[0].at)}. ${open[0].message ?? ""}` :
-      `Pushes, index runs, embeds and backups all finished${failed.length ? ` (${failed.length} failed, then ran fine again: ${failed[0].verb} at ${bkk(failed[0].at)}, ${failed[0].message ?? failed[0].host ?? ""})` : ""}.${s.jobs.running.length ? ` Running now: ${s.jobs.running.map(j => j.verb).join(", ")}.` : ""}` });
+    text: open.length ? `${open.length} failed; the newest: ${open[0].verb} at ${bkk(open[0].at)}. ${said(open[0])}` :
+      `Pushes, index runs, embeds and backups all finished${failed.length ? ` (${failed.length} failed, then ran fine again: ${failed[0].verb} at ${bkk(failed[0].at)}, ${said(failed[0]) || failed[0].host || ""})` : ""}.${s.jobs.running.length ? ` Running now: ${s.jobs.running.map(j => j.verb).join(", ")}.` : ""}` });
   return out;
 }
 
@@ -490,7 +481,7 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
           <ul className="m-0 list-none p-0">
             {recentJobs.map(e => (
               <li key={e.job} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-t border-line py-3 text-sm">
-                <span className="min-w-0 truncate"><b className={cx("font-semibold", e.state === "error" ? "text-danger" : "text-text")}>{e.verb}</b> <span className="text-muted">· {e.message?.replace(/^machine /, "") ?? e.host}</span></span>
+                <span className="min-w-0 truncate"><b className={cx("font-semibold", e.state === "error" ? "text-danger" : "text-text")}>{e.verb}</b> <span className="text-muted">· {said(e).replace(/^machine /, "") || e.host}</span></span>
                 <span className="text-right text-xs text-muted tabular-nums">{ago(e.at).replace(" ago", "")}</span>
               </li>
             ))}
