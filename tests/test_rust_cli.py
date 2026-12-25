@@ -275,6 +275,9 @@ def test_no_hub_is_built_in(hub, tmp_path):
     assert json.loads(py[1])["mode"]["why"] == json.loads(rs[1])["mode"]["why"] == "no hub is set"
     imp = subprocess.run([RUST, "import"], env=env | {"RELIC5_HUB_SSH": "local", "RELIC5_MACHINE": "box"}, capture_output=True, text=True)
     assert imp.returncode == 2 and imp.stdout == "" and imp.stderr.startswith("relic5 import: no hub is set: "), imp
+    # a store, but no core that reads it: said once, and no hub is promised that is not there
+    r = subprocess.run([RUST, "tail"], env=env | {"RELIC5_CORE": str(tmp_path / "none"), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+    assert r.returncode == 1 and r.stderr.count("relic5-core is not installed here") == 1 and "asking the hub" not in r.stderr, r
 
 
 def test_no_store_tui_and_tail_follow(hub, tmp_path):

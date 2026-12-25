@@ -446,7 +446,8 @@ pub fn call_within(path: &str, params: &[(String, String)], timeout_s: u64) -> R
     }
     if local_first(path) {
         match local(path, params, DEFAULT_WHY.into()) {
-            Err(Fail::Other(m, _)) => eprintln!("{m}\n  asking the hub instead"),   // no core, or one too old: the hub
+            // no core, or one too old: the hub, when there is one
+            Err(Fail::Other(m, _)) if !url().is_empty() => eprintln!("{m}\n  asking the hub instead"),
             r => return r,
         }
     }
