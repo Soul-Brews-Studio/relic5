@@ -26,8 +26,8 @@ month (sealed months never change, the open month streams), with each machine's 
 
 ## Operating Context
 
-- Feed: on each Mac/Linux box `relic-scan` → `relic-extract` → `bin/relic5-push` every 10 min (relic-chain
-  LaunchAgent; RelicFeeder menu-bar app watches). The hub re-indexes after each push.
+- Feed: on each Mac/Linux box `relic5 import` (`relic-scan` → `relic-extract` → `bin/relic5-push`), started by hand or with a
+  click in Ammi, the menu-bar app (docs/TRAY.md). The hub indexes and embeds by itself after each push.
 - Nightly: m5 pulls a backup snapshot and runs a restore test (docs/RESTORE.md).
 - Reached over tailscale (follow-rankine) or loopback, except one public route: the tunnel host answers only `/mcp` and
   `/oauth/*`, behind a hub token or OAuth. Transcripts are sent whole and not redacted; push warns about key-shaped
