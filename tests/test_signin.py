@@ -230,6 +230,14 @@ def test_at_most_64_codes_wait(monkeypatch):
     assert [c[1] for c in codes._codes.values()] == ["new"]   # a dead code takes its token along
 
 
+def test_one_token_cannot_push_out_the_links_of_the_others():
+    codes = signin.Codes()
+    mine = codes.new("secret-m5", "m5")
+    many = [codes.new("secret-mba", "mba") for _ in range(1000)]
+    assert len(codes._codes) == 64 and codes.take(mine) == ("secret-m5", "m5")
+    assert codes.take(many[-1]) and codes.take(many[-63]) and not codes.take(many[-64])
+
+
 # ---- the page: its scripts run against a small stand-in for the browser, no real one ----
 
 STANDIN = r"""

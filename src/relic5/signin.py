@@ -4,6 +4,7 @@ with this Mac" (the menu bar app). Served with no-store and a strict CSP: the in
 
 Codes is the other way in (#475): a program that has a token trades it for a link that signs a browser in, once."""
 import html, re, secrets, threading, time
+from collections import Counter
 from urllib.parse import unquote
 
 from .tokens import sha
@@ -37,8 +38,9 @@ class Codes:
         code, now = CODE + secrets.token_urlsafe(32), time.time()
         with self._lock:
             self._codes = {h: c for h, c in self._codes.items() if c[0] > now}
-            while len(self._codes) >= CODES_MAX:   # the oldest go first
-                self._codes.pop(next(iter(self._codes)))
+            while len(self._codes) >= CODES_MAX:   # the oldest of whoever has the most goes: nobody pushes out the links of the others
+                most = Counter(c[2] for c in self._codes.values()).most_common(1)[0][0]
+                self._codes.pop(next(h for h, c in self._codes.items() if c[2] == most))
             self._codes[sha(code)] = (now + CODE_S, secret, name)
         return code
 
