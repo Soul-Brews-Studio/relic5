@@ -141,8 +141,9 @@ bar app (Swift, `tray/`), `relic5 eval` and `relic5 tui` keep the same rule.
     it in a file, `~/.local/state/relic5/open.html` (0600 in a 0700 folder). For a hub at `http://127.0.0.1` it takes the
     https name that `tailscale serve` gives that hub, because passkeys work only there.
 - `GET /login?t=<token>` stays for old bookmarks. Do not hand it out: a token in an address stays in the browser's history
-  and goes along with every copy of that address. As a link on another site it only opens the sign-in page, for it would
-  replace the session of whoever clicks it.
+  and goes along with every copy of that address. Anybody can write such a link, so a browser that is let in as somebody else
+  keeps that, and from another site only the sign-in page opens (browsers say where a click came from to https and localhost
+  only, not to a plain `http://` name).
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
   the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
   (`tailscale serve`), never on `http://` or an IP.

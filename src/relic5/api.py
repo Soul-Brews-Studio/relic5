@@ -721,15 +721,17 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
 
     @app.get("/login")
     def login(request: Request, t: str = "") -> Response:
-        # t is for old bookmarks. A link on another site (a browser says so, a script says nothing) only gets the page: the token of
-        # whoever wrote it would replace the session of whoever clicks
+        # t is for old bookmarks. But anybody can write such a link, and their token must not replace the session of whoever clicks it. From
+        # another site (a browser says so to https and localhost, a script never) it only gets the page: the cookie does not come along then
         if t and request.headers.get("sec-fetch-site", "none") not in ("none", "same-origin"):
             return signin_page(request, "/", signin.FOREIGN, 403)
-        if not token_door(t):
+        d = token_door(t)
+        if not d:
             if signin.wants_html(request.method, request.url.path, request.headers.get("accept", "")):
                 return signin_page(request, "/", "That is not one of this hub's tokens." if t else "")
             return JSONResponse({"error": "bad token"}, status_code=401)
-        return with_cookie(RedirectResponse("/", status_code=303), request, t)
+        resp = RedirectResponse("/", status_code=303)
+        return with_cookie(resp, request, t) if who(request) in (None, d) else resp   # let in as somebody else: it keeps that, as with a code
 
     CODES = signin.Codes()
 
