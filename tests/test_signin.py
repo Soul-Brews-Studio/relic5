@@ -283,6 +283,14 @@ def test_the_page_follows_a_link(app, T, tmp_path):
         assert run_page(page.text, tmp_path, other) | {"went": ""} == {"said": [], "busy": "", "went": ""}
 
 
+def test_a_token_in_a_link_is_not_followed(app, T, tmp_path):
+    """A code leaves the session of whoever clicks as it is, but a pasted token replaces it. If the page took a link's token for a pasted
+    one, anybody with a token of this hub could put his session over somebody else's."""
+    page = browser(app).get("/login", headers=HTML).text
+    for t in (T.secret, "tok-m5", "r5C_x", "%725c_x", ""):
+        assert run_page(page, tmp_path, f"#c={t}&next=%2F")["said"] == [], t
+
+
 def test_the_page_runs_only_scripts_with_its_nonce(app):
     r = browser(app).get("/login", headers=HTML)
     nonce = re.search(r"script-src 'nonce-([^']+)'", r.headers["content-security-policy"])[1]

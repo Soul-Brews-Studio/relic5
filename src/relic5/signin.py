@@ -66,7 +66,7 @@ def headers(nonce: str) -> dict[str, str]:
 LINK = r"""
 (function () {
   function follow() {
-    if (location.hash.indexOf("#c=") !== 0) return;
+    if (location.hash.indexOf("#c=r5c_") !== 0) return;   // a code, never a token: that would replace the session of whoever clicks
     var got = new URLSearchParams(location.hash.slice(1));
     history.replaceState(null, "", "/login");
     document.documentElement.className = "busy";
