@@ -18,7 +18,7 @@
                                   old relic3 weeks -> relic-scan month files of the sessions no machine holds
   relic5 passkey list | revoke <name>
                                   on the hub: the page's passkeys (passkeys.json, 0600); add one in Settings, Passkeys
-  relic5 tui [--token]            the hub in a terminal: status, live, search (+ show), jobs, queries
+  relic5 tui                      the hub in a terminal: status, live, search (+ show), jobs, queries
   relic5 mcp                      stdio MCP on a Mac: forwards to the hub, embeds semantic queries here;
                                   no hub reachable (or RELIC5_LOCAL=1): reads the local store itself (#311)
   relic5 embed [--probe] [--limit 5000] [--prefix 0,1] [--engine mps]   client: embed missing chunks, ship a shard
@@ -511,7 +511,7 @@ def _main(argv: list[str] | None = None) -> None:
             selfknow.record_size(root)
     elif cmd == "tui":
         from .tui import main as tui
-        tui(_client.need(), _client.token_for(URL) if "--token" in rest else None)
+        tui(_client.need(), _client.token_for(URL))   # --token asked for it once; a hub with closed doors needs it every time
     elif cmd == "mcp":
         from .shim import serve as shim
         shim(URL)

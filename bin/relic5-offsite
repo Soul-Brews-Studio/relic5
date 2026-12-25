@@ -20,6 +20,7 @@ REGION="${RELIC5_S3_REGION:-black-ssd-rustfs}"
 DIRS="${RELIC5_OFFSITE_DIRS:-parts vectors resolve logs attic}"
 STATUS_URL="${RELIC5_HUB_URL:-http://127.0.0.1:8795}/api/status"
 GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks with this machine's token
+[ -x "$GET" ] || GET=relic5-hub-get   # this script was copied out alone: the one on PATH. None there: the counts are not renewed
 DRY=""
 [ "${1:-}" = "-n" ] && DRY="--dryrun"
 [ -r "$KEY" ] || { echo "no key at $KEY" >&2; exit 2; }

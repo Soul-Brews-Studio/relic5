@@ -11,7 +11,7 @@ One step: `<agent> -p <brief>` in ~/relic5-recaps, allowed only the relic5 MCP t
 the month's seal fingerprint; then it is copied to white (~/relic5/recaps/<M>.md, served by the hub) and a "recap" job
 event is logged there. Transcripts never leave the tailnet: the recap is not committed to git.
 """
-import json, os, shutil, subprocess, sys, time, urllib.request
+import json, os, shutil, subprocess, sys, time
 from typing import Any
 
 def _line(env: str, name: str) -> str:
@@ -64,17 +64,12 @@ got from a search hit; under 300 lines. When the file is written, reply with the
 
 
 def get(path: str) -> Any:
-    tok = ""
-    try:   # this machine's token: a bare line, or `<origin> <token>` for this hub (src/relic5/client.py)
-        for ln in open(os.path.expanduser(os.environ.get("RELIC5_TOKEN_FILE", "~/.config/relic5/token"))).read().splitlines():
-            p = ln.split()
-            if p and not p[0].startswith("#") and (len(p) == 1 or HUB.startswith(p[0].rstrip("/"))):
-                tok = p[-1]
-    except OSError:
-        pass
-    req = urllib.request.Request(HUB + path, headers={"Authorization": f"Bearer {tok}"} if tok else {})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+    # with this machine's token for that hub, by the one rule for it (#465): a bare token is the hub's in hub-url only
+    r = subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "relic5-hub-get"), "-fsS", "-m", "60", HUB.rstrip("/") + path],
+                       stdout=subprocess.PIPE)
+    if r.returncode:   # why is on stderr: curl's words, and the token line that is missing
+        sys.exit("relic5-month-recap: the hub did not answer")
+    return json.loads(r.stdout)
 
 
 def has_recap(month: str) -> bool:

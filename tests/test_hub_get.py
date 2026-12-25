@@ -10,7 +10,8 @@ BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 GET = os.path.join(BIN, "relic5-hub-get")
 RULE = {"phrase": "p", "key": "p", "line": "l", "triple": {"contradicted": 0, "flagged": 0}, "retired": {}, "retired_by": {}, "restatements": [],
         "reachability": {"carried_now": [], "global": [], "note": "the end"}, "contradictions": [], "digs": []}
-STATUS = {"code": {"version": "1"}, "rows": {"text": 5}, "months": {"total": 1, "sealed": 0, "open": 1}, "jobs": {"running": []}}
+STATUS = {"code": {"version": "1"}, "rows": {"text": 5}, "months": {"total": 1, "sealed": 0, "open": 1}, "jobs": {"running": []},
+          "seal_days": [{"month": "2026-09", "state": "reconciled", "fingerprint": "f1", "reconciled_at": "2026-10-02"}]}
 
 
 class Hub(http.server.BaseHTTPRequestHandler):
@@ -171,6 +172,32 @@ def test_offsite_sends_the_counts_or_says_that_it_did_not(hub, machine):
     assert r.returncode == 0 and r.stderr == "" and json.loads((tmp / "sent").read_text()) == STATUS and "NOT" not in last()["message"]
 
 
+def test_offsite_copied_out_alone_takes_the_helper_on_path(hub, machine):
+    """It does not stop without the helper, as the others do: the data is what counts, and the job says what it lacks."""
+    run, conf, tmp = machine
+    (tmp / "root/logs").mkdir(parents=True), (tmp / "key").write_text("a\nb\n"), (tmp / "alone").mkdir()
+    (tmp / "bin/aws").write_text("#!/bin/sh\n"), (tmp / "bin/aws").chmod(0o755)
+    (conf / "token").write_text(f"{hub.url} sesame\n")
+    alone = shutil.copy(os.path.join(BIN, "relic5-offsite"), tmp / "alone")
+    env = {"RELIC5_ROOT": str(tmp / "root"), "RELIC5_S3_KEY": str(tmp / "key"), "RELIC5_HUB_URL": hub.url, "PATH": f"{tmp}/bin:/usr/bin:/bin"}
+    r = run(alone, **env)
+    assert r.returncode == 0 and "NOT renewed" in (tmp / "root/logs/jobs.jsonl").read_text() and not hub.seen
+    shutil.copy(GET, tmp / "bin")
+    r = run(alone, **env)
+    assert r.returncode == 0 and r.stderr == "" and hub.seen == ["Bearer sesame"]
+
+
+def test_month_recap_asks_with_this_hubs_token_only(hub, machine):
+    run, conf, _ = machine
+    (conf / "hub-url").write_text("http://hub.example:8795\n"), (conf / "token").write_text("sesame\n"), (conf / "hub-ssh").write_text("me@hub.invalid\n")
+    r = run("relic5-month-recap", "-n", "2026-09", RELIC5_HUB_URL=hub.url)
+    assert hub.seen == [None]   # the bare one is hub.example's
+    assert (r.returncode, "401" in r.stderr) == ((1, True) if hub.closed else (0, False)), r.stderr
+    (conf / "hub-url").write_text(hub.url + "\n")
+    r = run("relic5-month-recap", "-n", "2026-09")
+    assert r.returncode == 0 and "fingerprint f1" in r.stdout and hub.seen[-1] == "Bearer sesame", r.stderr
+
+
 def test_backup_keeps_the_token_off_the_command_line(hub, machine):
     run, conf, tmp = machine
     (tmp / "there/relic5/parts").mkdir(parents=True), (tmp / "there/.config/relic5").mkdir(parents=True)
@@ -208,6 +235,24 @@ def test_eval_asks_with_this_hubs_token(hub, tmp_path, monkeypatch):
     assert evaluate.run(str(spec), url=hub.url + "/")["passed"] == 1
     assert evaluate._post(hub.url, "x", [0.0], 1) == [{"session_uuid": "s1"}]
     assert hub.seen == ["Bearer sesame"] * 2
+
+
+def test_eval_leaves_the_token_behind_when_a_hub_sends_us_on(hub, tmp_path, monkeypatch):
+    class Moved(Hub):
+        def do_GET(self):
+            self.server.seen.append(self.headers.get("Authorization"))
+            self.send_response(302)
+            self.send_header("location", hub.url + self.path)
+            self.send_header("content-length", "0")
+            self.end_headers()
+    old = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Moved)
+    old.seen, hub.closed, url = [], False, f"http://127.0.0.1:{old.server_address[1]}"
+    threading.Thread(target=old.serve_forever, daemon=True).start()
+    (tmp_path / "token").write_text(f"{url} sesame\n")
+    monkeypatch.setenv("RELIC5_TOKEN_FILE", str(tmp_path / "token"))
+    assert evaluate.ask(url + "/api/status") == STATUS
+    old.shutdown()
+    assert old.seen == ["Bearer sesame"] and hub.seen == [None]
 
 
 def test_compare_asks_relic5_with_its_token_and_relic4_without(hub, tmp_path, monkeypatch):
