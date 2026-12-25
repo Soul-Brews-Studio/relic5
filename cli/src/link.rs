@@ -212,7 +212,8 @@ fn public(why: &Why) -> String {
     let rc = if rc.is_empty() { rc } else { format!(" (exit code {rc})") };
     let known = [("skip list", "the skip list there stopped it"), ("push later", "another import runs there"), ("another relic-extract run", "another import runs there"),
         ("permission denied (", "the hub does not take its ssh key"), ("host key", "its ssh does not know the hub"), ("ssh: ", "no ssh connection to the hub"),
-        ("unexplained error (code 255)", "its ssh connection to the hub broke off"), ("no hub ssh target", "it does not know where to send (hub-ssh)"), ("no space left", "a disk is full")];
+        ("unexplained error (code 255)", "its ssh connection to the hub broke off"), ("unexpected end of file", "its ssh connection to the hub broke off"),   // GNU rsync, and a Mac's own
+        ("no hub ssh target", "it does not know where to send (hub-ssh)"), ("no space left", "a disk is full")];
     let reason = known.into_iter().find(|(words, _)| low.contains(words)).map_or("link-import.log and relic-chain.log there say why", |(_, r)| r);
     format!("{step} failed{rc}: {reason}")
 }
@@ -730,6 +731,7 @@ mod tests {
             ("relic5 import: no hub ssh target. Write it to /Users/x/.config/relic5/hub-ssh", "the import failed: it does not know where to send (hub-ssh)"),
             ("push failed: rc=1 0.3s cannot reach x@m6: Host key verification failed.", "push failed (exit code 1): its ssh does not know the hub"),
             ("push failed: rc=12 9s rsync error: unexplained error (code 255) at io.c(232) [sender=3.4.1]", "push failed (exit code 12): its ssh connection to the hub broke off"),
+            ("push failed: rc=1 0.7s rsync(57619): error: unexpected end of file", "push failed (exit code 1): its ssh connection to the hub broke off"),
             ("push failed: rc=75 0.1s relic-extract is running; push later", "push failed (exit code 75): another import runs there"),
             ("extract failed: rc=1 0.1s another relic-extract run holds /Users/x/.relic-extract/.lock", "extract failed (exit code 1): another import runs there"),
             ("thread 'main' panicked at /Users/x/a.rs", "the import failed: link-import.log and relic-chain.log there say why"),
