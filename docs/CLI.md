@@ -130,7 +130,8 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
     it in a file, `~/.local/state/relic5/open.html` (0600 in a 0700 folder). For a hub at `http://127.0.0.1` it takes the
     https name that `tailscale serve` gives that hub, because passkeys work only there.
 - `GET /login?t=<token>` stays for old bookmarks. Do not hand it out: a token in an address stays in the browser's history
-  and goes along with every copy of that address.
+  and goes along with every copy of that address. As a link on another site it only opens the sign-in page, for it would
+  replace the session of whoever clicks it.
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
   the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
   (`tailscale serve`), never on `http://` or an IP.

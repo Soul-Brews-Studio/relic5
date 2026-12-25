@@ -14,6 +14,7 @@ _SAFE = re.compile(f"/{_OK}(#{_OK})?")
 _CONTROL = re.compile(r"%([01][0-9a-fA-F]|7[fF])")
 CODE, CODE_S, CODES_MAX = "r5c_", 120, 64
 USED = "That link was used already or is older than 2 minutes. Open relic5 again from the app or with `relic5 open`."
+FOREIGN = "That sign-in did not come from this hub's own page. Enter the token here."
 
 
 def safe_next(nxt: str | None) -> str:

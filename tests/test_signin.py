@@ -182,6 +182,14 @@ def test_a_page_of_another_site_cannot_post_a_code(app, T):
     assert enter(c, code).status_code == 303   # it was not even looked at
 
 
+def test_a_link_on_another_site_cannot_bring_a_token(app, T):
+    """The old address with a token in it: from there it would put its owner's session over the one of whoever clicks. A bookmark still works."""
+    for site, status in ((None, 303), ("none", 303), ("same-origin", 303), ("same-site", 403), ("cross-site", 403)):
+        r = browser(app).get("/login", params={"t": T.secret}, headers=HTML | ({"Sec-Fetch-Site": site} if site else {}))
+        assert (r.status_code, "set-cookie" in r.headers) == (status, status == 303), site
+    assert browser(app).get("/login", headers=HTML | {"Sec-Fetch-Site": "cross-site"}).status_code == 401   # the page itself, for the link of `relic5 open`
+
+
 @pytest.mark.parametrize("path", ["/", "/#tab=search&q=coral%20budget", "/#/search?q=hub", "/r/2026-12/abc?at=3", "/r/relic5://2026-12/abc%233",
                                   "/#", "/#tab=search&q=%E0%B9%84%E0%B8%97%E0%B8%A2", "/" + "a" * 1999])
 def test_next_may_carry_a_fragment(path):
