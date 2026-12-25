@@ -26,7 +26,7 @@ uv run relic5 serve  --root ~/relic5          # optional: web pages and MCP on h
 ```
 
 `--local` (or `RELIC5_LOCAL=1`) reads the store directly and never calls a hub, so nothing leaves the machine. Without
-it, and without a store at the root, a client asks the default hub URL below, which is the owner's and will refuse you.
+it, and without a store at the root, a client asks the hub you name; none is built in, and with none it stops and says so.
 Set `RELIC5_URL=http://127.0.0.1:8795`, or write that line to `~/.config/relic5/hub-url`, once.
 
 ## Settings whose default is the owner's
@@ -36,7 +36,7 @@ when that code path runs.
 
 | setting | used by | default | set it to |
 |---|---|---|---|
-| `RELIC5_URL`, or the first line of `~/.config/relic5/hub-url` | every client command, `relic5 mcp`, `just status` | the owner's hub | `http://127.0.0.1:8795` or your hub's URL |
+| `RELIC5_URL`, or the first line of `~/.config/relic5/hub-url` | every client command, `relic5 mcp`, `just status` | none: a store on this machine answers, else the command stops and says so | `http://127.0.0.1:8795` or your hub's URL |
 | `RELIC5_HOST` | `relic5 serve`, the Docker image, `compose.yaml`, the systemd unit | `127.0.0.1` (compose and the unit add the owner's tailnet address) | the addresses to listen on, comma-separated |
 | `RELIC5_HUB_SSH`, or the first line of `~/.config/relic5/hub-ssh` | `bin/relic5-push`, `relic5 import` (push and index), `bin/relic5-backup`, `bin/relic5-month-recap`, `relic5 embed` (shipping shards) | none: with neither set these stop and say so | `you@your-hub`; `local` on the hub itself (a target that names this machine is treated as `local`: no ssh, index here) |
 | `RELIC5_HUB_ROOT` | `relic5 import relic3` | the owner's store path | the store's path on the hub |
@@ -60,7 +60,8 @@ Loopback does not say which account is calling, and the tailnet names the login 
 person at it. With the doors closed:
 
 - Every machine needs a token, the hub's own included. On the hub: `relic5 token new <name>`; on the machine: a line
-  `<hub url> <token>` in `~/.config/relic5/token` (0600).
+  `<hub url> <token>` in `~/.config/relic5/token` (0600). `bin/relic5-offsite` and `bin/relic5-mirror` ask the hub on its
+  own loopback, so the hub needs a line for `http://127.0.0.1:8795` too, and so does a mirror with closed doors.
 - A browser signs in once with a token, then adds a passkey (Settings, Passkeys).
 - Tokens, OAuth clients and the memory limit are changed on the hub's command line only (`relic5 token …`): their pages
   refuse a caller who came in with a token or a passkey.
@@ -92,7 +93,8 @@ just mirror-stop mini
 - **Who gets in.** The mirror opens loopback and its own tailnet address. The tokenless doors are the mirror's own:
   its loopback and the tailnet nodes of the mirror's own login. Every other machine needs a token made on the
   mirror, including the hub when it is shared in from another tailnet. `mirror-sync` copies no tokens (they live
-  outside the store), and `mirror-status` asks each hub on its own loopback, so it needs none.
+  outside the store). `mirror-status` asks each hub on its own loopback, with the token that machine's own token file has
+  for `http://127.0.0.1:8795`: none is needed while the doors are open, and none goes from one machine to the other.
   To let the hub's own tokens work on the mirror, start it with
   `RELIC5_MIRROR_TOKENS=<folder with the hub's tokens.json> just mirror-serve mini`: the token files are copied
   (0600, never shown) and the mirror reads them.
@@ -117,14 +119,14 @@ just hub-switch you@new-hub apply    # write both files; the old ones are kept a
 ```
 
 It refuses to apply while the new hub does not answer, holds no `parts/<this machine>`, or turns this machine away.
-The token file is not touched: when the new hub holds the old one's tokens, a bare token keeps working, and a line
-`<old hub url> <token>` needs a second line with the new address first. Run it on every machine that pushes; on the new
-hub itself `hub-ssh` becomes `local`.
+When the new hub holds the old one's tokens, a bare token keeps working, and a line `<old hub url> <token>` needs a second
+line with the new address first. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`.
 
-A session that is open keeps the old address until it reconnects (`/mcp`). A bare token goes to the hub in `hub-url` only,
-so after the switch such a session gets a 401 from the old hub: give the old address a line of its own too, before `apply`.
+A session that is open keeps the old address until it reconnects (`/mcp`), and a bare token goes to the hub in `hub-url`
+only. So `apply` also adds the line `<old hub url> <the bare token>` to the token file, unless the old address has one
+(2026-12-25: without it every open session got a 401 from the old hub). The dry run says when it would.
 
 ## Not done yet
 
-The defaults above are not neutral: a fresh clone that runs a client with no settings calls the owner's hub and gets
-a 403. Changing the defaults moves every machine the owner runs, so it is his decision, tracked in #286.
+Some defaults above are still the owner's (the object store, `RELIC5_HUB_ROOT`). Changing them moves every machine the
+owner runs, so it is his decision, tracked in #286. The hub's address is no longer one of them (#466).

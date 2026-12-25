@@ -15,6 +15,7 @@ When (the CLI's read commands):
   otherwise                                        the hub; embedded when it cannot be reached (refused, timed out,
                                                    no token file) AND a store exists at the root
   neither                                          the hub's error, with the commands that fix it
+  no hub is set (#466)                             embedded; without a store: what to write into hub-url
 `relic5 mcp` keeps the hub first: semantic search and the trace records it writes are the hub's.
 
 Root: --root, else RELIC5_ROOT, else storage.json's root (the hub's own choice, mirror.py), else ~/relic5.

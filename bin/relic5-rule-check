@@ -21,8 +21,10 @@ RETIRED="${RETIRED-wireguard=2026-10-22,wg0=2026-10-22,wg1=2026-10-22,wg-quick=2
 case "${RELIC5_HUB:-}" in http://*|https://*) HUB=$RELIC5_HUB;; *) HUB="";; esac
 HUB="${HUB:-${RELIC5_URL:-$(head -1 "${RELIC5_HUB_URL_FILE:-$HOME/.config/relic5/hub-url}" 2>/dev/null || true)}}"
 [ -n "$HUB" ] || { echo "relic5 rule check: no hub. Set RELIC5_HUB=http://<hub>:8795 (or write it to ~/.config/relic5/hub-url)" >&2; exit 2; }
-curl -fsS -G "$HUB/api/rule" --data-urlencode "phrase=$PHRASE" --data-urlencode "forbids=$FORBIDS" --data-urlencode "retired=$RETIRED" \
-  --data-urlencode "rule=${RULE:-}" --data-urlencode "window=${WINDOW:-90}" > "${TMPDIR:-/tmp}/relic5-rule.$$.json"
+GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks with this machine's token
+[ -x "$GET" ] || GET=$(command -v relic5-hub-get) || { echo "relic5 rule check: relic5-hub-get is missing: put it beside this script (both are in relic5's bin/)" >&2; exit 2; }
+"$GET" -fsS -G --data-urlencode "phrase=$PHRASE" --data-urlencode "forbids=$FORBIDS" --data-urlencode "retired=$RETIRED" \
+  --data-urlencode "rule=${RULE:-}" --data-urlencode "window=${WINDOW:-90}" "${HUB%/}/api/rule" > "${TMPDIR:-/tmp}/relic5-rule.$$.json"
 python3 - "${TMPDIR:-/tmp}/relic5-rule.$$.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1]))

@@ -20,7 +20,7 @@
                                   old relic3 weeks -> relic-scan month files of the sessions no machine holds
   relic5 passkey list | revoke <name>
                                   on the hub: the page's passkeys (passkeys.json, 0600); add one in Settings, Passkeys
-  relic5 tui [--token]            the hub in a terminal: status, live, search (+ show), jobs, queries
+  relic5 tui                      the hub in a terminal: status, live, search (+ show), jobs, queries
   relic5 mcp                      stdio MCP on a Mac: forwards to the hub, embeds semantic queries here;
                                   no hub reachable (or RELIC5_LOCAL=1): reads the local store itself (#311)
   relic5 embed [--probe] [--limit 5000] [--prefix 0,1] [--engine mps]   client: embed missing chunks, ship a shard
@@ -67,7 +67,7 @@
                                   and where it runs; --fix runs this machine's own (import, index, embed, backup)
   relic5 engine [py|rs|default]   the engine a no-hub search uses; switch it (rs: a `just cli --engine rs` build)
 
-Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795),
+Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url; no other hub is built in),
 RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
 hub; a hub with no token line gets none, which loopback and the owner's tailnet need none of).
 No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic5) the read commands read it directly
@@ -189,6 +189,10 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
         return _local(path, params, "RELIC5_LOCAL=1")
     if local.local_first(path):
         return _local(path, params, local.DEFAULT_WHY)
+    if not URL:   # #466: nobody to ask, so a store here answers, also for status, context and --hub
+        if local.has_store():
+            return _local(path, params, "no hub is set")
+        raise _client.NoHub
     import io
     # asked by default (no --hub, no RELIC5_URL), so a store here may answer when the hub does not
     elsewhere = not local.hub_forced() and "RELIC5_URL" not in os.environ and local.hub_elsewhere() and local.has_store()
@@ -196,9 +200,8 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
         no = local.hub_connects(URL)
         if no:
             return _local(path, params, f"hub unreachable ({URL}): {no}")
-    tok = _client.token_for(URL)   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     url = URL.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
+    req = _client.bearer(urllib.request.Request(url))   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             out: Json = json.load(r)
@@ -285,6 +288,9 @@ def _context(rest: list[str], as_json: bool) -> None:
     except urllib.error.HTTPError as ex:
         print(f"relic5 context: the hub answered {ex.code}", file=sys.stderr)
         return
+    except _client.NoHub as ex:
+        print(f"relic5 context: {str(ex).splitlines()[0]}", file=sys.stderr)
+        return
     except (OSError, ValueError) as ex:   # URLError, a timeout, a reset, an answer that is not JSON
         print(f"relic5 context: hub unreachable ({URL}): {getattr(ex, 'reason', ex)}", file=sys.stderr)
         return
@@ -363,6 +369,9 @@ def main(argv: list[str] | None = None) -> None:
         hint = "" if str(ex.url).startswith("/") else _client.error_hint(ex.code, full, URL)   # a path: the store answered
         print(f"relic5: {ex.code} {full[:300]}" + (f"\n{hint}" if hint else ""), file=sys.stderr)
         sys.exit(EXIT_USAGE if ex.code in (400, 404) else EXIT_ERROR)
+    except _client.NoHub as ex:
+        print(f"relic5: {ex}", file=sys.stderr)
+        sys.exit(EXIT_ERROR)
     except urllib.error.URLError as ex:
         from . import local
         print(f"relic5: hub unreachable ({URL}): {ex.reason}\n{local.fix_hint(URL)}", file=sys.stderr)
@@ -503,7 +512,7 @@ def _main(argv: list[str] | None = None) -> None:
             selfknow.record_size(root)
     elif cmd == "tui":
         from .tui import main as tui
-        tui(URL, _client.token_for(URL) if "--token" in rest else None)
+        tui(_client.need(), _client.token_for(URL))   # --token asked for it once; a hub with closed doors needs it every time
     elif cmd == "mcp":
         from .shim import serve as shim
         shim(URL)
@@ -755,14 +764,13 @@ def _main(argv: list[str] | None = None) -> None:
                 print(f"  read {x['day']} {x['model']}: {x.get('focus')}")
     elif cmd == "duck-mem":   # #306: no token on purpose, so only a tokenless door (this box, Nat's tailnet) may change it
         rest2 = [x for x in rest if x != "--no-save"]
-        url = URL.rstrip("/") + "/api/duck-mem"
+        url = _client.need().rstrip("/") + "/api/duck-mem"
         if rest2:
             body = json.dumps({"memory_limit": rest2[0], "persist": "--no-save" not in rest}).encode()
             req = urllib.request.Request(url, data=body, method="POST",
                                          headers={"Content-Type": "application/json", "X-Relic5-Request": "1"})
         else:
-            tok = _client.token_for(URL) or ""
-            req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
+            req = _client.bearer(urllib.request.Request(url))
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 r = json.load(resp)

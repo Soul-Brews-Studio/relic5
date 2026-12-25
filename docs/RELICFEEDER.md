@@ -26,6 +26,10 @@ until the app has worked for a day, then that job is unloaded (asked first).
 
 ## What the panel shows (all from the hub, no local guesses)
 
+It asks with this Mac's token for that hub (`~/.config/relic5/token`, the rule of docs/CLI.md "Hub address and tokens"),
+so it works with closed doors too; a refusal names the line that is missing. The hub is the one `RELIC5_URL` or
+`~/.config/relic5/hub-url` names; with neither the panel says so, and asks nobody.
+
 - This machine's row of `relic_status` freshness: newest row, behind now, last push, and the last SYNC line (OK / MISMATCH).
 - The hub's warnings (none / disk / version / sync).
 - The last 5 jobs of this machine from `/api/log` (push, index, embed), with rc.
@@ -36,7 +40,7 @@ until the app has worked for a day, then that job is unloaded (asked first).
   `typical_total_s`; "about M:SS left". When idle: how long the last pass took and when the next one starts.
 - The menu-bar icon turns while a pass runs and shows the time left next to it. When the pass ends it shows ✓ (SYNC OK)
   or ✗ (MISMATCH) for 8 seconds, and the panel shows the SYNC line for those 8 seconds too.
-- Buttons: "Run now" (one chain pass), "Open hub UI" (http://white.follow-rankine.ts.net:8795/), "Open log".
+- Buttons: "Run now" (one chain pass), "Open hub UI" (that hub's page), "Open log".
 
 ## The loop
 

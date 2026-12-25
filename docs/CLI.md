@@ -70,6 +70,9 @@ How the client picks:
 - `relic5 mcp` keeps the hub first: semantic search and the trace records (`relic_found`, tags) are the hub's.
 - The local store is only as fresh as this machine's last `relic5 index`; the hub has every machine's pushes as they
   land. `--hub` when you need the newest.
+- **No hub is set** (no `RELIC5_URL`, no `hub-url` file, #466): a store here answers, also for `status`, `context` and
+  `--hub`, and stderr says `no hub is set`. No store either: exit 1, with the file to write and an example line.
+  `relic5 context` stays at exit 0 with one line, as for a hub that is down.
 - Neither: the hub's error, followed by the commands that fix it (`relic5 serve --root …`, `export RELIC5_LOCAL=1`,
   `export RELIC5_URL=…`).
 - `relic5 status` starts with `"mode": {"used": "hub" | "local", "why": …, "url" | "root": …, "engine": "rs" | "py"}`.
@@ -104,11 +107,17 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
 
 | | |
 |---|---|
-| **Which hub** | `RELIC5_URL`, else the first line of `~/.config/relic5/hub-url` (`RELIC5_HUB_URL_FILE`), else `http://m5.follow-rankine.ts.net:8795`. The main hub is **m6** since 2026-12-25: `https://m6.follow-rankine.ts.net:8796`, HTTPS through `tailscale serve`, a token on every request (it runs with `RELIC5_DOORS=token`); `just hub-switch nat@m6.follow-rankine.ts.net apply` writes `hub-url` and `hub-ssh`. The built-in m5 address is only a read-only fallback. Before that: white until 2026-11-13 (its old port answers 403 "switched to m5", and the client prints the `export RELIC5_URL=…` that fixes it), then m5, and from 2026-12-18 ARRA's Mac mini, which notes of that week call m6 |
-| **Which token** | `~/.config/relic5/token` holds `<origin> <token>` lines and/or one bare token. A bare token goes to the default hub only; any other hub gets only its own line. No line: the request goes out with **no** `Authorization`, which the tokenless doors (loopback, the owner's tailnet) accept. A 401 prints the line to add |
+| **Which hub** | `RELIC5_URL`, else the first line of `~/.config/relic5/hub-url` (`RELIC5_HUB_URL_FILE`). **No other hub is built in** (#466): with neither, a store here answers or the command stops and says what to write. Until 2026-12-25 it was m5's address, whose old store answered without a word about its age. The main hub is **m6** since 2026-12-25: `https://m6.follow-rankine.ts.net:8796`, HTTPS through `tailscale serve`, a token on every request (it runs with `RELIC5_DOORS=token`); `just hub-switch nat@m6.follow-rankine.ts.net apply` writes `hub-url` and `hub-ssh`. Before that: white until 2026-11-13 (its old port answers 403 "switched to m5", and the client prints the `export RELIC5_URL=…` that fixes it), then m5, and from 2026-12-18 ARRA's Mac mini, which notes of that week call m6 |
+| **Which token** | `~/.config/relic5/token` holds `<origin> <token>` lines and/or one bare token. A bare token goes to the default hub only (the one in `hub-url`; no file: to nobody); any other hub gets only its own line. No line: the request goes out with **no** `Authorization`, which the tokenless doors (loopback, the owner's tailnet) accept. A 401 prints the line to add |
 | **An answer that is not relic5's** | a proxy, a captive portal, the moved hub's stub (not a JSON `error`/`detail` body): read the local store when one is here (`mode.why`: `hub answered 403 (not relic5): read the local store`), else the hint. `status` asked first by default and refused with 401/403 reads the store too. A real hub error (400, 404, a JSON 401) is never re-asked locally |
 
 `bin/relic5-mcp-headers` follows the same file: the bare token, or the line for `RELIC5_MCP_ORIGIN`, or no header.
+
+The shell scripts and the justfile ask the hub through **`bin/relic5-hub-get`** (#465): curl with this machine's token, by
+the rule above. The header goes in on stdin, since every account of a machine can read a command line in `ps`.
+`relic5-rule-check`, `relic5-offsite`, `relic5-mirror`, `relic5-backup`, `relic5-month-recap`, `relic5-hub-to`, `just status`
+and `just web-dev` use it; copy it along when you copy one of them out of `bin/`. By hand: `bin/relic5-hub-get -fsS /api/status`. The feeder
+(Swift), `relic5 eval` and `relic5 tui` keep the same rule.
 
 ### Signing in from a browser
 
@@ -247,7 +256,7 @@ the agent on that machine runs them.
 
 ## Same as before, on purpose
 
-- **Settings:** `RELIC5_URL` (default: `~/.config/relic5/hub-url`, else the hub on m5), `RELIC5_TOKEN_FILE` (default
+- **Settings:** `RELIC5_URL` (default: `~/.config/relic5/hub-url`; no other), `RELIC5_TOKEN_FILE` (default
   `~/.config/relic5/token`), and for `import` `~/.config/relic5/machine` or `RELIC5_MACHINE`, and the sessions that stay
   at home, `~/.config/relic5/skip-sessions` (docs/IMPORT.md). See "Hub address and tokens" below.
 - **Flags:** parsed the way `cli.py`'s `_opt` does (first occurrence, value after it; `--json` anywhere).
