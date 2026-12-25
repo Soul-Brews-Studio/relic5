@@ -60,7 +60,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // one short number at most: how long it runs, or how many things wait
         var words = ""
         if let w = s.work {
-            if let share = w.share { words = "\(Int(share * 100))%" } else if let t = w.since.map({ Date().timeIntervalSince($0) }), t >= 60 { words = "\(Int(t / 60))m" }
+            if let share = w.share { words = "\(Int(share * 100))%" } else if let t = s.busySince.map({ Date().timeIntervalSince($0) }), t >= 60 { words = "\(Int(t / 60))m" }
         } else if s.needs.count > 1 { words = "\(s.needs.count)" }
         if shown == nil || shown! != (sign, words) {
             shown = (sign, words)
@@ -95,10 +95,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add("Open relic5 in the browser", #selector(openWeb), enabled: model.web != nil)
         add("Import this Mac", #selector(importHere), enabled: !model.task.isRunning)
-        if !model.scene.linked.isEmpty { add("Sync all machines", #selector(syncAll), enabled: !model.task.isRunning) }
+        if model.scene.canCall { add("Sync all machines", #selector(syncAll), enabled: !model.task.isRunning) }
         m.addItem(.separator())
         add("Popup while the hub works", #selector(flipPopup), on: model.settings.popup)
-        add(hotkeyFree ? "Open with ⌥⌘K from anywhere" : "Open with ⌥⌘K (another app has it)", #selector(flipHotkey), on: model.settings.hotkey && hotkeyFree)
+        add(hotkeyFree ? "Open with ⌥⌘K from anywhere" : "Open with ⌥⌘K (the system does not allow it)", #selector(flipHotkey), on: model.settings.hotkey && hotkeyFree)
         if !model.scene.isHub { add("The hub may ask this Mac to import", #selector(flipLink), on: model.settings.link, tip: linkState) }
         add("Open at login", #selector(flipLogin), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())

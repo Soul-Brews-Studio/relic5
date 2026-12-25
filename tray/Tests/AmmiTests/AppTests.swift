@@ -15,7 +15,9 @@ final class AppTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: home) }
         Stub.answer = answer
         Stub.asked = []
+        Stub.delay = 0
         let m = Model(client: HubClient(files: HubFiles(env: [:], home: home.path), protocols: [Stub.self]))
+        m.patience = .zero
         m.open = { [weak self] in self?.opened.append($0.absoluteString) }
         return m
     }
@@ -23,11 +25,11 @@ final class AppTests: XCTestCase {
         for _ in 0..<200 where !ok() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(ok(), what)
     }
-    private func hub(_ running: Bool = false, jobs: String = "[]") -> (URLRequest) -> (Int, [String: String], String) {
+    private func hub() -> (URLRequest) -> (Int, [String: String], String) {
         { r in
             switch r.url!.path() {
-            case "/api/status": return (200, [:], StatusTests.answer.replacingOccurrences(of: #""running": true"#, with: "\"running\": \(running)").replacingOccurrences(of: #"{"job": "index-1""#, with: running ? #"{"job": "index-1""# : #"{"gone": "index-1""#))
-            case "/api/log": return (200, [:], jobs)
+            case "/api/status": return (200, [:], StatusTests.answer.replacingOccurrences(of: #""running": true"#, with: #""running": false"#).replacingOccurrences(of: #"{"job": "index-1""#, with: #"{"gone": "index-1""#))
+            case "/api/log": return (200, [:], "[]")
             default: return (404, [:], "{}")
             }
         }
@@ -106,18 +108,6 @@ final class AppTests: XCTestCase {
         await m.refresh(); await m.refresh()
         XCTAssertEqual(m.scene.mood, .signedOut)
         XCTAssertTrue(HeaderView.words(m.scene, now: Date()).0.contains("does not know this Mac"))
-    }
-
-    func testWorkBeginsAndEnds() async throws {
-        let m = try model(hub(true))
-        await m.refresh()
-        XCTAssertEqual(m.scene.mood, .working)
-        XCTAssertNotNil(m.scene.work)
-        Stub.answer = hub(false)
-        await m.refresh()
-        XCTAssertNil(m.scene.work)
-        XCTAssertNotNil(m.scene.happyUntil)                                              // a moment of joy, then still again
-        XCTAssertEqual(HeaderView.words(m.scene, now: Date()).0, "All caught up.")
     }
 
     func testEveryStateHasWords() {

@@ -7,7 +7,7 @@ final class HotKey {
     private let action: @MainActor () -> Void
     init(_ action: @escaping @MainActor () -> Void) { self.action = action }
 
-    /// false when another app has it
+    /// false when the system does not give it. That another app has it too says nobody: then both hear it
     @discardableResult
     func set(_ on: Bool) -> Bool {
         if !on { if let key { UnregisterEventHotKey(key) }; key = nil; return true }

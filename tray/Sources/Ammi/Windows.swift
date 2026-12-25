@@ -16,9 +16,15 @@ final class KeyPanel: NSPanel {
         super.sendEvent(e)
     }
 
-    /// Copy, paste and undo: the app in front owns the menu bar, so these keys find no menu of ours.
+    /// Copy, paste and undo: the app in front owns the menu bar, so these keys find no menu of ours. With ⌘ held a Thai keyboard sends
+    /// the Latin letter in `characters` only.
+    static func edit(_ e: NSEvent) -> Selector? {
+        guard e.modifierFlags.intersection([.command, .option, .control]) == .command else { return nil }
+        return edits[e.characters?.lowercased() ?? ""] ?? edits[e.charactersIgnoringModifiers?.lowercased() ?? ""]
+    }
+
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
-        if e.modifierFlags.intersection([.command, .option, .control]) == .command, let action = Self.edits[e.charactersIgnoringModifiers?.lowercased() ?? ""] {
+        if let action = Self.edit(e) {
             let redo = e.modifierFlags.contains(.shift) && action == Selector(("undo:"))
             if NSApp.sendAction(redo ? Selector(("redo:")) : action, to: nil, from: self) { return true }
         }
@@ -34,7 +40,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var panel: KeyPanel?
     private var host: NSHostingController<PanelView>?
     private var outside: Any?
-    private var closedAt = Date.distantPast
+    private var closedAt: ContinuousClock.Instant?      // no Date: that one can be set back
     private var size = CGSize(width: Size.panel, height: 420)
     var sign: () -> (CGRect, NSScreen)? = { nil }        // where the sign in the menu bar is
     var onToggle: (Bool) -> Void = { _ in }
@@ -45,17 +51,17 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     /// A click on the sign while the panel is open takes the keyboard from it first, which closes it: that same click must not open
     /// it again.
-    func toggle() { if isOpen { close() } else if Date().timeIntervalSince(closedAt) > 0.25 { open() } }
+    func toggle() { if isOpen { close() } else if closedAt.map({ $0.duration(to: .now) > .milliseconds(250) }) ?? true { open() } }
 
     func open() {
-        let p = panel ?? make()
-        panel = p
+        let p = build()
         model.panelOpen = true
         if let screen = sign()?.1 { model.room = screen.visibleFrame.height - 14 }
         if let host { size = host.sizeThatFits(in: CGSize(width: Size.panel, height: 10_000)) }     // or it would jump right after it opens
         place()
         p.makeKeyAndOrderFront(nil)
         model.finder.focus += 1
+        DispatchQueue.main.async { [weak self] in self?.selectAll() }
         onToggle(true)
         outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in Task { @MainActor in self?.close("a click elsewhere") } }
     }
@@ -63,7 +69,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     func close(_ why: String = "asked") {
         guard isOpen else { return }
         logger.debug("panel closed: \(why, privacy: .public)")
-        closedAt = Date()
+        closedAt = .now
         panel?.orderOut(nil)
         model.panelOpen = false
         outside.map(NSEvent.removeMonitor)
@@ -71,9 +77,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         onToggle(false)
     }
 
+    /// The words from before stay, selected: the first letter takes their place, as in Spotlight.
+    func selectAll() { (panel?.firstResponder as? NSTextView)?.selectAll(nil) }
+
     func windowDidResignKey(_ notification: Notification) { close("another window took the keyboard") }
 
-    private func make() -> KeyPanel {
+    /// The window, made once.
+    func build() -> KeyPanel {
+        if let panel { return panel }
         let p = KeyPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.level = .popUpMenu
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -95,6 +106,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         h.view.autoresizingMask = [.width, .height]
         box.addSubview(h.view)
         p.contentView = box
+        panel = p
         return p
     }
 
@@ -111,6 +123,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func key(_ e: NSEvent) -> Bool {
+        // while a letter or a word is being composed (´ and then e, or Japanese), return, esc and the arrows belong to that
+        if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         let f = model.finder, command = e.modifierFlags.contains(.command)
         switch Int(e.keyCode) {
         case 53:                                          // esc: first the search, then the panel
@@ -120,7 +134,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         case 36, 76:                                      // return
             guard f.active else { return false }
             if command { model.visitAllHits(); close() } else if f.words != f.asked || f.hits.isEmpty { f.now() } else { model.visit(f.hits[f.picked]); close() }
-        case 40 where command && !e.modifierFlags.contains(.option): f.focus += 1        // ⌘K
+        case 40 where command && !e.modifierFlags.contains(.option): f.focus += 1; selectAll()        // ⌘K
         case 12 where command: NSApp.terminate(nil)       // ⌘Q
         default: return false
         }
@@ -137,8 +151,9 @@ final class PopupController {
     init(model: Model) { self.model = model }
 
     func update() {
-        // the panel says the same in more words, and a job of a few seconds is over before anybody has looked
-        let worth = model.scene.work.map { $0.since.map { Date().timeIntervalSince($0) > 8 } ?? true } ?? false
+        // the panel says the same in more words, and work of a few seconds is over before anybody has looked. Once it is out it stays
+        // until all is done: a push, its index and the embedding
+        let worth = model.scene.busySince.map { model.popupOpen || Date().timeIntervalSince($0) > 8 } ?? false
         let happy = model.popupOpen && (model.scene.happyUntil.map { $0 > Date() } ?? false)
         (worth || happy) && model.settings.popup && !model.panelOpen ? show() : leave()
     }

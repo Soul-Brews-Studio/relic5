@@ -48,7 +48,7 @@ struct PanelView: View {
                 ResultsView(model: model, now: now)
             } else {
                 if let w = model.scene.work { WorkCard(work: w, now: now) }
-                if model.task != .idle { TaskCard(state: model.task, now: now) }
+                if model.task != .idle { TaskCard(state: model.task, now: now) { model.stopTask() } }
                 if !needs.isEmpty { NeedsCard(model: model, needs: needs) }
                 if let s = model.scene.status {
                     MachinesCard(model: model, status: s, now: now).opacity(model.scene.stale ? 0.45 : 1)
@@ -105,10 +105,11 @@ struct HeaderView: View {
         case .down: return ("The hub does not answer.", [s.askedAt.map { "It did \(When.ago($0, now: now)). " } ?? "", s.problem].joined())
         case .signedOut:
             return s.address.isEmpty ? ("This Mac has no hub yet.", s.problem) : ("The hub does not know this Mac.", "It wants a token for \(s.machine) in ~/.config/relic5/token.")
-        case .working: return (s.work?.title ?? "Working", "It can be found as soon as this is done.")
+        case .working: return (s.work?.title ?? "Working", s.work?.then ?? "")
         case .needsYou: return (s.needs.count == 1 ? "One thing needs you." : "\(s.needs.count) things need you.", newest(s, now))
         case .fine:
             if let until = s.happyUntil, until > now { return ("All caught up.", (s.ended ?? "Done") + ".") }
+            if let waits = s.status.flatMap({ Say.waits($0, now: now) }) { return waits }
             return ("All caught up.", newest(s, now))
         }
     }
@@ -265,6 +266,7 @@ struct WorkCard: View {
 struct TaskCard: View {
     var state: Commands.State
     var now: Date
+    var stop: () -> Void = {}
     var body: some View {
         Card {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -274,7 +276,9 @@ struct TaskCard: View {
                     Text(what).font(Type.body).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Text(When.duration(now.timeIntervalSince(since))).font(Type.small).monospacedDigit().foregroundStyle(Theme.muted)
+                    Button("Stop", action: stop).buttonStyle(Press(kind: .plain, height: 30, wide: false))
                 case .done(let what): line("checkmark.circle.fill", Theme.ok, what)
+                case .note(let what): line("info.circle", Theme.muted, what)
                 case .failed(let why): line("exclamationmark.triangle.fill", Theme.bad, why)
                 case .idle: EmptyView()
                 }
@@ -366,12 +370,12 @@ struct MachineRow: View {
             Spacer(minLength: 0)
             Text(Num.short(machine.messages)).foregroundStyle(Theme.faint).fixedSize()
             Text(machine.pushedAt.map { When.ago($0, now: now) } ?? "never").foregroundStyle(Theme.muted).fixedSize().frame(width: 78, alignment: .trailing)
-            if !model.scene.linked.isEmpty { call }
+            if model.scene.canCall { call }
         }
         .font(Type.small)
         .monospacedDigit()
         .padding(.leading, 14)
-        .padding(.trailing, model.scene.linked.isEmpty ? 14 : 8)
+        .padding(.trailing, model.scene.canCall ? 8 : 14)
         .frame(height: Size.row)
         .accessibilityElement(children: .combine)
     }
@@ -446,7 +450,7 @@ struct FooterView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Size.inner) {
                 Button { model.syncAll() } label: {
-                    Label(s.linked.isEmpty ? "Import this Mac" : "Sync all machines", systemImage: "arrow.triangle.2.circlepath")
+                    Label(s.canCall ? "Sync all machines" : "Import this Mac", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .buttonStyle(Press(kind: .primary)).disabled(model.task.isRunning || s.stale)
                 Button { model.visit() } label: { Label("Open relic5", systemImage: "arrow.up.right.square") }

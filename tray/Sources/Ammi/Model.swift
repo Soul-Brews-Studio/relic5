@@ -11,14 +11,17 @@ struct Scene: Equatable {
     var notes: [String] = []
     var activity: Activity?
     var linked: [LinkedMachine] = []
+    var busySince: Date?          // when all of this began: a push, its index and the embedding are one piece of work for a person
     var askedAt: Date?            // the last time the hub answered
     var machine = ""              // this Mac's name on the hub
     var address = ""              // the hub's address, for a person who has to find out why it is away
     var problem = ""              // why there is no answer, in the system's words
     var happyUntil: Date?         // something ended well a moment ago
-    var ended: String?            // what it was: "Indexed in 1 min 56 s"
+    var ended: String?            // what it was: "Done in 1 min 56 s"
 
     var isHub: Bool { status.map { !$0.hub.isEmpty && $0.hub == machine } ?? false }
+    /// The hub takes a call for another machine from its own Mac only (docs/SYNC.md).
+    var canCall: Bool { isHub && !linked.isEmpty }
     /// Old numbers stay on the screen when the hub is away, but grey.
     var stale: Bool { mood == .down || mood == .signedOut }
 }
@@ -40,10 +43,18 @@ final class Model {
     @ObservationIgnored let commands = Commands()
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    @ObservationIgnored var patience = Duration.seconds(8)          // so long the hub may be silent before that is news
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var failingSince: ContinuousClock.Instant?
+    @ObservationIgnored private var log: [HubJob] = []              // the hub's last 200 jobs
+    @ObservationIgnored private var statusAt: ContinuousClock.Instant?
+    @ObservationIgnored private var seen = Set<String>()            // what the job log told when the status was asked last
+    @ObservationIgnored private(set) var owed = 0                        // how often the hub still gets asked for a status that knows the last job
+    @ObservationIgnored private var gapSince: Date?
     @ObservationIgnored private var activityAt = Date.distantPast
     @ObservationIgnored private var linksAt = Date.distantPast      // a hub without the route is asked again after ten minutes
+    @ObservationIgnored private var webOf: URL?                     // the hub that `web` was found for
 
     init(client: HubClient = HubClient()) { (self.client, settings, finder) = (client, Settings(), Finder()) }
 
@@ -68,7 +79,7 @@ final class Model {
             while !Task.isCancelled {
                 await self?.refresh()
                 guard let self, !Task.isCancelled else { return }
-                let wait: Double = failures == 1 ? 3 : panelOpen || scene.work != nil ? 5 : 15
+                let wait: Double = owed > 0 ? 2 : failures > 0 && !scene.stale ? 3 : panelOpen || scene.work != nil ? 5 : 15
                 try? await Task.sleep(for: .seconds(wait), tolerance: .seconds(wait / 5))
             }
         }
@@ -79,30 +90,20 @@ final class Model {
         next.machine = client.files.machine()
         next.address = client.files.url?.absoluteString ?? ""
         do {
-            async let status = client.get("/api/status")
-            async let log = client.get("/api/log", ["n": "200"])
-            let (s, l) = try await (HubStatus(status), log.array.compactMap(HubJob.init))
-            failures = 0
-            let before = next.work
-            next.status = s
-            next.askedAt = now
-            next.problem = ""
-            next.work = Say.work(s, log: l)
-            next.needs = Needs.of(s, log: l, now: now)
-            next.notes = Needs.notes(s, told: next.needs)
-            next.mood = next.work != nil ? .working : next.needs.isEmpty ? .fine : .needsYou
-            if let before, next.work == nil, next.needs.map(\.id) == scene.needs.map(\.id) {   // it ended, and nothing new is wrong
-                next.happyUntil = now.addingTimeInterval(6)
-                next.ended = before.since.map { "Done in \(When.duration(now.timeIntervalSince($0)))" } ?? "Done"
-            }
+            let s = try await ask()
+            (failures, failingSince) = (0, nil)
+            digest(s, into: &next, now: now)
         } catch is CancellationError {
             return
         } catch {
-            failures += 1
-            guard failures > 1 else { return }      // one lost answer is no news: a Mac that wakes up has no network for a second
-            next.work = nil
-            next.happyUntil = nil
-            switch error as? HubError {
+            let first = failingSince ?? .now, e = error as? HubError
+            (failures, failingSince, statusAt) = (failures + 1, first, nil)
+            // one lost answer is no news, and a Mac that wakes up has no network for some seconds; a "no" is one, however soon
+            var no = e == .noHub
+            if case .refused = e { no = true }
+            guard failures > 1, no || first.duration(to: .now) >= patience else { return }
+            (next.work, next.busySince, next.happyUntil) = (nil, nil, nil)
+            switch e {
             case .refused: next.mood = .signedOut
             case .noHub: (next.mood, next.problem) = (.signedOut, "No hub is set in \(client.files.hubURLFile).")
             case .away(let why): (next.mood, next.problem) = (.down, why)
@@ -110,20 +111,85 @@ final class Model {
             default: (next.mood, next.problem) = (.down, "Something answers there, but it is not relic5.")
             }
         }
-        await extras(&next, now: now)
         guard !Task.isCancelled else { return }
+        show(next)
+        await extras(now: now)
+    }
+
+    private func show(_ next: Scene) {
         if next != scene { scene = next }
         onChange()
     }
 
-    /// The chart and the registered machines: nice to have, so a failure of these is no failure.
-    private func extras(_ s: inout Scene, now: Date) async {
-        guard s.mood != .down, s.mood != .signedOut else { return }
-        if now.timeIntervalSince(activityAt) > (panelOpen ? 120 : 900), let j = try? await client.get("/api/activity", Activity.query(now: now)), let a = try? Activity(j, now: now) {
-            (s.activity, activityAt) = (a, now)
+    /// The status is a large question: the hub reads its whole store for it. So the end of the job log is asked first, and the status only
+    /// when a job began or ended since, and every two minutes (every 15 s while somebody looks or something runs).
+    private func ask() async throws -> HubStatus {
+        let old = statusAt.map { $0.duration(to: .now) > .seconds(panelOpen || scene.work != nil ? 15 : 120) } ?? true
+        if !old, owed == 0, var s = scene.status {
+            let jobs = try await client.get("/api/log", ["n": "20"]).array.compactMap(HubJob.init)
+            if HubJob.marks(jobs) == seen {      // at most further on than before
+                let new = remembered(jobs)
+                log = log.map { l in new.first { $0.id == l.id } ?? l }
+                s.running = s.running.map { r in new.first { $0.id == r.id } ?? r }
+                return s
+            }
         }
+        async let status = client.get("/api/status")
+        async let all = client.get("/api/log", ["n": "200"])
+        var s = try await HubStatus(status)
+        let jobs = try await all.array.compactMap(HubJob.init)
+        log = remembered(jobs)
+        s.running = remembered(s.running)
+        (seen, statusAt) = (HubJob.marks(jobs.prefix(20)), .now)
+        // the hub answers with the status that it has ready, and makes a new one behind it: one from before the last job is asked for again
+        let knows = HubJob.marks(jobs.prefix(5)).isSubset(of: HubJob.marks(s.recent))
+        owed = knows ? 0 : owed == 0 ? 4 : owed - 1
+        return s
+    }
+
+    /// A hub from before #472 gives only the last line of a job, without when it began. The first time that it was seen here is as good.
+    private func remembered(_ jobs: [HubJob]) -> [HubJob] {
+        jobs.map { j in
+            var j = j
+            for k in log + (scene.status?.running ?? []) where k.id == j.id { j.since = min(j.since, k.since) }
+            return j
+        }
+    }
+
+    private func digest(_ s: HubStatus, into next: inout Scene, now: Date) {
+        (next.status, next.askedAt, next.problem) = (s, now, "")
+        next.needs = Needs.of(s, log: log, now: now)
+        next.notes = Needs.notes(s, told: next.needs)
+        next.work = Say.work(s, log: log)
+        // nothing runs for a few seconds between a push and its index, and between that and the embedding: it goes on
+        if next.work == nil, scene.work != nil, Say.goesOn(s, now: now), now.timeIntervalSince(gapSince ?? now) < 45 {
+            (next.work, gapSince) = (scene.work, gapSince ?? now)
+        } else {
+            gapSince = nil
+        }
+        next.mood = next.work != nil ? .working : next.needs.isEmpty ? .fine : .needsYou
+        if let w = next.work {
+            next.busySince = min(scene.busySince ?? now, w.since ?? now)
+            next.happyUntil = nil
+        } else if let began = scene.busySince {
+            next.busySince = nil
+            if Say.waits(s, now: now) == nil, next.needs.map(\.id) == scene.needs.map(\.id) {   // all of it is done, and nothing new is wrong
+                (next.happyUntil, next.ended) = (now.addingTimeInterval(6), "Done in \(When.duration(now.timeIntervalSince(began)))")
+            }
+        }
+    }
+
+    /// The registered machines and the chart: nice to have, so a failure of these is no failure, and the news does not wait for them.
+    private func extras(now: Date) async {
+        guard !scene.stale else { return }
         if now > linksAt {
-            do { s.linked = LinkedMachine.list(try await client.get("/api/links")) } catch HubError.http(404, _) { linksAt = now.addingTimeInterval(600) } catch {}
+            do {
+                let l = LinkedMachine.list(try await client.get("/api/links"))
+                if l != scene.linked, !Task.isCancelled { scene.linked = l; onChange() }
+            } catch HubError.http(404, _) { linksAt = now.addingTimeInterval(600) } catch {}
+        }
+        if now.timeIntervalSince(activityAt) > (panelOpen ? 120 : 900), let j = try? await client.get("/api/activity", Activity.query(now: now)), let a = try? Activity(j, now: now), !Task.isCancelled {
+            (scene.activity, activityAt) = (a, now)
         }
     }
 
@@ -131,8 +197,8 @@ final class Model {
 
     /// `relic5 import` on this Mac: scan, extract, push; the hub does the rest by itself.
     func importHere() { run(["import"], "Reading and sending what is new on this Mac") }
-    /// Call every machine that registered; with none it is only this one.
-    func syncAll() { scene.linked.isEmpty ? importHere() : run(["sync", "--all", "--json"], "Calling the machines") }
+    /// Call every machine that registered; where nobody can be called it is only this one.
+    func syncAll() { scene.canCall ? run(["sync", "--all", "--json"], "Calling the machines") : importHere() }
     func sync(_ name: String) { name == scene.machine ? importHere() : run(["sync", name, "--json"], "Calling \(name)") }
 
     private func run(_ arguments: [String], _ doing: String) {
@@ -141,13 +207,15 @@ final class Model {
         onChange()
         let heard: @Sendable (String) -> Void = { [weak self] line in Task { @MainActor in self?.heard(line) } }
         Task {
-            let end = await commands.run(arguments, heard: heard)
+            let end = Commands.State.ended(await commands.run(arguments, heard: heard))
             task = end
             loop()
             try? await Task.sleep(for: .seconds(end.isFailure ? 120 : 12))
             if task == end { task = .idle }
         }
     }
+    /// Ends it, and the programs that it started.
+    func stopTask() { commands.stop() }
 
     private func heard(_ line: String) {
         guard case .running(_, let since) = task, let said = SyncLine.words(line) else { return }
@@ -167,7 +235,7 @@ final class Model {
     /// the token itself never leaves for the browser. A hub without that, or one that wants no token, gets the plain address.
     func visit(_ path: String = "/") {
         Task {
-            if web == nil { await findWeb() }
+            await findWeb()
             guard let web else { return }
             let code = try? await client.post("/api/signin", [:], timeout: 3)["code"].string
             if let u = WebAddress.page(web, path, code: code) { open(u) }
@@ -176,12 +244,15 @@ final class Model {
     func visit(_ hit: SearchHit) { if let p = hit.page { visit(p) } }
     func visitAllHits() { visit(WebAddress.search(finder.query)) }
 
-    /// On the hub itself the address is 127.0.0.1; the page needs its https name.
+    /// On the hub itself the address is 127.0.0.1; the page needs its https name. Looked for again when the hub is another one, and as long
+    /// as there is no better one: tailscale may start after this app.
     private func findWeb() async {
         guard let base = client.files.url else { return }
-        web = settings.web ?? web ?? base
-        guard settings.web == nil, WebAddress.isLoopback(base), let json = await commands.output("tailscale", ["serve", "status", "--json"]) else { return }
-        web = WebAddress.served(json, hubPort: base.port ?? 8795) ?? web
+        if let own = settings.web { (web, webOf) = (own, nil); return }
+        if webOf == base, let web, !WebAddress.isLoopback(web) { return }
+        (web, webOf) = (webOf == base ? web : base, base)
+        guard WebAddress.isLoopback(base), let json = await commands.output("tailscale", ["serve", "status", "--json"]) else { return }
+        web = WebAddress.served(json, hubPort: base.port ?? 8795) ?? base
     }
 }
 
@@ -197,6 +268,8 @@ final class Finder {
     var focus = 0                  // goes up when the field should have the keyboard
     @ObservationIgnored var client: HubClient?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var asking = ""        // the words that the hub looks for now
+    @ObservationIgnored private var turn = 0           // which question that is: what an older one brings is not looked at
 
     init() {}
     init(query: String, hits: [SearchHit]) { (self.query, self.hits, asked) = (query, hits, query) }
@@ -205,23 +278,27 @@ final class Finder {
     var active: Bool { !words.isEmpty }
 
     private func changed() {
+        if active, words == asking { return }     // a space more or less
         task?.cancel()
+        (busy, asking, turn) = (false, "", turn + 1)
         guard client != nil else { return }
-        guard active else { (hits, asked, trouble, busy, picked) = ([], "", nil, false, 0); return }
+        guard active else { (hits, asked, trouble, picked) = ([], "", nil, 0); return }
         guard words.count > 1, words != asked else { return }
         ask(after: 0.7)
     }
 
-    /// Return: at once.
-    func now() { if active, words != asked { task?.cancel(); ask(after: 0) } }
+    /// Return: at once, and only once.
+    func now() { if active, words != asked, words != asking { task?.cancel(); ask(after: 0) } }
 
     private func ask(after pause: Double) {
         let q = words
+        turn += 1
+        let mine = turn
         task = Task { [weak self] in
             if pause > 0 { try? await Task.sleep(for: .seconds(pause)) }
-            guard !Task.isCancelled, let self, let client else { return }
-            busy = true
-            defer { if self.words == q { self.busy = false } }
+            guard !Task.isCancelled, let self, let client, turn == mine else { return }
+            (busy, asking) = (true, q)
+            defer { if turn == mine { (busy, asking) = (false, "") } }
             do {
                 let a = try SearchAnswer(try await client.get("/api/search", ["q": q, "limit": "6"], timeout: 45))
                 guard !Task.isCancelled else { return }

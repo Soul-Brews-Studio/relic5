@@ -17,15 +17,15 @@ final class StatusTests: XCTestCase {
         "old-import": {"newest_ts": "2026-09-23T02:02:01.925Z", "pushed_at": null}}},
      "machines": {"harbor": {"text": {"rows": 1449107}}, "lagoon": {"text": {"rows": 18515}}},
      "rows": {"events": 10, "text": 1622658, "tools": 3558463, "sessions": 95100},
-     "jobs": {"running": [{"job": "index-1", "verb": "index", "pid": 27950, "host": "reef", "state": "progress", "at": "2026-12-25T14:56:17Z", "done": 2, "unit": "tables", "message": "fts"}], "recent": []},
+     "jobs": {"running": [{"job": "index-1", "verb": "index", "pid": 27950, "host": "reef", "state": "progress", "at": "2026-12-25T14:56:17Z", "since": "2026-12-25T14:55:40Z", "done": 2, "unit": "tables", "message": "fts"}], "recent": []},
      "backup": {"at": "2026-12-24T07:51:18Z", "bytes": 5834559488, "age_s": 111903, "host": "harbor"},
      "seals": {"verify": {"at": "2026-12-25T14:37:52Z", "checked": 47, "problems": []}},
      "store": {"disk": {"total": 1995165736960, "free": 1801041870848, "free_pct": 90.3}},
      "warnings": ["relic-scan differs between machines: a, b"]}
     """#
     private func status(_ text: String = StatusTests.answer) throws -> HubStatus { try HubStatus(J(data: Data(text.utf8))) }
-    private func job(_ id: String, _ verb: String, _ state: String, _ minutesAgo: Double, host: String = "reef", _ message: String = "", done: Double? = nil, total: Double? = nil) -> HubJob {
-        HubJob(id: id, verb: verb, state: state, at: now.addingTimeInterval(-minutesAgo * 60), host: host, message: message, done: done, total: total, unit: "texts")
+    private func job(_ id: String, _ verb: String, _ state: String, _ minutesAgo: Double, since: Double? = nil, host: String = "reef", _ message: String = "", done: Double? = nil, total: Double? = nil) -> HubJob {
+        HubJob(id: id, verb: verb, state: state, at: now.addingTimeInterval(-minutesAgo * 60), since: since.map { now.addingTimeInterval(-$0 * 60) }, host: host, message: message, done: done, total: total, unit: "texts")
     }
 
     func testTheAnswerIsRead() throws {
@@ -59,6 +59,86 @@ final class StatusTests: XCTestCase {
         XCTAssertEqual(ids([job("p1", "push", "error", 60, "machine tide"), job("p2", "push", "error", 30, "machine tide")]), ["job-push-tide"])   // twice is one thing
         XCTAssertEqual(ids([job("r1", "recap", "error", 60, "no file for 2026-11"), job("r2", "recap", "done", 50, "2026-10 written")]), ["job-recap-2026-11"])
         XCTAssertEqual(ids([job("i1", "index", "error", 25 * 60)]), [])                 // yesterday's
+        // a file's path names a month; the index that ran fine since read that file too
+        let boom = job("i1", "index", "error", 60, #"IO Error: Could not read file "/r/parts/harbor/text/2026-12/part-0.parquet""#)
+        XCTAssertEqual(ids([boom]), ["job-index-"])
+        XCTAssertEqual(ids([boom, job("i2", "index", "done", 50)]), [])
+    }
+
+    func testAnOldFailureThatNothingMadeGoodStays() throws {
+        var s = try status()
+        s.warnings = ["last push failed at 2026-12-24T09:00:00Z: machine tide", "last recap failed at 2026-12-25T14:00:00Z: no file for 2026-11"]
+        let recap = job("r1", "recap", "error", 60, "no file for 2026-11"), n = Needs.of(s, log: [recap], now: now)
+        XCTAssertEqual(n.map(\.id), ["job-recap-2026-11", "job-push-tide"])
+        XCTAssertEqual(n[1].title, "Sending from tide failed at 24 Dec 16:00")
+        XCTAssertEqual(Needs.notes(s, told: n), [])                                      // each is told once
+        XCTAssertEqual(Needs.of(s, log: [], now: now).map(\.id), ["job-push-tide", "w-" + s.warnings[1]])   // one that the log does not have any more
+    }
+
+    func testWhenTheHubDoesNotDoItsOwnWork() throws {
+        var s = try status()
+        s.index.running = false
+        s.running = []
+        func titles() -> [String] { Needs.of(s, log: [], now: now).map(\.title) }
+        s.indexAge = 7200
+        XCTAssertEqual(titles(), [])                                                     // its loop looks after it, however old it is
+        s.embedder = nil
+        XCTAssertEqual(titles(), ["40 texts wait, and nothing embeds them"])
+        s.automatic = false
+        s.warnings = ["month 2026-12: parts newer than its manifest; the hub's index loop is not running (run relic5 index)"]
+        let n = Needs.of(s, log: [], now: now)
+        XCTAssertEqual(n.map(\.id), ["lane-index", "lane-embed"])
+        XCTAssertEqual(n[0].detail, "What came in after 20:00 cannot be found yet.")
+        XCTAssertEqual(Needs.notes(s, told: n), [])
+        s.copy = true                                                                    // a copy waits for nothing of that, and makes no backups
+        s.backupAt = nil
+        s.machines[0].state = .late
+        s.embed.waiting = 0
+        s.warnings = []
+        XCTAssertEqual(titles(), [])
+    }
+
+    func testCopiesByHandHaveThreeDaysAndARefusedFileCounts() throws {
+        var s = try status()
+        s.warnings = ["last offsite copy 40 h ago, at 2026-12-23T23:00:00Z (should run nightly)", "last backup 40 h ago, at x (made by hand)", "copying the search index from the bucket"]
+        XCTAssertEqual(Needs.of(s, log: [], now: now), [])
+        s.warnings = ["last offsite copy 80 h ago, at x (should run nightly)", "seal day 2026-11: still blocked 3+ days after it ended: tide", "config: 1 file(s) refused as key-shaped, not indexed: x"]
+        XCTAssertEqual(Needs.of(s, log: [], now: now).map(\.id), s.warnings.map { "w-" + $0 })
+    }
+
+    func testAMachineIsOneThing() throws {
+        var s = try status()
+        s.machines[1].occasional = false
+        s.machines[1].partial = true
+        XCTAssertEqual(Needs.of(s, log: [], now: now).map(\.title), ["Only part of lagoon arrives"])
+        XCTAssertEqual(Say.machine(s.machines[1]), "incomplete")                         // the row says the same
+        s.machines[1].state = .mismatch
+        XCTAssertEqual(Needs.of(s, log: [], now: now).map(\.title), ["lagoon and the hub count differently"])
+        XCTAssertEqual(Say.machine(s.machines[1]), "differs")
+        s.warnings = ["machine lagoon: SYNC MISMATCH text 1/2", "machine lagoon: no meta/sessions.parquet (x)"]
+        XCTAssertEqual(Needs.of(s, log: [], now: now).map(\.id), ["m-lagoon", "w-" + s.warnings[1]])   // another thing of the same machine
+    }
+
+    func testWhatIsNotInYet() throws {
+        var s = try status()
+        s.index.running = false
+        s.running = []
+        XCTAssertTrue(Say.goesOn(s, now: now))
+        XCTAssertEqual(Say.waits(s, now: now)?.0, "Something new waits for the index.")
+        s.index.held = "it waits for memory: 3 GB are free, and it begins with 8 GB, or after an hour"
+        XCTAssertEqual(Say.waits(s, now: now)?.1, "The hub waits until more memory is free.")
+        s.index = .init(waiting: 1, nextAt: now.addingTimeInterval(2520))
+        s.embed.waiting = 0
+        XCTAssertFalse(Say.goesOn(s, now: now))
+        XCTAssertEqual(Say.waits(s, now: now)?.1, "The hub goes on at 22:42.")
+        s.index.waiting = 0
+        s.embed.waiting = 12546
+        XCTAssertTrue(Say.goesOn(s, now: now))
+        XCTAssertEqual(Say.waits(s, now: now)?.1, "By meaning too, once 12,546 more texts are embedded. The hub goes on by itself in a moment.")
+        s.embedder = nil
+        XCTAssertFalse(Say.goesOn(s, now: now))
+        s.embed.waiting = 0
+        XCTAssertNil(Say.waits(s, now: now))
     }
 
     func testMachinesBackupDiskAndSeals() throws {
@@ -98,7 +178,8 @@ final class StatusTests: XCTestCase {
 
     func testWhatRunsInWords() throws {
         var s = try status()
-        let log = [job("p1", "push", "done", 6, "machine harbor"), job("index-1", "index", "progress", 1), job("index-1", "index", "start", 4)]
+        let log = [job("p1", "push", "done", 6, "machine harbor"), job("index-1", "index", "progress", 1, since: 4)]
+        s.running[0].since = now.addingTimeInterval(-240)
         let w = try XCTUnwrap(Say.work(s, log: log))
         XCTAssertEqual(w.title, "Indexing what harbor sent")
         XCTAssertEqual(w.sofar(now: now), "4 min so far")

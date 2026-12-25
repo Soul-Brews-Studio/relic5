@@ -12,13 +12,13 @@ final class Link {
     @ObservationIgnored private var stdin: Pipe?
     @ObservationIgnored private var again: Task<Void, Never>?
 
+    /// Called after every answer of the hub, so it starts nothing while one runs or while the next try has its time.
     func set(_ on: Bool) {
-        if on, process == nil { start() } else if !on { stop() }
+        if on, process == nil, again == nil { start() } else if !on, state != .off { stop() }
     }
 
     private func start() {
-        again?.cancel()
-        guard let exe = Commands.find("relic5") else { state = .unknown; return }
+        guard let exe = Commands.find("relic5") else { state = .unknown; later(3600); return }
         let p = Process(), out = Pipe(), hold = Pipe(), t0 = Date()
         (p.executableURL, p.arguments, p.environment) = (exe, ["link", "--json", "--stdin-alive"], Commands.environment)
         p.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
@@ -32,14 +32,15 @@ final class Link {
             }
         }
         p.terminationHandler = { [weak self] q in
-            let code = q.terminationStatus
-            Task { @MainActor in self?.ended(code, after: Date().timeIntervalSince(t0)) }
+            let id = q.processIdentifier
+            Task { @MainActor in self?.ended(id, after: Date().timeIntervalSince(t0)) }
         }
         state = .starting
-        do { try p.run(); (process, stdin) = (p, hold) } catch { state = .unknown }
+        do { try p.run(); (process, stdin) = (p, hold) } catch { state = .unknown; later(3600) }
     }
 
     private func heard(_ what: String) {
+        guard process != nil else { return }
         switch what {
         case "online", "call", "step", "done", "failed": state = .online
         case "offline": state = .offline
@@ -49,20 +50,27 @@ final class Link {
         }
     }
 
-    private func ended(_ code: Int32, after: Double) {
+    private func ended(_ id: Int32, after: Double) {
+        guard process?.processIdentifier == id else { return }      // one that was stopped before ends late: there may be a new one
         (process, stdin) = (nil, nil)
-        guard state != .off else { return }
-        // 2: this relic5 is older than the command; 75: another link of this Mac runs already. Asked again an hour later, in case it was updated
+        // it is not meant to end. 2: this relic5 is older than the command; 75: another link of this Mac runs already
         state = .unknown
+        later(after > 60 ? 10 : 3600)       // in an hour, in case that relic5 was updated
+    }
+
+    private func later(_ seconds: Double) {
         again = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(after > 60 ? 10 : 3600))
-            if !Task.isCancelled { self?.start() }
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            again = nil
+            start()
         }
     }
 
     func stop() {
         state = .off
         again?.cancel()
+        again = nil
         try? stdin?.fileHandleForWriting.close()
         process?.terminate()
         (process, stdin) = (nil, nil)

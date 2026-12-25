@@ -18,17 +18,23 @@ public struct HubStatus: Equatable, Sendable {
     }
     /// What the hub does by itself after a push: "index", then "embed".
     public struct Lane: Equatable, Sendable {
-        public var running: Bool, waiting: Int, since: Date?, lastAt: Date?, lastSeconds: Double?, error: String?, held: String?
+        public var running: Bool, waiting: Int
+        public var nextAt: Date?           // when it goes on, where that is not at once
+        public var lastAt: Date?, lastSeconds: Double?, error: String?
+        public var held: String?           // why it does not go on though it could: too little memory is free
 
-        public init(running: Bool = false, waiting: Int = 0, since: Date? = nil, lastAt: Date? = nil, lastSeconds: Double? = nil, error: String? = nil, held: String? = nil) {
-            (self.running, self.waiting, self.since, self.lastAt, self.lastSeconds, self.error, self.held) = (running, waiting, since, lastAt, lastSeconds, error, held)
+        public init(running: Bool = false, waiting: Int = 0, nextAt: Date? = nil, lastAt: Date? = nil, lastSeconds: Double? = nil, error: String? = nil, held: String? = nil) {
+            (self.running, self.waiting, self.nextAt, self.lastAt, self.lastSeconds, self.error, self.held) = (running, waiting, nextAt, lastAt, lastSeconds, error, held)
         }
     }
 
-    public var version = "", hub = "", automatic = false
+    public var version = "", hub = ""
+    public var copy = false                // a copy of a hub gets no pushes, no backups and no seals of its own
+    public var automatic = false           // it indexes and embeds by itself
     public var machines: [Machine] = []
     public var index = Lane(), embed = Lane(), embedder: String?
-    public var running: [HubJob] = []
+    public var indexAge: Double?           // seconds since the search index was made
+    public var running: [HubJob] = [], recent: [HubJob] = []
     public var months = 0, sealed = 0
     public var messages = 0, tools = 0, sessions = 0
     public var backupAt: Date?, sealProblems: [String] = []
@@ -41,6 +47,7 @@ public struct HubStatus: Equatable, Sendable {
         guard j["code"].exists, j["freshness"].exists else { throw HubError.shape }
         version = j["code"]["version"].string ?? ""
         hub = j["hub_machine"].string ?? ""
+        copy = j["copy"].exists
         let fresh = j["freshness"]["machines"]
         // "<name>-import" is a folder of something taken in once: nobody waits for its next push
         machines = fresh.keys.filter { !$0.hasSuffix("-import") }.sorted().map { name in
@@ -52,13 +59,15 @@ public struct HubStatus: Equatable, Sendable {
         automatic = j["queue"]["auto"].bool ?? false
         let (i, e) = (j["queue"]["index"], j["queue"]["embed"])
         func lane(_ q: J, _ waiting: Int) -> Lane {
-            Lane(running: q["running"].bool ?? false, waiting: waiting, since: When.parse(q["since"].string), lastAt: When.parse(q["last"]["at"].string),
+            Lane(running: q["running"].bool ?? false, waiting: waiting, nextAt: When.parse(q["next_at"].string), lastAt: When.parse(q["last"]["at"].string),
                  lastSeconds: q["last"]["seconds"].double, error: q["error"].string, held: q["held"].string)
         }
         index = lane(i, i["months"].array.count + i["also"].array.count)
         embed = lane(e, e["pending"].int ?? 0)
         embedder = e["embedder"].string
+        indexAge = j["freshness"]["fts"]["age_s"].double
         running = j["jobs"]["running"].array.compactMap(HubJob.init)
+        recent = j["jobs"]["recent"].array.compactMap(HubJob.init)
         months = j["months"]["list"].array.filter { $0["month"].string != "undated" }.count
         sealed = j["months"]["sealed"].int ?? 0
         messages = j["rows"]["text"].int ?? 0
@@ -72,22 +81,26 @@ public struct HubStatus: Equatable, Sendable {
     }
 }
 
-/// One line of the hub's job log (GET /api/log, or jobs.running in the status).
+/// One job of the hub, by the last line that it wrote (GET /api/log, or jobs.running in the status).
 public struct HubJob: Equatable, Sendable {
     public var id: String, verb: String, state: String, at: Date, host = "", message = ""
+    public var since: Date                 // when it began. An older hub does not say it: then the first time that this app saw is as good
     public var done: Double?, total: Double?, unit: String?
 
     public init?(_ j: J) {
         guard let id = j["job"].string, let verb = j["verb"].string, let at = When.parse(j["at"].string) else { return nil }
-        self.init(id: id, verb: verb, state: j["state"].string ?? "", at: at, host: j["host"].string ?? "", message: j["message"].string ?? "",
+        self.init(id: id, verb: verb, state: j["state"].string ?? "", at: at, since: When.parse(j["since"].string), host: j["host"].string ?? "", message: j["message"].string ?? "",
                   done: j["done"].double, total: j["total"].double, unit: j["unit"].string)
     }
 
-    public init(id: String, verb: String, state: String, at: Date, host: String = "", message: String = "", done: Double? = nil, total: Double? = nil, unit: String? = nil) {
-        (self.id, self.verb, self.state, self.at, self.host, self.message, self.done, self.total, self.unit) = (id, verb, state, at, host, message, done, total, unit)
+    public init(id: String, verb: String, state: String, at: Date, since: Date? = nil, host: String = "", message: String = "", done: Double? = nil, total: Double? = nil, unit: String? = nil) {
+        (self.id, self.verb, self.state, self.at, self.since, self.host, self.message, self.done, self.total, self.unit) = (id, verb, state, at, since ?? at, host, message, done, total, unit)
     }
 
     /// "machine m5" in a push's or sync's lines names the machine that it is about.
     public var machine: String? { message.hasPrefix("machine ") ? message.split(separator: " ").dropFirst().first.map(String.init) : nil }
     public var isOpen: Bool { state == "start" || state == "progress" }
+
+    /// What happened, without how far it is: the same for as long as no job begins and none ends.
+    public static func marks(_ jobs: some Sequence<HubJob>) -> Set<String> { Set(jobs.map { $0.isOpen ? $0.id : "\($0.id) \($0.state)" }) }
 }

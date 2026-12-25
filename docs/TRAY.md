@@ -21,8 +21,10 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   agent can work with. What nobody has to act on is behind "notes".
 - **The machines:** when each one sent last. The button on a row asks that machine for what is new: it reads its own sessions and
   sends the rows; the index and the embeddings are made on the hub. A machine has a button when it stays in touch with the
-  hub, which this app does by itself on every Mac that is not the hub (`relic5 link`, #473).
-- **While the hub works**, Ammi comes out in the corner and says what it is doing. Clicks go through it to what is behind.
+  hub, which this app does by itself on every Mac that is not the hub (`relic5 link`, #473). Only the hub's own Mac may call,
+  so elsewhere there is "Import this Mac" instead. **Stop** ends what the app started; a machine that was called goes on.
+- **While the hub works**, Ammi comes out in the corner and says what it is doing. A push, its index and the embeddings are
+  one piece of work: it stays until all of it is done, and says how long that took. Clicks go through it to what is behind.
 - **Pages open signed in** (#475). The app asks the hub for a code with this Mac's token. The code works once, for two
   minutes, and stands behind the `#` of the address, where no server or log sees it. The token never goes to the browser.
   "Sign in with this Mac" on the hub's sign-in page comes here too (`ammi://open?next=...`, which can only name a page of
@@ -34,8 +36,10 @@ you turn it on).
 ## What it does not do
 
 - It never restarts, deploys, cleans up, or changes a token. For those it only writes the text for an agent.
-- Nothing is imported on a timer. It asks the hub how things are (every 15 s, every 5 s while it is open or the hub works); an
-  import starts when a person clicks, here or on the hub.
+- Nothing is imported on a timer. An import starts when a person clicks, here or on the hub.
+- It does not keep the hub busy. Every 15 s it reads the end of the job log, a few milliseconds of work. The whole status,
+  for which the hub reads its store, it asks for when a job began or ended, and every two minutes (every 15 s while the panel
+  is open or something runs).
 - It keeps nothing: no cache, no cookies, no copy of a search. The token is read from its file for every question and sent
   to that hub only, also when the hub answers with a redirect.
 

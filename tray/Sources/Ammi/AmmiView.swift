@@ -19,7 +19,7 @@ struct AmmiView: View {
     private var moves: Bool { visible && mood == .working && !reduceMotion && !still }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 24, paused: !moves)) { t in
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: !moves)) { t in
             Canvas(rendersAsynchronously: false) { g, _ in
                 var pose = AmmiPose(mood: mood, months: months, gaze: gaze, blink: blink, happy: happy)
                 pose.time = moves ? t.date.timeIntervalSinceReferenceDate : 0.8

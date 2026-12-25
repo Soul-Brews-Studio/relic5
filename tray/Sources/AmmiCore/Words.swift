@@ -10,6 +10,9 @@ public enum When {
         return try? Date(s, strategy: .iso8601)
     }
 
+    /// As the hub's jobs have it: 2026-12-25T14:54:11Z
+    static func stamp(_ d: Date) -> String { d.formatted(.iso8601) }
+
     static let bangkok = TimeZone(identifier: "Asia/Bangkok")!
     /// 21:54, or "24 Dec 21:54" when it is another day
     public static func clock(_ d: Date, now: Date = Date()) -> String {

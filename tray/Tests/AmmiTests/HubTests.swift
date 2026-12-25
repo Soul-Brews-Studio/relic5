@@ -81,12 +81,18 @@ final class HubTests: XCTestCase {
 final class Stub: URLProtocol {
     nonisolated(unsafe) static var answer: (URLRequest) -> (Int, [String: String], String) = { _ in (200, [:], "{}") }
     nonisolated(unsafe) static var asked: [URLRequest] = []
+    nonisolated(unsafe) static var delay = 0.0
+    private var gone = false
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { gone = true }
     override func startLoading() {
         Self.asked.append(request)
-        let (code, headers, body) = Self.answer(request)
+        let said = Self.answer(request)
+        if Self.delay == 0 { say(said) } else { DispatchQueue.global().asyncAfter(deadline: .now() + Self.delay) { [self] in if !gone { say(said) } } }
+    }
+    private func say(_ answer: (Int, [String: String], String)) {
+        let (code, headers, body) = answer
         guard code > 0 else { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
         let r = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: headers)!
         if let to = headers["Location"].flatMap(URL.init(string:)) { client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: to), redirectResponse: r) }
