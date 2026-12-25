@@ -375,8 +375,8 @@ fn read_parquet(path: &str, want: &[&str]) -> Vec<HashMap<String, Value>> {
 }
 
 /// query.py _repos() over Relic5._meta(): one row per sid (any row over one that only knows the session from its subagents,
-/// main over subagent, a real machine over an import, one that has the session's file over one that deleted it, the first
-/// machine by name, the latest last_ts, the most rows, then the file name), its proj
+/// main over subagent, a real machine over an import, one that has the session's file over one that deleted it, the latest
+/// last_ts, the most rows, the first machine by name, then the file name), its proj
 fn repos(root: &str, sids: &HashSet<String>) -> HashMap<String, Value> {
     let mut best: HashMap<String, (Vec<Value>, Value)> = HashMap::new();
     let Ok(rd) = std::fs::read_dir(format!("{root}/parts")) else { return HashMap::new() };
@@ -394,11 +394,11 @@ fn repos(root: &str, sids: &HashSet<String>) -> HashMap<String, Value> {
             let int = |k: &str| g(k).as_str().and_then(|x| x.parse::<i64>().ok()).or_else(|| g(k).as_i64());
             let n_rows = int("n_rows");
             let gone = int("copies").unwrap_or(1) == 0;
-            // ORDER BY coalesce(copies, 1) = 0 AND coalesce(n_rows, 0) = 0, tier <> 'main', machine LIKE '%-import',
-            // coalesce(copies, 1) = 0, machine, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base
-            let key = vec![json!(gone && n_rows.unwrap_or(0) == 0), json!(g("tier").as_str() != Some("main")), json!(m.ends_with("-import")),
-                           json!(gone), json!(m), json!(g("last_ts").is_null()), g("last_ts"), json!(n_rows.is_none()),
-                           json!(n_rows.unwrap_or(0)), g("base")];
+            // ORDER BY coalesce(copies, 1) = 0 AND coalesce(n_rows, 0) = 0, tier <> 'main', machine LIKE '%-import' AND
+            // machine NOT LIKE '%-kept-import', coalesce(copies, 1) = 0, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, machine, base
+            let key = vec![json!(gone && n_rows.unwrap_or(0) == 0), json!(g("tier").as_str() != Some("main")),
+                           json!(m.ends_with("-import") && !m.ends_with("-kept-import")), json!(gone), json!(g("last_ts").is_null()),
+                           g("last_ts"), json!(n_rows.is_none()), json!(n_rows.unwrap_or(0)), json!(m), g("base")];
             let better = match best.get(&sid) {
                 None => true,
                 Some((k0, _)) => cmp_key(&key, k0) == std::cmp::Ordering::Less,
@@ -423,7 +423,7 @@ fn cmp_key(a: &[Value], b: &[Value]) -> std::cmp::Ordering {
             (_, Value::Null) => Less,
             _ => Equal,
         };
-        let o = if i == 6 || i == 8 { o.reverse() } else { o };   // last_ts and n_rows: DESC
+        let o = if i == 5 || i == 7 { o.reverse() } else { o };   // last_ts and n_rows: DESC
         if o != Equal {
             return o;
         }

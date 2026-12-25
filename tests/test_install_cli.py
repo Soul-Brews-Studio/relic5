@@ -31,6 +31,14 @@ mkdir -p "$tools/relic5"; touch "$receipt"
 for n in relic5 relic5-core; do printf '#!/bin/sh\\necho "%s v2 (python)"\\n' $n > "$tools/relic5/$n"; chmod +x "$tools/relic5/$n"; ln -sf "$tools/relic5/$n" "$b/$n"; done
 [ "${UV_FAILS:-}" != late ] || exit 1
 """
+# the machine's own curl, with the exit code that -f promises: with --retry, the 8.14.1 of macOS says 0 for a file that is not
+# there (test_a_curl_that_hides_a_missing_file)
+CURL = """#!/bin/sh
+PATH=/usr/bin:/bin
+for a; do [ "${last:-}" != -o ] || out=$a; last=$a; done
+curl "$@" || exit
+[ -e "$out" ] || exit 37
+"""
 
 
 def script(p: Path, text: str) -> None:
@@ -151,6 +159,7 @@ def mac(home):
     git(repo, "commit", "-q", "-m", "bump")
     git(repo, "tag", f"v{VER}")
     release(home)
+    script(home / "stubs/curl", CURL)
     return home
 
 
@@ -209,6 +218,11 @@ def no_sums(mac):
     (mac / "releases" / f"v{VER}" / "SHA256SUMS").unlink()
 
 
+def nothing_attached(mac):
+    not_attached(mac)
+    no_sums(mac)
+
+
 def sums_of_another(mac):
     release(mac, sums=f"{'0' * 64}  {FILE}\n")
 
@@ -235,7 +249,8 @@ def another_member(mac):
 
 
 @pytest.mark.parametrize("what, why", [(newer_cli, "cli/ here is not"), (newer_cli_committed, "cli/ here is not"), (a_new_file, "cli/ here is not"),
-                                       (no_release, "does not know the release"), (not_attached, FILE), (no_sums, "SHA256SUMS"),
+                                       (no_release, "does not know the release"), (not_attached, f"/{FILE} (a release has none"), (no_sums, "/SHA256SUMS (a release has none"),
+                                       (nothing_attached, "/SHA256SUMS (a release has none"),
                                        (sums_of_another, "sha256"), (sums_without_it, "sha256"), (broken_file, "sha256"),
                                        (another_version, "does not hold"), (the_small_engine, "does not hold"), (another_member, "does not hold")])
 def test_what_does_not_fit_is_built(mac, what, why):
@@ -245,6 +260,25 @@ def test_what_does_not_fit_is_built(mac, what, why):
     assert r.stderr.startswith("building relic5 here: ") and why in r.stderr
     assert "--features native" in log[0] and is_now(mac) == "relic5 v2 (rust)"
     assert names(mac) == ["relic5", "relic5.bak-v1"]
+
+
+SILENT = '#!/bin/sh\nPATH=/usr/bin:/bin\ncurl "$@" || :\n'
+
+
+@pytest.mark.parametrize("what", [not_attached, no_sums, nothing_attached])
+def test_a_curl_that_hides_a_missing_file(mac, what):
+    """With --retry, the curl 8.14.1 of macOS ends with 0 for a file that is not there. Nothing comes in by that: it is built."""
+    script(mac / "stubs/curl", SILENT)
+    what(mac)
+    r, _ = get(mac)
+    assert (r.returncode, is_now(mac), names(mac)) == (0, "relic5 v2 (rust)", ["relic5", "relic5.bak-v1"]), r.stderr
+
+
+@pytest.mark.parametrize("what", [not_attached, no_sums, nothing_attached])
+def test_the_reason_when_curl_hides_a_missing_file(mac, what):
+    script(mac / "stubs/curl", SILENT)
+    what(mac)
+    assert get(mac)[0].stderr.startswith("building relic5 here: could not get ")
 
 
 @pytest.mark.parametrize("machine", ["Darwin x86_64", "Linux aarch64", "Linux x86_64"])

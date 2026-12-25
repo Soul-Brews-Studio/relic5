@@ -76,7 +76,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"repo": STR, "since": STR, "until": STR, "limit": INT,
                      "via": SEARCH_PROPS["via"], "chat": SEARCH_PROPS["chat"], "from_user": SEARCH_PROPS["from_user"], "parent": PARENT,
                      "home": SEARCH_PROPS["home"],
-                     "engine": {"type": "string", "description": "claude | codex"}, "machine": {"type": "string", "description": "the machine the session was pushed from, exact name (m5, white)"},
+                     "engine": {"type": "string", "description": "claude | codex"}, "machine": {"type": "string", "description": "the machine the session was pushed from, exact name (m5, white); of several, the one where it goes furthest"},
                      "with_children": {"type": "boolean", "description": "put each session's sub-agents under it as `subagents` (the Sessions page)"},
                      "by_repo": {"type": "boolean", "description": "also return repos: sessions and events per repo for the same window and filters, most first (a session with no repo counts as '(no repo) <tenant>')"}},
                      "additionalProperties": False}},
