@@ -15,7 +15,8 @@ nightly job is off since 2026-10-26, like every other autostart. The hub warns w
 | `config/tokens` | the hub's token file; a hub restored without it locks every client out |
 | `hub-status.json` | what the hub counted at backup time; the restore test compares against it |
 
-Not kept: `index/` (the month manifests and BM25 tables, rebuilt from `parts/` by `relic5 index`) and `app/` (git).
+Not kept: `index/` (the month manifests and BM25 tables, rebuilt from `parts/` by `relic5 index`), `app/` (git) and `fetch/` (what
+`bin/relic5-fetch` keeps as its way back, docs/MACHINES.md).
 
 Snapshots are `~/relic5-backup/white/<UTC yyyymmdd-hhmmss>/` on m5, `latest` points at the newest. Each one
 hardlinks the files that did not change since the previous one, so a snapshot costs only what changed. The newest 14

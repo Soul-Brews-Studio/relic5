@@ -1,0 +1,17 @@
+#!/bin/sh
+# relic5 fetch: this hub takes in machines that cannot log in to it, from another relic5 store that they push to (#468).
+#
+#   bin/relic5-fetch you@old-hub mba          # its folder there, ~/relic5/parts/mba, into this hub's
+#   bin/relic5-fetch -n you@old-hub mba       # dry run: copy it beside the store, check it, say what would come, throw it away
+#   bin/relic5-fetch you@old-hub:data mba m5  # another store folder there, two machines, one after the other
+#   bin/relic5-fetch /mnt/old-store mba       # a store on this machine, no ssh
+#   RELIC5_NEW_MACHINE=1 bin/relic5-fetch …   # a machine this hub does not know yet
+#
+# Run it on the hub. The other store is only read. What it does and why: src/relic5/fetch.py, docs/MACHINES.md.
+case "$0" in */*) HERE=$(dirname "$0") ;; *) HERE=$(dirname "$(command -v "$0")") ;; esac
+PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}"; export PYTHONPATH
+for PY in "${RELIC5_PYTHON:-}" "$HERE/../.venv/bin/python" "$HOME/relic5/app/.venv/bin/python" "$HOME/.local/share/uv/tools/relic5/bin/python" python3; do
+  [ -n "$PY" ] && "$PY" -c 'import duckdb, pyarrow, relic5.fetch' >/dev/null 2>&1 && exec "$PY" -m relic5.fetch "$@"
+done
+echo "relic5-fetch: no python here has duckdb and pyarrow: run 'uv sync' in this checkout, or name one in RELIC5_PYTHON" >&2
+exit 2

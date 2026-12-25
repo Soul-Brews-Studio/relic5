@@ -59,7 +59,7 @@ except (OSError, ValueError, KeyError):
 sealed = [x["month"] for x in m if x.get("state") != "open"]
 print(f"months: {len(sealed)} sealed (unchanged files are skipped), open: {', '.join(x['month'] for x in m if x.get('state') == 'open') or 'none'}")
 PY
-  keep=(--exclude=/app --exclude=/logs --exclude=/switch --exclude=/backups --exclude=.DS_Store)
+  keep=(--exclude=/app --exclude=/fetch --exclude=/logs --exclude=/switch --exclude=/backups --exclude=.DS_Store)
   del=(); [ "$arg" = prune ] && del=(--delete)
   remote "mkdir -p \$HOME/relic5"
   # the pointers as they are NOW: they name generations that exist at this moment. The hub may build a new

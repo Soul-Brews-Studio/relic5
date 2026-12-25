@@ -45,8 +45,7 @@ when that code path runs.
 | `RELIC5_TOKENS` | `relic5 serve` | `~/.config/relic5/tokens` | a 0600 file of `<machine> <token>` lines |
 | `RELIC5_DOORS` | `relic5 serve` | `open` | `token` when other people use the machine or the tailnet: nobody comes in without a token or a passkey |
 
-Fleet-specific on purpose, and safe to ignore: `deploy/hub-switch/` (moving the owner's hub between two of his
-machines), `deploy/launchd/`, `feeder/` (a macOS menu-bar app), `embed/hindsight-*`, `bin/relic5-month-recap`,
+Fleet-specific on purpose, and safe to ignore: `attic/` (retired scripts, docs/RETIRED.md), `deploy/launchd/`, `feeder/` (a macOS menu-bar app), `embed/hindsight-*`, `bin/relic5-month-recap`,
 `bin/relic5-discord-export`, and `relic5 import relic3` (an older system's data).
 
 ## Who gets in without a token

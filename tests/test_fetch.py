@@ -1,0 +1,298 @@
+"""bin/relic5-fetch (src/relic5/fetch.py, #468): one machine's folder from another store, a second folder here. No ssh."""
+import fcntl, hashlib, json, os, shutil, subprocess, sys, time
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from relic5 import autoindex as A
+from relic5 import fetch as F
+
+BIN = Path(__file__).parent.parent / "bin" / "relic5-fetch"
+FAKE_SSH = """#!/bin/sh
+while :; do case "$1" in -o|-l) shift 2 ;; -4|-6) shift ;; *) break ;; esac; done
+echo "$1" >> "$FAKE_LOG"; shift
+cd "$FAKE_HOME" && exec sh -c "$*"
+"""
+
+
+def part(store, m, rel, keys, at=1_760_000_000):
+    p = store / "parts" / m / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.table({"msgkey": list(keys), "chunk": [0] * len(keys), "text": [f"text of {k}" for k in keys]}), p)
+    os.utime(p, (at, at))
+    return p
+
+
+def receipts(store, m, *rels):
+    months = {}
+    for rel in rels:
+        s, f = rel.split("/")
+        months.setdefault(f[:-8], {"parts": {}})["parts"][s] = {"sha256": hashlib.sha256((store / "parts" / m / rel).read_bytes()).hexdigest()}
+    p = store / "parts" / m / "meta/receipts.json"
+    p.parent.mkdir(exist_ok=True)
+    p.write_text(json.dumps({"machine": m, "months": months}))
+
+
+def pushed(store, m, at, state="done", job=None):
+    """What a push leaves: its time in _versions.json, its line in the job log."""
+    p = store / "parts" / m / "_versions.json"
+    p.write_text(json.dumps({"machine": m, "at": at}))
+    os.utime(p, (when := time.mktime(time.strptime(at[:19], "%Y-%m-%dT%H:%M:%S")), when))   # rsync goes by size and time
+    (store / "logs").mkdir(exist_ok=True)
+    with open(store / "logs/jobs.jsonl", "a") as f:
+        f.write(json.dumps({"job": job or f"push-{m}-{at}", "verb": "push", "state": state, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                            "host": "elsewhere", "pid": 1, "message": f"machine {m}"}) + "\n")
+
+
+def everything(top):
+    return {str(p.relative_to(top)): (p.read_bytes(), int(p.stat().st_mtime)) for p in sorted(top.rglob("*")) if p.is_file()}
+
+
+def lines(hub):
+    p = hub / "logs/jobs.jsonl"
+    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+@pytest.fixture
+def two(tmp_path):
+    """(the hub, the other store, the environment). The other one has a newer month and a fuller open one of mba."""
+    hub, old = tmp_path / "hub", tmp_path / "old"
+    for st, extra in ((hub, []), (old, ["c", "d"])):
+        part(st, "mba", "text/2026-10.parquet", ["a", "b"])
+        part(st, "mba", "text/2026-11.parquet", ["x", *extra], at=1_760_000_000 + len(extra))
+        part(st, "white", "text/2026-10.parquet", ["w"] if st is hub else ["w", "w2"], at=1_760_000_000 + len(extra))
+        pushed(st, "mba", "2026-12-25T10:00:00+0700" if extra else "2026-12-03T10:00:00+0700")
+    part(old, "mba", "tools/2026-12.parquet", ["t"])
+    (old / "parts/mba/config/me/ghq/.github").mkdir(parents=True)
+    (old / "parts/mba/config/me/ghq/.github/CLAUDE.md").write_text("a rule")
+    (old / "parts/mba/text/.2026-12.parquet.aB3xYz").write_bytes(b"half")
+    receipts(old, "mba", "text/2026-10.parquet", "text/2026-11.parquet")
+    part(hub, "mba", "text/2026-09.parquet", ["a"])        # pruned there: what it says is in another month now
+    (hub / "logs/jobs.jsonl").unlink()
+    (tmp_path / "bin").mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RELIC5_")} | {
+        "HOME": str(tmp_path), "RELIC5_ROOT": str(hub), "RELIC5_PYTHON": sys.executable, "RELIC5_FETCH_PAUSE": "0",
+        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
+    return hub, old, env
+
+
+def fetch(env, *args):
+    return subprocess.run([str(BIN), *map(str, args)], env=env, capture_output=True, text=True, timeout=120)
+
+
+def fake_rsync(env, after):
+    """The real rsync, and then what `after` (python; `stage` is where it copied to, `n` the how-manieth run) does."""
+    d = Path(env["HOME"])
+    p = d / "bin/rsync"
+    p.write_text(f"#!{sys.executable}\nimport os, subprocess, sys\nsys.path.insert(0, {str(Path(__file__).parent)!r})\nfrom pathlib import Path\n"
+                 f"real = {shutil.which('rsync')!r}\nif '--server' in sys.argv:   # openrsync starts itself by its name\n    os.execv(real, [real, *sys.argv[1:]])\n"
+                 f"rc = subprocess.call([real, *sys.argv[1:]])\nstage = Path(sys.argv[-1])\ncount = Path({str(d / 'runs')!r})\n"
+                 f"n = len(count.read_text()) + 1 if count.exists() else 1\ncount.write_text('x' * n)\n{after}\nsys.exit(rc)\n")
+    p.chmod(0o755)
+    return d / "runs"
+
+
+def test_new_rows_arrive_and_nothing_else_changes(two):
+    hub, old, env = two
+    before, there = everything(hub), everything(old)
+    r = fetch(env, old, "mba")
+    assert r.returncode == 0, r.stderr
+    now = everything(hub / "parts/mba")
+    for rel in ("text/2026-11.parquet", "tools/2026-12.parquet", "_versions.json", "meta/receipts.json", "config/me/ghq/.github/CLAUDE.md"):
+        assert now[rel] == there[f"parts/mba/{rel}"]          # its time too: the hub knows a changed part by it
+    assert now["text/2026-09.parquet"] == before["parts/mba/text/2026-09.parquet"]   # no --delete
+    assert not [f for f in now if "aB3xYz" in f]
+    assert {k: v for k, v in everything(hub).items() if k.startswith("parts/white/")} == {k: v for k, v in before.items() if k.startswith("parts/white/")}
+    assert everything(old) == there                            # only read
+    assert "2 of 2 sealed parts" in r.stdout and not (hub / "fetch/stage-mba").exists()
+    ev = lines(hub)
+    assert [e["state"] for e in ev] == ["start", "progress", "done"] and ev[-1]["rc"] == 0
+    assert {(e["verb"], e["message"]) for e in ev} == {("push", "machine mba")} and len({e["job"] for e in ev}) == 1
+    assert A.decide(True, ev, time.time(), 1800) == A.NOW       # the index begins at once
+
+    # the way back, as printed: the folder as it was, every byte
+    cmd = next(x for x in r.stdout.splitlines() if x.startswith("way back")).split(None, 2)[2]
+    subprocess.run(["sh", "-c", cmd], check=True)
+    assert everything(hub / "parts/mba") == {k[len("parts/mba/"):]: v for k, v in before.items() if k.startswith("parts/mba/")}
+
+
+def test_the_push_time_goes_in_last(two, monkeypatch):
+    hub, old, _ = two
+    put = []
+    real = os.replace
+    monkeypatch.setattr(F.os, "replace", lambda a, b: (put.append(os.path.relpath(b, hub / "parts/mba")), real(a, b)))
+    F.Fetch(str(hub), F.Source(str(old)), "mba", False).run()
+    assert put[0].startswith("text/") and put[-1] == "_versions.json"
+
+
+def test_a_second_fetch_brings_nothing_and_keeps_no_copy(two):
+    hub, old, env = two
+    assert fetch(env, old, "mba").returncode == 0
+    now, kept = everything(hub / "parts"), os.listdir(hub / "fetch/before")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 0 and " 0 files" in r.stdout and "way back" not in r.stdout
+    assert everything(hub / "parts") == now and os.listdir(hub / "fetch/before") == kept
+
+
+def test_a_dry_run_changes_nothing(two):
+    hub, old, env = two
+    before = everything(hub)
+    r = fetch(env, "-n", old, "mba")
+    assert r.returncode == 0 and "would come" in r.stdout and "text                3 -> 5" in r.stdout, r.stdout + r.stderr
+    after = everything(hub)
+    after.pop("fetch/mba.lock")
+    assert after == before
+
+
+@pytest.mark.parametrize("dry", [[], ["-n"]])
+@pytest.mark.parametrize("keys", [["x"], ["other", "c", "d", "e"]])   # fewer rows; more rows, but not the one that is here
+def test_a_store_that_is_behind_is_refused(two, dry, keys):
+    hub, old, env = two
+    part(hub, "mba", "text/2026-11.parquet", ["x", "y", "z"])
+    part(old, "mba", "text/2026-11.parquet", keys, at=1_770_000_000)
+    receipts(old, "mba", "text/2026-10.parquet")
+    before = everything(hub / "parts")
+    r = fetch(env, *dry, old, "mba")
+    assert r.returncode == 2 and "rows that the other store does not have" in r.stderr
+    assert everything(hub / "parts") == before
+    assert [e["state"] for e in lines(hub)] == ([] if dry else ["start", "error"])
+
+
+def test_a_month_that_only_the_hub_has_is_refused(two):
+    hub, old, env = two
+    part(hub, "mba", "thinking/2026-08.parquet", ["only here"])
+    r = fetch(env, old, "mba")
+    assert r.returncode == 2 and "thinking: 1 rows here, 0 there, 1 messages only here" in r.stderr
+
+
+@pytest.mark.parametrize("harm, says", [
+    ("(stage / 'text/2026-11.parquet').write_bytes((stage / 'text/2026-11.parquet').read_bytes()[:-9])", "cannot be opened"),
+    ("import test_fetch as T; T.part(stage.parent / 'x', 'm', 't', list('xcde')); os.replace(stage.parent / 'x/parts/m/t', stage / 'text/2026-11.parquet')", "receipts say"),
+    ("(stage / 'meta/receipts.json').write_text('{')", "receipts.json cannot be read"),
+    ("sys.stderr.write('connection lost'); rc = 12", "connection lost"),
+])
+def test_a_broken_copy_is_an_error_and_the_old_data_is_whole(two, harm, says):
+    hub, old, env = two
+    before = everything(hub / "parts")
+    fake_rsync(env, harm)
+    r = fetch(env, old, "mba")
+    assert r.returncode == 1 and says in r.stderr, r.stdout + r.stderr
+    ev = lines(hub)
+    assert [e["state"] for e in ev] == ["start", "error"] and says in ev[-1]["error"]
+    assert everything(hub / "parts") == before and not (hub / "fetch/stage-mba").exists()
+
+
+def test_a_push_that_lands_during_the_copy_is_copied_again(two):
+    hub, old, env = two
+    runs = fake_rsync(env, f"""if n == 1:
+    import test_fetch as T
+    old = Path({str(old)!r})
+    T.part(old, 'mba', 'text/2026-11.parquet', list('xcdef'), at=1_770_000_000)
+    T.receipts(old, 'mba', 'text/2026-10.parquet', 'text/2026-11.parquet')
+    T.pushed(old, 'mba', '2026-12-25T10:10:00+0700')""")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 0 and runs.read_text() == "xx", r.stderr
+    assert pq.read_table(hub / "parts/mba/text/2026-11.parquet").num_rows == 5
+    assert "10:10" in (hub / "parts/mba/_versions.json").read_text()
+
+
+def test_a_push_that_still_runs_there_is_waited_for_and_then_left(two):
+    hub, old, env = two
+    pushed(old, "mba", "2026-12-25T10:00:00+0700", state="start", job="open")
+    before, runs = everything(hub / "parts"), fake_rsync(env, "")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 75 and "keeps pushing" in r.stderr and not runs.exists()
+    assert everything(hub / "parts") == before and lines(hub)[-1]["state"] == "error"
+    pushed(old, "mba", "2026-12-25T10:20:00+0700", job="open")
+    assert fetch(env, old, "mba").returncode == 0
+
+
+def test_a_push_to_this_hub_during_the_copy_wins(two):
+    hub, old, env = two
+    fake_rsync(env, f"import test_fetch as T; T.pushed(Path({str(hub)!r}), 'mba', '2026-12-25T11:00:00+0700')")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 75 and "pushed to this hub itself" in r.stderr
+    assert "11:00" in (hub / "parts/mba/_versions.json").read_text() and not (hub / "parts/mba/tools").exists()
+
+
+def test_two_fetches_at_once(two):
+    hub, old, env = two
+    (hub / "fetch").mkdir()
+    before = everything(hub / "parts")
+    with open(hub / "fetch/mba.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        r = fetch(env, old, "mba")
+        assert r.returncode == 75 and "another fetch of mba" in r.stderr
+        assert everything(hub / "parts") == before and lines(hub) == []
+    both = [subprocess.Popen([str(BIN), str(old), "mba"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(2)]
+    assert sorted(p.wait(timeout=120) for p in both) in ([0, 75], [0, 0])
+    assert pq.read_table(hub / "parts/mba/text/2026-11.parquet").num_rows == 3
+
+
+def test_a_kill_writes_the_last_line(two):
+    hub, old, env = two
+    before = everything(hub / "parts")
+    fake_rsync(env, "import signal, time; os.kill(os.getppid(), signal.SIGTERM); time.sleep(1)")
+    assert fetch(env, old, "mba").returncode == 143
+    assert [e["state"] for e in lines(hub)] == ["start", "error"] and everything(hub / "parts") == before
+
+
+@pytest.mark.parametrize("name", ["../old", "..", ".", "", "mba/text", "/etc", "Mba", "mba\n", "-n", "a b", "$(id)"])
+def test_a_name_that_is_no_folder_of_parts(two, name):
+    hub, old, env = two
+    before = everything(hub)
+    r = fetch(env | {"RELIC5_NEW_MACHINE": "1"}, old, "mba", name)   # the good one before it does not run either
+    assert r.returncode == 2 and "bad machine name" in r.stderr
+    assert everything(hub) == before
+
+
+def test_links_do_not_lead_out(two, tmp_path):
+    hub, old, env = two
+    out = tmp_path / "out"
+    out.mkdir()
+    (hub / "parts/linked").symlink_to(out)
+    part(old, "linked", "text/2026-10.parquet", ["a"])
+    r = fetch(env, old, "linked")
+    assert r.returncode == 2 and "resolves to" in r.stderr
+    (hub / "parts/mba/tools").symlink_to(out)
+    r = fetch(env, old, "mba")
+    assert r.returncode == 2 and "is a link" in r.stderr and os.listdir(out) == []
+    (hub / "parts/mba/tools").unlink()
+    (old / "parts/mba/memory").symlink_to("/etc")              # and none is taken over
+    (old / "parts/mba/meta/vaults.json").symlink_to("/etc/hosts")
+    assert fetch(env, old, "mba").returncode == 0
+    assert not (hub / "parts/mba/memory").exists() and not (hub / "parts/mba/meta/vaults.json").is_symlink()
+
+
+def test_a_machine_that_the_hub_does_not_know(two):
+    hub, old, env = two
+    part(old, "mini", "text/2026-10.parquet", ["n"])
+    r = fetch(env, old, "mini")
+    assert r.returncode == 2 and "RELIC5_NEW_MACHINE=1" in r.stderr and not (hub / "parts/mini").exists()
+    r = fetch(env | {"RELIC5_NEW_MACHINE": "1"}, old, "mini")
+    assert r.returncode == 0 and (hub / "parts/mini/text/2026-10.parquet").exists(), r.stderr
+    r = fetch(env, old, "nobody")
+    assert r.returncode == 2
+
+
+@pytest.mark.parametrize("store", ["-oProxyCommand=x", "me@old:a b", "me@old:$(id)", ":x", ""])
+def test_a_store_that_is_none(two, store):
+    hub, _, env = two
+    assert fetch(env, store, "mba").returncode == 2 and lines(hub) == []
+    assert fetch(env, hub, "mba").returncode == 2                # itself
+
+
+def test_over_ssh(two, tmp_path):
+    hub, old, env = two
+    ssh = tmp_path / "bin/ssh"
+    ssh.write_text(FAKE_SSH)
+    ssh.chmod(0o755)
+    env = env | {"FAKE_HOME": str(tmp_path), "FAKE_LOG": str(tmp_path / "hosts")}
+    r = fetch(env, "me@old-hub:old", "mba", "white")
+    assert r.returncode == 0, r.stderr
+    assert {h.split("@")[-1] for h in (tmp_path / "hosts").read_text().split()} == {"old-hub"}   # GNU rsync gives the login as -l
+    assert pq.read_table(hub / "parts/mba/text/2026-11.parquet").num_rows == 3
+    assert pq.read_table(hub / "parts/white/text/2026-10.parquet").num_rows == 2
+    assert lines(hub)[0]["fetched_from"] == "me@old-hub"
