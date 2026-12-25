@@ -8,6 +8,7 @@ public struct SearchHit: Equatable, Sendable, Identifiable {
     public var marks: [Range<Int>]           // what matched, in Unicode code points of `text`
     public var at: Date?, who: String        // "you" | "assistant"
     public var machine: String, place: String, name: String?
+    public var times = 1                     // how many messages this row stands for
 
     public init?(_ j: J) {
         guard let uid = j["uid"].string, let snippet = j["text_snippet"].string else { return nil }
@@ -62,5 +63,19 @@ public struct SearchAnswer: Equatable, Sendable {
         guard j["hits"].exists else { throw HubError.shape }
         hits = j["hits"].array.compactMap(SearchHit.init)
         note = j["note"].string
+    }
+
+    /// What the hub is asked for, and what the panel has room for.
+    public static let asked = 24, shown = 6
+
+    /// The rows for the panel, best first, no two of them that a person could not tell apart: a task that went to four helper
+    /// agents is four messages with the same words in the same session. One row stands for them, and says for how many.
+    public var rows: [SearchHit] {
+        var rows: [SearchHit] = [], known: [[String]: Int] = [:]
+        for h in hits {
+            let looks = [h.text, h.who, h.name ?? h.place, h.machine]
+            if let i = known[looks] { rows[i].times += 1 } else { known[looks] = rows.count; rows.append(h) }
+        }
+        return Array(rows.prefix(Self.shown))
     }
 }

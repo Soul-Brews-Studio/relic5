@@ -195,6 +195,7 @@ struct HitRow: View {
                     Text(hit.who == "you" ? "you" : hit.who)
                     Text("·")
                     Text(hit.name ?? hit.place).lineLimit(1).truncationMode(.tail)
+                    if hit.times > 1 { Text("·"); Text("\(hit.times)×").fixedSize() }
                     Spacer(minLength: 0)
                     Text(hit.machine)
                 }

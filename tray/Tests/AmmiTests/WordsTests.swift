@@ -65,6 +65,22 @@ final class WordsTests: XCTestCase {
         XCTAssertNil(SearchHit(J(["uid": "x"])))
     }
 
+    /// The first real search in the installed app: four of its six rows were one task that went to four helper agents.
+    func testRowsThatLookTheSameAreOne() throws {
+        func hit(_ uid: String, _ text: String, _ name: String = "Survey", _ machine: String = "harbor", _ role: String = "user") -> [String: Any] {
+            ["uid": uid, "partition": "2026-12", "role": role, "machines": [machine], "session_name": name, "text_snippet": text]
+        }
+        let a = try SearchAnswer(J(["hits": [
+            hit("1", "count the reefs"), hit("2", "the plan"), hit("3", "count  the\nreefs"), hit("4", "count the reefs", "Another talk"),
+            hit("5", "count the reefs", "Survey", "tide"), hit("6", "count the reefs", "Survey", "harbor", "assistant"), hit("7", "count the reefs")]]))
+        XCTAssertEqual(a.rows.map(\.id), ["1", "2", "4", "5", "6"])                       // another session, machine or speaker is another row
+        XCTAssertEqual(a.rows.map(\.times), [3, 1, 1, 1, 1])
+        let many = try SearchAnswer(J(["hits": (1...SearchAnswer.asked).map { hit("\($0)", $0 < 10 ? "same" : "other \($0)") }]))
+        XCTAssertEqual(many.rows.map(\.text), ["same", "other 10", "other 11", "other 12", "other 13", "other 14"])
+        XCTAssertEqual(many.rows[0].times, 9)
+        XCTAssertEqual(try SearchAnswer(J(["hits": []])).rows, [])
+    }
+
     // MARK: the page's address
 
     func testTheHttpsNameOfThisHub() throws {

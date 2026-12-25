@@ -117,10 +117,12 @@ enum Snapshot {
 
     static var hits: [SearchHit] {
         let raw = #"""
-        [{"uid":"a1","partition":"2026-12","ts":"2026-12-25T13:12:00Z","role":"user","machines":["harbor"],"session_name":"Reef survey plan","text_snippet":"can we keep the coral budget under two boats this season? the coral team wants three","snippet_marks":[[16,21],[22,28],[62,67]]},
+        {"hits": [{"uid":"a1","partition":"2026-12","ts":"2026-12-25T13:12:00Z","role":"user","machines":["harbor"],"session_name":"Reef survey plan","text_snippet":"can we keep the coral budget under two boats this season? the coral team wants three","snippet_marks":[[16,21],[22,28],[62,67]]},
          {"uid":"a2","partition":"2026-12","ts":"2026-12-22T03:20:00Z","role":"assistant","machines":["harbor"],"session_name":"Budget table","text_snippet":"The coral budget is in the second sheet: 14 dives, two boats, one spare compressor. I moved the travel line below it so that the total stays the same.","snippet_marks":[[4,9],[10,16]]},
-         {"uid":"a3","partition":"2026-11","ts":"2026-11-30T08:00:00Z","role":"user","machines":["tide"],"repo_key":"-opt-Code-github-com-sea-lab-survey","text_snippet":"งบปะการังรอบนี้ใช้ coral budget เดิมได้เลย","snippet_marks":[[19,24],[25,31]]}]
+         {"uid":"a4","partition":"2026-12","ts":"2026-12-22T03:20:00Z","role":"assistant","machines":["harbor"],"session_name":"Budget table","text_snippet":"The coral budget is in the second sheet: 14 dives, two boats, one spare compressor. I moved the travel line below it so that the total stays the same.","snippet_marks":[[4,9],[10,16]]},
+         {"uid":"a5","partition":"2026-12","ts":"2026-12-22T03:20:00Z","role":"assistant","machines":["harbor"],"session_name":"Budget table","text_snippet":"The coral budget is in the second sheet: 14 dives, two boats, one spare compressor. I moved the travel line below it so that the total stays the same.","snippet_marks":[[4,9],[10,16]]},
+         {"uid":"a3","partition":"2026-11","ts":"2026-11-30T08:00:00Z","role":"user","machines":["tide"],"repo_key":"-opt-Code-github-com-sea-lab-survey","text_snippet":"งบปะการังรอบนี้ใช้ coral budget เดิมได้เลย","snippet_marks":[[19,24],[25,31]]}]}
         """#
-        return try! J(data: Data(raw.utf8)).array.compactMap(SearchHit.init)
+        return try! SearchAnswer(J(data: Data(raw.utf8))).rows
     }
 }

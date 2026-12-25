@@ -300,9 +300,9 @@ final class Finder {
             (busy, asking) = (true, q)
             defer { if turn == mine { (busy, asking) = (false, "") } }
             do {
-                let a = try SearchAnswer(try await client.get("/api/search", ["q": q, "limit": "6"], timeout: 45))
+                let a = try SearchAnswer(try await client.get("/api/search", ["q": q, "limit": "\(SearchAnswer.asked)"], timeout: 45))
                 guard !Task.isCancelled else { return }
-                (hits, asked, trouble, picked) = (a.hits, q, nil, 0)
+                (hits, asked, trouble, picked) = (a.rows, q, nil, 0)
             } catch is CancellationError {
             } catch { if !Task.isCancelled { (hits, asked, trouble) = ([], q, "The hub gave no answer. Return tries again."); asked = "" } }
         }
