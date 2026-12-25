@@ -162,13 +162,14 @@ def age(ts: str | None, now: float | None = None) -> str:
     return (f"{s // 86400} d" if s >= 86400 else f"{s // 3600} h" if s >= 3600 else f"{s // 60} min") + " old"
 
 
-def notice(why: str, refused: int = 0) -> str:
-    """#386: the stderr line of every read the store answered, so an old copy cannot pass for the hub."""
+def notice(why: str, refused: int = 0, at: str | None = None) -> str:
+    """#386: the stderr line of every read the store (`at`, else root()) answered, so an old copy cannot pass for the hub. In an agent's tool
+    call it is the reply's `note` (shim.py)."""
     from . import client
     if why.startswith("hub unreachable (") and "): " in why:   # the system's own words differ between the two CLIs
         why = why.split("): ", 1)[0] + ")"
-    ts = newest()
-    out = (f"relic5: answered from this machine's store {root()}, newest row "
+    ts = newest(at)
+    out = (f"relic5: answered from this machine's store {at or root()}, newest row "
            f"{ts + ' (' + age(ts) + ')' if ts else 'unknown'}: {why}")
     if refused:
         u = client.url()

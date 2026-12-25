@@ -213,14 +213,19 @@ def test_mcp_shim_answers_embedded_when_the_hub_is_down(hub, built, monkeypatch)
     out = io.StringIO()
     shim.serve(DEAD, io.StringIO("".join(json.dumps(m) + "\n" for m in msgs)), out, reader=local.Reader(built))
     got = [json.loads(x) for x in out.getvalue().splitlines()]
-    assert strip(json.loads(got[0]["result"]["content"][0]["text"])) == strip(json.loads(want["result"]["content"][0]["text"]))
+    says = f"answered from this machine's store {built}, newest row {local.newest(built)} ({local.age(local.newest(built))}): "
+    hits, asked = strip(json.loads(got[0]["result"]["content"][0]["text"])), strip(json.loads(want["result"]["content"][0]["text"]))
+    assert next(iter(hits)) == "note" and hits.pop("note") == says + f"hub unreachable ({DEAD})"
+    assert asked.pop("note") is None and hits == asked
     assert len(got[1]["result"]["tools"]) == len(hub.post("/mcp", json=msgs[1], headers=H).json()["result"]["tools"])
-    assert got[2]["result"]["isError"] and "relic5 serve" in got[2]["result"]["content"][0]["text"]
+    first, second = got[2]["result"]["content"]
+    assert got[2]["result"]["isError"] and first["text"] == says + f"hub unreachable ({DEAD})" and "relic5 serve" in second["text"]
     monkeypatch.setenv("RELIC5_LOCAL", "1")   # forced: the hub is never tried
     monkeypatch.setattr(shim, "forward", lambda *a: pytest.fail("forwarded in forced embedded mode"))
     out = io.StringIO()
     shim.serve("http://hub", io.StringIO(json.dumps(msgs[0]) + "\n"), out, reader=local.Reader(built))
-    assert json.loads(json.loads(out.getvalue())["result"]["content"][0]["text"])["hits"]
+    forced = json.loads(json.loads(out.getvalue())["result"]["content"][0]["text"])
+    assert forced["hits"] and forced["note"] == says + "RELIC5_LOCAL=1"
 
 
 def test_worker_child_matches_and_ends_when_idle(hub, built, monkeypatch):
@@ -352,6 +357,46 @@ def test_the_store_answers_and_says_so_when_that_hub_is_down(elsewhere, built, m
     err = capsys.readouterr().err
     assert err.startswith(f"relic5: answered from this machine's store {built}, newest row 2026-")
     assert err.rstrip().endswith(f": hub unreachable ({HUB})") and err.count("\n") == 1
+
+
+def test_the_mcp_helper_follows_a_hub_that_moved(elsewhere, built, tmp_path, monkeypatch):
+    """#484: the hub-url file is read for every call. While the hub is away an old store answers and says that it is old; the hub's new address,
+    written while the session runs, is asked at once, also within the time in which the old one would not be."""
+    import urllib.error
+    ask = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "relic_search", "arguments": {"query": "hub"}}})
+    new, asked, knocked = "http://new-box.example.ts.net:8795", [], []
+
+    def forward(url, msg):
+        asked.append(url)
+        if url == new:
+            return {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": '{"hits": ["new hub"]}'}]}}
+        raise urllib.error.HTTPError(url, 502, "Bad Gateway", None, io.BytesIO(b""))   # tailscale's answer while the hub is down
+    monkeypatch.setattr(shim, "forward", forward)
+    monkeypatch.setattr(local, "hub_connects", lambda url, timeout=None: knocked.append(url) or ("timed out" if len(knocked) == 1 else None))
+    monkeypatch.setattr(shim, "STICKY_S", 0.0)
+    f, seen = tmp_path / "hub-url", []
+
+    def session():
+        yield ask                                  # switched off: nothing is sent, nobody waits a minute
+        yield ask                                  # up again, but only the proxy answers
+        monkeypatch.setattr(shim, "STICKY_S", 3600.0)
+        yield ask
+        yield ask                                  # not asked again for a while
+        f.write_text(new + "\n")
+        yield ask                                  # it moved
+        f.write_text("")
+        yield ask                                  # no hub is set any more
+        f.write_text(new + "\n")
+        yield ask
+    out = io.StringIO()
+    shim.serve(None, session(), out, reader=local.Reader(built))
+    for line in out.getvalue().splitlines():
+        seen.append(json.loads(json.loads(line)["result"]["content"][0]["text"]))
+    says = f"answered from this machine's store {built}, newest row {local.newest(built)} ({local.age(local.newest(built))}): "
+    away, proxy = says + f"hub unreachable ({HUB})", says + "hub answered 502 (not relic5)"
+    assert [r.get("note") for r in seen] == [away, proxy, proxy, proxy, None, says + "no hub is set", None]
+    assert all(r["hits"] for r in seen) and [r["hits"] == ["new hub"] for r in seen] == [False] * 4 + [True, False, True]
+    assert asked == [HUB, HUB, new, new] and knocked == [HUB, HUB, HUB, new, new]
 
 
 def test_a_refusal_is_per_request_and_names_the_token_line(elsewhere, built, monkeypatch, capsys):
