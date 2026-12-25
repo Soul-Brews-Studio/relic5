@@ -70,7 +70,7 @@ mkdir -p "$SNAP.partial/config"
 # Privacy by the directories (700), not by file modes: a changed mode would defeat --link-dest (every file copied).
 chmod 700 "$SNAP.partial"
 # What the hub counted when this was taken: the restore test rebuilds from the snapshot and must match these.
-# The hub wants a token on every request (m6: another tailnet owner, no tailnet door): this hub's line of the token
+# The hub may want a token on every request (RELIC5_DOORS=token, or another tailnet's owner): this hub's line of the token
 # file (`<origin> <token>`), else a bare token, as client.token_for picks it; read from the file, never echoed.
 TOKFILE="${RELIC5_TOKEN_FILE:-$HOME/.config/relic5/token}"
 origin=$(printf '%s' "$STATUS_URL" | sed -E 's#^(https?://[^/]+).*#\1#')
