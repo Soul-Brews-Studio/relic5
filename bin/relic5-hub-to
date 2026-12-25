@@ -9,7 +9,8 @@
 # The url, when not given, is https://<the new hub's tailnet name>:8796 (tailscale serve in front of the hub: tailnet
 # pages are HTTPS, Nat 2026-12-21; bin/relic5-mirror serve sets it up). With `apply` both files are rewritten, the old
 # ones kept beside them (.prev). Run it on every machine that pushes. The token file is not touched: when the new
-# hub holds the same tokens as the old one, a token already here keeps working if it is not bound to the old address.
+# hub holds the same tokens as the old one, a token already here keeps working if it is not bound to the old address
+# (a line `<hub url> <token>` is; a line with only the token is not).
 set -euo pipefail
 target=${1:-}; target=${target#host=}; url=""; apply=""
 for a in "${@:2}"; do case "$a" in apply|apply=apply|apply=1) apply=1;; url=*) url=${a#url=};; "" ) ;; *) url=$a;; esac; done
@@ -29,19 +30,31 @@ here=$(remote "hostname -s" | tr 'A-Z' 'a-z')
 ssh_new=$target; [ "$here" = "$(hostname -s | tr 'A-Z' 'a-z')" ] && ssh_new=local
 
 ok=1
-st=$(remote "curl -fsS -m 20 http://127.0.0.1:$PORT/api/status" 2>/dev/null) || { st=""; ok=0; }
+# this machine's token for that hub, by the rule of client.py token_for: the line that names the hub, else the bare one
+tok=""
+[ -s "$CONF/token" ] && tok=$(awk -v u="$url" 'function o(s) {sub(/\/+$/, "", s); return tolower(s)}
+  /^#/ || !NF {next} NF > 1 && o($1) == o(u) {hit = $2; exit} NF == 1 && bare == "" {bare = $1} END {print (hit == "" ? bare : hit)}' "$CONF/token")
+# the header goes in on stdin: on the command line every account of this machine could read it in `ps`
+ask() { if [ -n "$tok" ]; then printf 'Authorization: Bearer %s\n' "$tok" | curl -s -m 20 -H @- "$@"; else curl -s -m 20 "$@"; fi; }
+code=$(ask -o /dev/null -w '%{http_code}' "$url/api/status" || true)
+# a hub with closed doors (RELIC5_DOORS=token) answers its own machine 401: then its numbers come from the url, with the token
+near=$(remote "curl -s -m 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/status" 2>/dev/null || true)
+st=""; doors=""
+case "$near" in
+  200) st=$(remote "curl -fsS -m 20 http://127.0.0.1:$PORT/api/status" 2>/dev/null || true);;
+  401) doors="  wants a token or a passkey from everyone (RELIC5_DOORS=token)"; [ "$code" = 200 ] && st=$(ask "$url/api/status" || true);;
+esac
 echo "new hub $target"
+[ -z "$doors" ] || echo "$doors"
 if [ -n "$st" ]; then
   printf '%s' "$st" | python3 -c '
 import json, sys
 d = json.load(sys.stdin); r = d.get("rows", {}); c = d.get("code", {}); m = d.get("months", {})
-print("  answers on its loopback: relic5 %s, hub_machine %s, %s text rows, %s sealed months" % (c.get("version"), d.get("hub_machine"), format(r.get("text", 0), ","), m.get("sealed")))'
-else
-  echo "  ✗ no hub answers on its loopback port $PORT (start it first)"
+print("  answers: relic5 %s, hub_machine %s, %s text rows, %s sealed months" % (c.get("version"), d.get("hub_machine"), format(r.get("text", 0), ","), m.get("sealed")))'
+elif [ -z "$doors" ]; then
+  echo "  ✗ no hub answers on its loopback port $PORT (start it first)"; ok=0
 fi
 if remote "test -d \$HOME/relic5/parts/$machine"; then echo "  holds parts/$machine"; else echo "  ✗ holds no parts/$machine: a push from here would be refused as a new machine"; ok=0; fi
-tok=""; [ -s "$CONF/token" ] && tok=$(head -1 "$CONF/token" | tr -d ' \n')
-code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' ${tok:+-H "Authorization: Bearer $tok"} "$url/api/status" || true)
 case "$code" in 200) echo "  $url answers this machine (http 200)";; *) echo "  ✗ $url answers this machine with http ${code:-none} (token or tailnet door)"; ok=0;; esac
 echo "this machine ($machine)"
 echo "  hub-url  $(cur hub-url)  ->  $url"

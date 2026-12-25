@@ -493,7 +493,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         """-> (rp_id, origin) for a passkey ceremony: the hub's own name (doors.names) and the page's https Origin on it."""
         import ipaddress
         rp = (request.url.hostname or "").lower()
-        names: set[str] = getattr(doors, "names", set())
+        names: set[str] = doors.hub_names() if hasattr(doors, "hub_names") else getattr(doors, "names", set())
         try:
             ipaddress.ip_address(rp.strip("[]"))
             is_ip = True
@@ -1083,7 +1083,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         app.add_api_route(path, make_route(tool), methods=["GET"])
 
 
-    if os.environ.get("RELIC5_WARM", "1") != "0":
+    if os.environ.get("RELIC5_WARM", "1") != "0" and getattr(doors, "enabled", True):   # closed doors refuse this caller too
         # the first page after a start asked every heavy route cold (Home 1.1 s, Knowledge 2.2 s, measured in a browser
         # 2026-10-25): ask them once here, through the app itself on the loopback door, so swr.py holds the answers
         WARM = ["/api/status", "/api/sessions?limit=500", "/api/sessions?limit=0", "/api/memory", "/api/oracles", "/api/homes",
