@@ -121,7 +121,8 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
   then gets the page again with the reason, a script the JSON error.
 - **One click** (#475): the relic5 app on a Mac ("Sign in with this Mac") and `relic5 open` open a link that signs the
   browser in, `https://<hub>/login#c=<code>&next=<path>`. The code works once and for two minutes, and the hub keeps it in
-  memory only. It is no token: it opens nothing but this page's form.
+  memory only. It is no token: it opens nothing but this page's form. But whoever opens the link first is signed in with
+  this machine's token, so do not send it to anybody.
   - Who can make one: a program that sends one of the hub's tokens (`POST /api/signin` with `Authorization: Bearer …` and
     `X-Relic5-Request: 1`). Who is let in without sending one (a cookie, a passkey, a tokenless door) gets `"code": null`.
   - The browser then has the same cookie as with that token pasted, so revoking the token signs it out. A browser that is
