@@ -67,7 +67,9 @@ How the client picks:
 - `--hub`, `RELIC5_HUB=1`, or an explicit `RELIC5_URL`: the hub. No store here: the hub too. If it cannot be reached
   (refused, no route, connect timeout, or no token file) **and** a store exists at the root, the same command is
   answered embedded. A hub that answers with an error is never re-asked locally.
-- `relic5 mcp` keeps the hub first: semantic search and the trace records (`relic_found`, tags) are the hub's.
+- `relic5 mcp` keeps the hub first: semantic search and the trace records (`relic_found`, tags) are the hub's. When the
+  store answers instead, the reply itself says so: its `note` begins with that same line (#484), because an agent never
+  sees stderr. The hub's address is read for every call, so after a move no session needs to be reconnected.
 - The local store is only as fresh as this machine's last `relic5 index`; the hub has every machine's pushes as they
   land. `--hub` when you need the newest.
 - **No hub is set** (no `RELIC5_URL`, no `hub-url` file, #466): a store here answers, also for `status`, `context` and

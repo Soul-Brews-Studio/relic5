@@ -121,9 +121,10 @@ It refuses to apply while the new hub does not answer, holds no `parts/<this mac
 When the new hub holds the old one's tokens, a bare token keeps working, and a line `<old hub url> <token>` needs a second
 line with the new address first. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`.
 
-A session that is open keeps the old address until it reconnects (`/mcp`), and a bare token goes to the hub in `hub-url`
-only. So `apply` also adds the line `<old hub url> <the bare token>` to the token file, unless the old address has one
-(2026-12-25: without it every open session got a 401 from the old hub). The dry run says when it would.
+A session that has the hub's own address in its MCP entry keeps it until it reconnects (`/mcp`); `relic5 mcp` reads `hub-url`
+for every call and follows by itself (#484). A bare token goes to the hub in `hub-url` only. So `apply` also adds the line
+`<old hub url> <the bare token>` to the token file, unless the old address has one (2026-12-25: without it every open session
+got a 401 from the old hub). The dry run says when it would.
 
 ## Not done yet
 
