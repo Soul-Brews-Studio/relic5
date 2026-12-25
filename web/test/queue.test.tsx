@@ -104,3 +104,13 @@ test("the checks leave to the hub what the hub does by itself, and only that", (
   expect(levels(queue(waiting, p), { warnings: ["month 2026-12: parts newer than its manifest; it waits since x"] }).slice(0, 2)).toEqual(byHand.slice(0, 2));
   expect(levels()).toEqual(["warning", "relic5 index --wait", "ok", undefined]);   // an older hub
 });
+
+test("a failed index is over when the next one ran fine, also when its message names a month", () => {
+  const jobs = (...e: JobEvent[]) => checks(hub(queue()), e).find(c => c.key === "jobs")!.level;
+  const boom = job("index", { job: "i1", state: "error", at: at(-600), host: "m6", message: 'IO Error: Could not read file "/r/parts/m5/text/2026-12/part-0.parquet"' });
+  expect(jobs(boom)).toBe("failed");
+  expect(jobs(boom, job("index", { job: "i2", state: "done", at: at(-60), host: "m5" }))).toBe("ok");
+  const recap = (id: string, state: string, min: number, message: string) => job("recap", { job: id, state, at: at(min), message } as Partial<JobEvent>);   // a recap is about one month
+  expect(jobs(recap("r1", "error", -600, "no file naming 2026-11"), recap("r2", "done", -60, "2026-10 written"))).toBe("failed");
+  expect(jobs(recap("r1", "error", -600, "no file naming 2026-11"), recap("r2", "done", -60, "2026-11 written"))).toBe("ok");
+});

@@ -58,7 +58,7 @@ def test_with_no_hub_set_a_bare_token_is_nobodys(tmp_path, monkeypatch):
 def test_no_code_names_a_machine_of_ours_as_the_hub():
     """#466: a built-in address outlives the hub that had it, and the old store there still answers."""
     files = [REPO / "justfile", REPO / "web/vite.config.ts", *(REPO / "bin").iterdir(),
-             *(f for d, end in (("src/relic5", "py"), ("embed", "*"), ("cli/src", "rs"), ("feeder/Sources", "swift"), ("tests/eval", "py")) for f in (REPO / d).rglob(f"*.{end}"))]
+             *(f for d, end in (("src/relic5", "py"), ("embed", "*"), ("cli/src", "rs"), ("tray/Sources", "swift"), ("tests/eval", "py")) for f in (REPO / d).rglob(f"*.{end}"))]
     assert len(files) > 100
     ours = re.compile(r"follow-rankine\.ts\.net:879\d|nat@white\.follow")
     assert [f"{f.relative_to(REPO)}: {m[0]}" for f in files if f.is_file() and (m := ours.search(f.read_text(errors="replace")))] == []

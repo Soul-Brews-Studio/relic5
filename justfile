@@ -57,6 +57,12 @@ web-test:
 web-dev hub="":
     hub="{{hub}}"; hub="${hub:-$(bin/relic5-hub-get --hub)}" && cd web && RELIC5_DEV_HUB="$hub" bun run dev
 
+# Ammi, relic5 in the menu bar (docs/TRAY.md): build it, put it into /Applications and open it. The one that runs is quit first.
+tray:
+    zsh tray/make_app.sh /Applications
+    @pkill -x Ammi; while pgrep -xq Ammi; do sleep 0.2; done
+    open /Applications/Ammi.app
+
 # Pet Studio (pet-studio/, from esp32-oracle): the desk-pet designer + its MCP, on the Mac that holds the pets.
 pet-studio:
     cd pet-studio && bun install && bun run build && bun server/index.ts
