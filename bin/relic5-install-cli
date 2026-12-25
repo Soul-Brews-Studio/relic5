@@ -60,6 +60,7 @@ download() {
   for part in SHA256SUMS "$file"; do
     why="could not get $from/$part (a release has none until bin/relic5-release-cli attached it)"
     curl -fsSL --retry 2 --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$new/$part" "$from/$part" 2>/dev/null || return 1
+    [ -s "$new/$part" ] || return 1   # macOS' curl 8.14.1 with --retry ends with 0 when the file is not there
   done
   why="the sha256 of $file is not the one in SHA256SUMS"
   [ "$(shasum -a 256 "$new/$file" | cut -c1-64)" = "$(awk -v f="$file" '$2 == f { print $1 }' "$new/SHA256SUMS")" ] || return 1

@@ -1,5 +1,9 @@
 # hub-switch: run the relic5 hub on m5, switch back to white any time
 
+**Retired 2026-12-25, do not run it** (docs/RETIRED.md, #468): `relic5-m5-cycle` copies `parts/` with `--delete`, and on a hub
+that other machines push to, that deletes their folders. `bin/relic5-fetch` brings a machine from another store,
+`just hub-switch` points a machine at another hub. The rest of this page is as it was.
+
 Built 2026-11-13 (Nat: "make relic5 run on m5, just stop white and ready to switch back any time").
 Clients keep `RELIC5_URL=http://white.follow-rankine.ts.net:8795`; nothing changes on them.
 

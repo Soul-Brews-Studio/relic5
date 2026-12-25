@@ -77,8 +77,9 @@ def test_indexed_hits_carry_marks(built):
     assert [h["text_snippet"][a:b] for a, b in h["snippet_marks"]] == ["zebra", "stripes"]
 
 
-def test_the_fixture_eval_corpus_is_deterministic():
+def test_the_fixture_eval_corpus_is_deterministic(monkeypatch):
     import sys
+    monkeypatch.setenv("RELIC5_NOW", "")   # the script sets a clock for its whole process: the tests after this one get theirs back
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "eval"))
     import recency
     rows, items = recency.corpus(7)

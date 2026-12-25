@@ -44,8 +44,7 @@ fn is_name(s: &str) -> bool {
 
 /// Its address. There may be none: a relic5 without a built-in hub (#466) says "" then
 fn address() -> Result<String, Fail> {
-    Some(hub::url()).filter(|u| !u.is_empty())
-        .ok_or_else(|| Fail::Other(format!("relic5: no hub is set: write its address to {}", hub::hub_url_file()), 1))
+    Some(hub::url()).filter(|u| !u.is_empty()).ok_or(Fail::NoHub)
 }
 
 fn hub_name() -> String {
@@ -291,7 +290,8 @@ fn trouble(e: Fail, misses: usize) -> (&'static str, String, u64) {
         }
         Fail::Http(c, _) => ("offline", format!("the hub answers {c}"), again),
         Fail::Unreachable(why) | Fail::Other(why, _) => ("offline", tidy(why.trim_start_matches("relic5: "), 200), again),
-        _ => ("offline", String::new(), again),
+        Fail::NoHub => ("offline", tidy(hub::no_hub().lines().next().unwrap_or(""), 200), again),
+        Fail::Exit(code) => ("offline", format!("exit code {code}"), again),
     }
 }
 
@@ -703,7 +703,9 @@ mod tests {
         let away: Vec<u64> = (0..7).map(|n| after(Fail::Unreachable("x".into()), n).1).collect();
         assert_eq!(away, [2, 5, 10, 30, 60, 60, 60]);
         assert_eq!(after(Fail::Http(502, "".into()), 0), ("offline", 2));
-        assert_eq!(trouble(Fail::Other("relic5: no hub is set: x".into(), 1), 9), ("offline", "no hub is set: x".into(), 60));
+        assert_eq!(trouble(Fail::Other("relic5: x".into(), 1), 9), ("offline", "x".into(), 60));
+        let (event, line, again) = trouble(Fail::NoHub, 9);
+        assert!((event, again) == ("offline", 60) && line.starts_with("no hub is set: ") && !line.contains("mkdir"), "{line}");   // its first line
         assert_eq!(after(Fail::Http(401, "".into()), 3), ("refused", 300));
         assert_eq!(after(Fail::Http(404, "{\"detail\":\"Not Found\"}".into()), 0), ("old-hub", 600));
         assert_eq!(trouble(Fail::Http(403, "{\"error\": \"only m5 itself\\n registers\"}".into()), 0).1, "only m5 itself registers");
