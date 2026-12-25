@@ -164,6 +164,18 @@ def test_a_call_that_nobody_takes_or_that_goes_silent(app, root, clock):
     assert jobs.read(root)[0][0]["state"] == "done"
 
 
+def test_a_machine_cannot_fill_the_job_log(app, root):
+    """jobs.read sees the end of the log only: one that says something else all the time would hide a backup that failed."""
+    async def scenario(hub):
+        await hub.ask("m5")
+        for calls in (1, 2):
+            i = (await hub.sync(machine="m5"))["called"][0]["id"]
+            for n in range(80):
+                await hub.ask("m5", now={"call": i, "state": ("running", "failed")[n % 2], "step": f"s{n}"})
+            assert len(lines(root)) == calls * (1 + ML.WORDS) and (await hub.of("m5"))["call"]["step"] == "s79"   # the list knows it all the same
+    on(app, scenario)
+
+
 def test_the_hub_ends_a_missed_call_by_itself(app, root, clock, monkeypatch):
     monkeypatch.setattr(ML, "TAKE", 0.1)
 

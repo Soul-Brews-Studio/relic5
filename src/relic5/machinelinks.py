@@ -25,6 +25,7 @@ WAIT, LONGEST = 25, 55     # seconds a question is held: what a machine is told 
 ASKED, SPOKE = 40, 120     # a machine is here when it asked so many seconds ago, or spoke of a running call
 TAKE, SILENT = 60, 900     # a call that nobody takes is over after the one, a running one without a word after the other
 LOG = 300                  # a line in the job log at least this often: jobs.read believes a job that says nothing for 10 minutes
+WORDS = 50                 # so many changes of what a machine says of one call go to the job log: more would push the hub's own failures out of it
 OPEN = ("waiting", "running")
 FIELDS = ("since", "last_seen", "app", "os", "sends", "token")
 CALL = ("id", "state", "by", "at", "taken_at", "ended_at", "step", "rc", "line")
@@ -95,6 +96,7 @@ class Links:
         self.held: dict[str, asyncio.Future[bool]] = {}   # the question a machine waits with: True is news, False a newer question
         self.spoke: dict[str, float] = {}    # when it last said something about its call
         self.logged: dict[str, float] = {}   # when that last went to the job log
+        self.words: dict[str, int] = {}      # how often it changed its word on this call
         self.timer: asyncio.TimerHandle | None = None
         self.closing = False
 
@@ -143,7 +145,9 @@ class Links:
         if any(c[k] != v for k, v in new.items()):
             c.update(new, taken_at=c["taken_at"] or iso(now()), ended_at=None if new["state"] == "running" else iso(now()))
             self.save()
-            self.log(m)
+            self.words[m] = self.words.get(m, 0) + 1
+            if self.words[m] <= WORDS:
+                self.log(m)
         elif c["state"] == "running" and now() - self.logged.get(m, 0) > LOG:
             self.log(m)
 
@@ -188,6 +192,7 @@ class Links:
         t = now()
         r["call"] = {**dict.fromkeys(CALL), "id": f"sync-{m}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime(t))}-{secrets.token_hex(2)}",
                      "state": "waiting", "by": by, "at": iso(t)}
+        self.words.pop(m, None)
         self.save()
         self.log(m)
         if (held := self.held.get(m)) and not held.done():
