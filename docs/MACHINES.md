@@ -38,7 +38,8 @@ It needs four programs in `~/.local/bin`:
   `bin/relic5-push` is a script, copy it.
 - `relic5`: `just cli` in a relic5 checkout on the new machine (docs/CLI.md, "Install").
 
-Two files decide what goes out. Write both before the first import, because nothing fails without them:
+Two files decide what goes out. Write both before the first import, because nothing fails without them. These lines write
+over a file that is already there: on a machine that has one, add to it instead.
 
 ```sh
 mkdir -p ~/.arra ~/.relic-scan
@@ -56,10 +57,11 @@ echo '{"exclude": ["/from-old-laptop/"]}' > ~/.relic-scan/_config.json
   cut is not missed. `relic-extract config` shows what is in effect. Turned on later, the next import sends the old months of
   that stream too. Of the tools only the calls go out; `kinds = ["call", "result"]` below `[extract.streams.tools]` adds
   the results.
-- `~/.relic-scan/_config.json`: `relic-scan` reads every agent home (`.claude`, `.codex`, ...) it finds below `~`, also in a
-  folder copied from another computer, and those sessions are filed under the new machine. `exclude` skips a path that holds
-  one of these texts. Write the folder's name between slashes, not `~/...`: a `~` is not expanded. `relic-scan scan` lists the
-  homes and reads none into the index; it does not read this file, so try a text with `relic-scan scan --exclude /from-old-laptop/`.
+- `~/.relic-scan/_config.json`: `relic-scan` reads every agent home (`.claude`, `.codex`, ...) it finds below `~` and
+  `/opt/Code`, also in a folder copied from another computer, and those sessions are filed under the new machine. `exclude`
+  skips a path that holds one of these texts. Write the folder's name between slashes, not `~/...`: a `~` is not expanded.
+  `relic-scan scan` lists the homes and reads none into the index; it does not read this file, so try a text with
+  `relic-scan scan --exclude /from-old-laptop/`.
   No such folder: leave the file out. What an index has already read stays in it, so this must be there before the first import.
 
 Then:
@@ -80,10 +82,11 @@ hand took the computer's own name and opened a second folder beside the real one
 `relic5 import`. Outside the owner's tailnet the machine also needs a token: `relic5 token new mini` on the hub makes it,
 and on the machine it is the line `http://your-hub:8795 <token>` in `~/.config/relic5/token` (mode 0600; docs/CLI.md).
 
-After the first import run `relic5 doctor` there. It warns when a stream is off in that machine's settings, and names the
-homes its history came from that are not directly below `~` (under "cannot tell": it may be a copy, or a project's own
-`.claude`). Without `relic-extract` on that machine it says nothing about streams. Run anywhere else, it warns of a machine that
-has text on the hub and no row of the other two; one that only has no thinking is no problem.
+When the hub has indexed the first import (`relic5 import --wait` stays for that, at most 10 minutes), run `relic5 doctor`
+there. It warns when a stream is off in that machine's settings, and names the homes its history came from that are not
+directly below `~` (under "cannot tell": it may be a copy, or a project's own `.claude`). Without `relic-extract` on that
+machine it says nothing about streams. Run anywhere else, it warns of a machine that has text on the hub and no row of the
+other two, once a push of it arrived whole; one that only has no thinking is no problem.
 
 A stream that is off on purpose is said once, on the hub, and then no doctor asks for it:
 

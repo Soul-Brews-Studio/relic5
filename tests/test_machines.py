@@ -209,6 +209,10 @@ def test_streams_off_on_purpose(root, cfg, capsys, monkeypatch):
     code, _, err = run(capsys, "streams-off", "mbaa:tools")
     assert code == 2 and "no machine mbaa; it has m5, mba" in err
     assert run(capsys, "streams-off", "--not", "mba:tools")[1].startswith("streams-off: mba:thinking ")
+    assert run(capsys, "streams-off", "--not", "mba")[0] == 2 and machines.streams_off() == ["mba:thinking"]
+    machines.mark(["gone:tool"], key="streams-off")   # as written by hand, with a slip: the command it advises works
+    assert "relic5 streams-off --not gone:tool" in run(capsys, "streams-off")[2]
+    assert run(capsys, "streams-off", "--not", "gone:tool")[:2] == (0, f"streams-off: mba:thinking  ({cfg})")
     os.makedirs(os.path.join(root, "index/_seals"), exist_ok=True)   # and a retired machine takes its marks along
     json.dump({"mba": {"2026-09": {"sealed_keys": "k", "sealed_rows": 1, "sealed_at": None, "resealed": 0, "held": {}, "recorded_at": "x"}}},
               open(os.path.join(root, "index/_seals/seals.json"), "w"))

@@ -260,6 +260,8 @@ def test_no_false_alarm_about_streams():
     assert doctor.problems(doctor.checks(s, "laptop", sends=TEXT_ONLY))[0]["key"] == "s-mini"   # this one pushes nothing itself
     s["freshness"]["machines"]["mini"] = {"push_age_s": 13 * DAY, "state": "away"}
     assert doctor.problems(doctor.checks(s, "m5")) == []   # nobody is there to change it
+    s["freshness"]["machines"]["mini"] = {"push_age_s": None, "state": "unknown"}
+    assert doctor.problems(doctor.checks(s, "m5")) == []   # its first push broke off, and the text goes first
 
 
 def test_a_stream_off_on_purpose_is_not_asked_for():
@@ -304,12 +306,14 @@ def test_homes_that_may_be_copies_are_named(monkeypatch):
     def home(p, kind, n=1, m="mini"):
         return {"machine": m, "home": p, "kind": kind, "sessions": n}
     own = [home("/home/x/.claude", "user"), home("/home/x/.codex-team/1", "extra"), home("/home/x/.omp/agent", "user"), home(None, "unknown"),
-           home("/home/x/from-m5/.claude", "project", m="m5")]
+           home("/home/x/.config/claude", "project"), home("/home/x/from-m5/.claude", "project", m="m5")]
     assert "homes" not in by_key(doctor.checks(s, "mini", homes=own))
     cs = doctor.checks(s, "mini", homes=own + [home("/home/x/from-m5/.claude", "project", 1200), home("/home/x/.relic3-mirror/a/.claude", "mirror", 7)])
     c = by_key(cs)["homes"]
     assert c["level"] == "unknown" and "~/from-m5/.claude (1,200 sessions), ~/.relic3-mirror/a/.claude (7 sessions);" in c["text"]
     assert doctor.problems(cs) == [] and "from-m5" in doctor.render(cs, "mini")
+    hidden = by_key(doctor.checks(s, "mini", homes=[home("/home/x/.from-m5/.claude", "project"), home("/home/x/.claude/from-m5", "mirror")]))["homes"]["text"]
+    assert "~/.from-m5/.claude" in hidden and "~/.claude/from-m5" in hidden   # below a hidden folder too, relic-scan reads it
     many = by_key(doctor.checks(s, "mini", homes=[home(f"/opt/p{i}/.claude", "project", i) for i in range(1, 6)]))["homes"]["text"]
     assert "/opt/p5/.claude (5 sessions), /opt/p4/.claude (4 sessions), /opt/p3/.claude (3 sessions) and 2 more;" in many
 
@@ -326,6 +330,8 @@ def test_the_command_asks_the_hub_that_answered(monkeypatch, tmp_path, capsys):
         def do_GET(self):
             body = routes.get(self.path)
             self.send_response(200 if body else 404)
+            if body == "cut":   # it goes away in the middle of its answer
+                self.send_header("Content-Length", "999")
             self.end_headers()
             self.wfile.write(json.dumps(body or {"error": "no"}).encode())
 
@@ -348,6 +354,8 @@ def test_the_command_asks_the_hub_that_answered(monkeypatch, tmp_path, capsys):
     try:
         first = out()
         assert "sends only text: thinking and tools are off in ~/.arra/relic.toml" in first and "~/from-m5/.claude (3 sessions)" in first
+        routes["/api/homes"] = "cut"
+        assert "sends only text" in (cut := out()) and "from-m5" not in cut
         del routes["/api/homes"]
         assert "sends only text" in (second := out()) and "from-m5" not in second
     finally:

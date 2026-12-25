@@ -125,7 +125,8 @@ def sending() -> Json | None:
 
 def stream_check(m: str, f: Json, rows: Json, mine: bool, sends: Json | None) -> Json | None:
     """#467: a machine that leaves streams at home. This machine's own settings say it exactly. Of another one the hub has only
-    the rows: text and nothing else is a new machine's defaults, but no thinking alone is only a machine that has none."""
+    the rows: text and nothing else is a new machine's defaults, but no thinking alone is only a machine that has none. A push
+    sends the text first, so before one arrived whole the rows say nothing."""
     config = "~/.arra/relic.toml"
     if mine:
         off = sends["off"] if sends else []
@@ -134,7 +135,7 @@ def stream_check(m: str, f: Json, rows: Json, mine: bool, sends: Json | None) ->
         n = {x: (rows.get(x) or {}).get("rows") or 0 for x in MC.STREAMS}
         off = ["thinking", "tools"] if n["text"] and not (n["thinking"] or n["tools"]) else []
     off = [x for x in off if x not in (f.get("streams_off") or [])]
-    if not off or (not mine and f.get("state") == "away"):   # nobody is there to change it
+    if not off or (not mine and (f.get("push_age_s") is None or f.get("state") == "away")):   # away: nobody is there to change it
         return None
     names = " and ".join(off)
     text = ("sends only text: " if off == ["thinking", "tools"] else "") + \
@@ -144,6 +145,10 @@ def stream_check(m: str, f: Json, rows: Json, mine: bool, sends: Json | None) ->
                  f"if it is on purpose, on the hub: relic5 streams-off {' '.join(f'{m}:{x}' for x in off)}", "agent" if mine else m)
 
 
+# an agent's own home below ~: ~/.claude1, ~/.codex-team/1, ~/.omp/agent, ~/.config/claude. ~/.from-m5/.claude is none
+OWN = re.compile(r"\.(?:claude|codex|omp|thclaws|config/claude)")
+
+
 def homes_check(me: str, homes: list[Json]) -> Json | None:
     """#467: relic-scan reads every agent home below ~, also one in a folder copied from another computer, and files its
     sessions under this machine. Whether it is a copy or a project's own .claude only a person knows: named, not counted."""
@@ -151,8 +156,8 @@ def homes_check(me: str, homes: list[Json]) -> Json | None:
     far: dict[str, int] = {}
     for h in homes:
         p = h.get("home") or ""
-        # ~/.claude, ~/.codex-team/1, ~/.omp/agent are this user's own; a mirror or a backup below a dot folder is not
-        if h.get("machine") == me and p and not (p.startswith(top + ".") and h.get("kind") not in ("mirror", "backup")):
+        own = p.startswith(top) and OWN.match(p[len(top):]) and h.get("kind") not in ("mirror", "backup")   # ~/.claude/from-m5
+        if h.get("machine") == me and p and not own:
             far["~/" + p[len(top):] if p.startswith(top) else p] = h.get("sessions") or 0
     if not far:
         return None

@@ -76,7 +76,7 @@ No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic
 the hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
 Hub settings: RELIC5_ROOT (default ~/relic5), RELIC5_TOKENS (default ~/.config/relic5/tokens: `<machine> <token>` lines).
 """
-import json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
+import http.client, json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
 from typing import overload
 
 from .types_ import Json
@@ -909,8 +909,9 @@ def _main(argv: list[str] | None = None) -> None:
         if (r_ := _opt(rest, "--root")) is not None:
             os.environ["RELIC5_ROOT"] = r_
         off, names = "--not" in rest, [a for a in rest if a != "--not"]
+        there = machines.streams_off() if off else []   # one written wrong by hand can still go
         if off and not names or any(a.startswith("-") for a in names) or \
-                cmd == "streams-off" and any(a.partition(":")[2] not in machines.STREAMS for a in names):
+                cmd == "streams-off" and any(a.partition(":")[2] not in machines.STREAMS and a not in there for a in names):
             sys.exit(print(f"usage: {USAGE[cmd]}", file=sys.stderr) or EXIT_USAGE)
         named = os.environ.get("RELIC5_URL")
         if (local.elsewhere(named) if named else local.hub_elsewhere()) or not local.has_store():
@@ -956,7 +957,7 @@ def _main(argv: list[str] | None = None) -> None:
                 with urllib.request.urlopen(urllib.request.Request(URL.rstrip("/") + "/api/homes", headers={"Authorization": "Bearer " + tok} if tok else {}),
                                             timeout=20) as r:
                     return json.load(r).get("homes") or []
-            except (OSError, ValueError):
+            except (OSError, ValueError, http.client.HTTPException):   # the last: the hub went away in the middle of it
                 return []
         sys.exit(doctor.main(rest, lambda: call("/api/status", {}), store, doctor.sending, homes))
     elif cmd == "status":
