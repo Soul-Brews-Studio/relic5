@@ -104,4 +104,8 @@ if [ -n "$core" ]; then
 fi
 mv -f "$new/bin/relic5" "$f"
 "$f" --version
-[ -z "$core" ] || PATH="$bin:$PATH" relic5-core --version
+if [ -n "$core" ]; then
+  PATH="$bin:$PATH" relic5-core --version
+elif c=$(PATH="$bin:$PATH" relic5-core --version 2>/dev/null | awk 'NR == 1 { print $2 }') && [ -n "$c" ] && [ "$c" != "$("$f" --version | awk 'NR == 1 { print $2 }')" ]; then
+  echo "the Python part here (relic5-core: MCP, hooks and most commands) stays $c. Both: $0 --core --engine $engine" >&2
+fi

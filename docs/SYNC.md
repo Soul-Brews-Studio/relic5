@@ -13,7 +13,9 @@ happens because a person asked for it.
 
 ## Set up a machine
 
-1. It can import by hand: `~/.config/relic5/machine`, `hub-url` and `hub-ssh` are there (docs/MACHINES.md).
+1. It can import by hand: `~/.config/relic5/machine`, `hub-url` and `hub-ssh` are there (docs/MACHINES.md). Its `relic5` is
+   v26.12.26-alpha.144 or newer: an older one waits for macOS' questions (docs/IMPORT.md). In its checkout, for both parts of it:
+   `bin/relic5-install-cli --core --engine rs`.
 2. It has a token of its own. On the hub: `relic5 token new m5-link`; on m5: the line `<hub url> <token>` in
    `~/.config/relic5/token` (0600). A hub has one line in that file, and the first one counts: replace an old one. The name of the
    token decides: m5 registers with one called `m5`, `m5-cli` or `m5-link`. It needs none on the owner's tailnet when it is called

@@ -347,5 +347,6 @@ that folder on another disk.
 (`bin/relic5-install-cli`, #408): until then the old `relic5` is there, so MCP servers and hooks can start it, and it stays
 when a step fails. The replaced file is kept as `relic5.bak-<version>`. `uv tool install` writes a Python `relic5` into
 `~/.local/bin` as well; the Rust one goes over it. After a plain `uv tool upgrade relic5` the Python one is back,
-which still works (it is the full CLI); run `just cli` again. On white the hub's own venv (`~/relic5/app/.venv/bin/
+which still works (it is the full CLI); run `just cli` again. `just cli-bin` leaves the Python part as it is, and MCP servers
+and hooks run in that one: when it is another version, the installer says so and names the command for both. On white the hub's own venv (`~/relic5/app/.venv/bin/
 relic5`, used by `relic5 index --wait` over ssh and inside Docker) is untouched; white builds its own Linux binary.
