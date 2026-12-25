@@ -17,7 +17,7 @@ a fetch that failed is this machine's failed push.
 import contextlib, fcntl, hashlib, json, os, re, shlex, shutil, signal, socket, subprocess, sys, time
 from collections.abc import Iterator
 
-from . import jobs
+from . import jobs, local
 from . import store as rfs
 from .autoindex import PUSHING, _at
 from .parts import MONTH_STREAMS, STREAMS
@@ -147,7 +147,7 @@ def check_parts(stage: str, there: dict[str, str], sizes: dict[str, int]) -> Non
     print(f"receipts   {n} of {n} sealed parts as the machine holds them")
 
 
-def push_time(versions: str | bytes) -> tuple[float, str] | None:
+def push_time(versions: str) -> tuple[float, str] | None:
     """When the machine's last whole push was, from what it wrote into _versions.json; None when that does not say."""
     try:
         said = json.loads(versions)
@@ -157,17 +157,13 @@ def push_time(versions: str | bytes) -> tuple[float, str] | None:
     return None if at is None else (at, said["at"])
 
 
-def check_push(here: str, stage: str) -> None:
+def check_push(here: str, there: str) -> None:
     """Refuse a store that the machine pushed to before it pushed here. Its rows may well be the same (check_rows), but its
-    notes, settings and vault would take the place of newer ones, and no count says so. here: this hub's _versions.json"""
-    try:
-        with open(os.path.join(stage, VERSIONS), "rb") as f:
-            there = push_time(f.read())
-    except FileNotFoundError:   # it is the same one
-        return
-    was = push_time(here)
-    if was and there and there[0] < was[0]:
-        raise Stop(f"the other store is behind: the last push there is of {there[1]}, and this hub has one of {was[1]}", 2)
+    notes, settings and vault would take the place of newer ones, and no count says so. here, there: the two _versions.json"""
+    was, last = push_time(here), push_time(there)
+    if was and (last is None or last[0] < was[0]):
+        how = f"is behind: the last push there is of {last[1]}" if last else "does not say when the last push there was"
+        raise Stop(f"the other store {how}, and this hub has one of {was[1]}", 2)
 
 
 def check_rows(have: dict[str, str], there: dict[str, str]) -> None:
@@ -199,11 +195,17 @@ def check_rows(have: dict[str, str], there: dict[str, str]) -> None:
 
 
 def check_places(stage: str, target: str) -> None:
-    """No file may land outside this machine's folder, through a link that somebody made in it."""
+    """No file may land outside this machine's folder, through a link that somebody made in it. And none may find a file in the
+    place of its folder: that would stop the fetch halfway."""
     for rel in files(stage):
         p = os.path.join(target, rel)
         if os.path.realpath(p) != p or os.path.isdir(p):
             raise Stop(f"refuse: {p} is a link or a folder here, not a file", 2)
+        d = os.path.dirname(p)
+        while not os.path.exists(d):
+            d = os.path.dirname(d)
+        if not os.path.isdir(d):
+            raise Stop(f"refuse: {d} is a file here, and a folder there", 2)
 
 
 @contextlib.contextmanager
@@ -264,9 +266,9 @@ class Fetch:
         self.unlock(top)
         shutil.rmtree(top, ignore_errors=True)   # ours only: a copy that a killed fetch left, or this one's
 
-    def bring(self) -> tuple[dict[str, str], dict[str, int]]:
+    def bring(self) -> tuple[dict[str, str], Seen]:
         """A whole copy of what differs, into the stage. -> {part file or receipts: where it lies}, as the folder would be, and
-        {part: its bytes there}."""
+        what the other store says of it."""
         for n in range(TRIES):
             if n:
                 print(f"{self.m} pushed there meanwhile: once more")
@@ -281,7 +283,7 @@ class Fetch:
                         raise Stop(failed)
                     came = set(files(self.stage))
                     at = {rel: os.path.join(self.stage if rel in came else self.target, rel) for rel in (*before[1], "meta/receipts.json")}
-                    return {rel: p for rel, p in at.items() if os.path.exists(p)}, before[1]
+                    return {rel: p for rel, p in at.items() if os.path.exists(p)}, before
             elif n < TRIES - 1:
                 time.sleep(float(os.environ.get("RELIC5_FETCH_PAUSE", "10")))
         raise Stop(f"{self.m} keeps pushing to that store: try later", 75)
@@ -310,11 +312,11 @@ class Fetch:
         if pushing(was[2]):
             raise Stop(f"{self.m} is pushing to this hub itself: try later", 75)
         with self.alone(was):
-            there, sizes = self.bring()
+            there, seen = self.bring()
             came = files(self.stage)
             size = sum(os.path.getsize(os.path.join(self.stage, f)) for f in came)
-            check_parts(self.stage, there, sizes)
-            check_push(was[0], self.stage)
+            check_parts(self.stage, there, seen[1])
+            check_push(was[0], seen[0])
             check_rows({rel: os.path.join(self.target, rel) for rel in was[1]}, there)
             check_places(self.stage, self.target)
             print(f"{'would come' if self.dry else 'new'}{'' if self.dry else '       '} {len(came)} files, {size:,} bytes")
@@ -353,10 +355,10 @@ def main(args: list[str]) -> int:
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # so that the last line is written
     try:   # all that can be refused at once is, before the first machine changes
-        src, home = Source(spec), rfs.root_of(os.environ.get("RELIC5_ROOT") or "~/relic5")
+        src, home = Source(spec), rfs.root_of(local.root())   # the folder that the hub reads, also when it was switched to another one
         if rfs.is_s3(home):
             raise Stop("this hub's store is a bucket: a fetch needs one on a disk", 2)
-        root = os.path.realpath(os.path.expanduser(home))
+        root = os.path.realpath(home)
         if not os.path.isdir(os.path.join(root, "parts")):
             raise Stop(f"no store at {root}: run this on the hub (RELIC5_ROOT names another folder)", 2)
         if not src.host and os.path.realpath(src.store) == root:

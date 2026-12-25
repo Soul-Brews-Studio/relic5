@@ -1,5 +1,5 @@
 """bin/relic5-fetch (src/relic5/fetch.py, #468): one machine's folder from another store, a second folder here. No ssh."""
-import fcntl, hashlib, json, os, shutil, subprocess, sys, time
+import fcntl, hashlib, json, os, shutil, socket, subprocess, sys, time
 from pathlib import Path
 
 import pyarrow as pa
@@ -72,7 +72,8 @@ def two(tmp_path):
     part(old, "mba", "tools/2026-12.parquet", ["t"])
     (old / "parts/mba/config/me/ghq/.github").mkdir(parents=True)
     (old / "parts/mba/config/me/ghq/.github/CLAUDE.md").write_text("a rule")
-    (old / "parts/mba/text/.2026-12.parquet.aB3xYz").write_bytes(b"half")
+    for half in ("text/.2026-12.parquet.aB3xYz", "._versions.json.aB3xYz"):
+        (old / "parts/mba" / half).write_bytes(b"half")
     receipts(old, "mba", "text/2026-10.parquet", "text/2026-11.parquet")
     part(hub, "mba", "text/2026-09.parquet", ["a"])        # pruned there: what it says is in another month now
     (hub / "logs/jobs.jsonl").unlink()
@@ -112,6 +113,7 @@ def test_new_rows_arrive_and_nothing_else_changes(two):
     assert {k: v for k, v in everything(hub).items() if k.startswith("parts/white/")} == {k: v for k, v in before.items() if k.startswith("parts/white/")}
     assert everything(old) == there                            # only read
     assert "2 of 2 sealed parts" in r.stdout and not (hub / "fetch/stage-mba").exists()
+    assert not (hub / "fetch/before").stat().st_mode & 0o077    # nobody else on this machine reads what is kept
     ev = lines(hub)
     assert [e["state"] for e in ev] == ["start", "progress", "done"] and ev[-1]["rc"] == 0
     assert {(e["verb"], e["message"]) for e in ev} == {("push", "machine mba")} and len({e["job"] for e in ev}) == 1
@@ -180,6 +182,10 @@ def test_an_older_push_is_refused_though_its_rows_are_the_same(two, dry):
     r = fetch(env, *dry, old, "mba")
     assert r.returncode == 2 and "the other store is behind" in r.stderr and "2026-12-25T11:00:00+0700" in r.stderr, r.stdout + r.stderr
     assert everything(hub / "parts") == before
+    for v in ("", '{"machine": "mba", "at": "2026-1'):         # no push there came to its end; a file that was cut
+        (old / "parts/mba/_versions.json").write_text(v)
+        r = fetch(env, *dry, old, "mba")
+        assert r.returncode == 2 and "does not say when" in r.stderr and everything(hub / "parts") == before, r.stdout + r.stderr
     pushed(old, "mba", "2026-12-25T11:00:01+0700")             # the machine went back to that store: its vault may be smaller now
     assert fetch(env, *dry, old, "mba").returncode == 0
 
@@ -189,6 +195,25 @@ def test_a_month_that_only_the_hub_has_is_refused(two):
     part(hub, "mba", "thinking/2026-08.parquet", ["only here"])
     r = fetch(env, old, "mba")
     assert r.returncode == 2 and "thinking: 1 rows here, 0 there, 1 messages only here" in r.stderr
+
+
+def test_a_message_that_is_shorter_there_is_refused(two):
+    """No message is only here, and still something would go."""
+    hub, old, env = two
+    pq.write_table(pa.table({"msgkey": ["x"] * 9, "chunk": list(range(9)), "text": ["a piece"] * 9}), hub / "parts/mba/text/2026-11.parquet")
+    before = everything(hub / "parts")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 2 and "text: 11 rows here, 5 there, 0 messages only here" in r.stderr, r.stdout + r.stderr
+    assert everything(hub / "parts") == before
+
+
+def test_a_sealed_month_that_the_other_store_lost(two):
+    hub, old, env = two
+    (old / "parts/mba/text/2026-10.parquet").unlink()
+    before = everything(hub / "parts")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 1 and "1 of 2 sealed parts are not what the machine's receipts say: text/2026-10.parquet" in r.stderr, r.stderr
+    assert everything(hub / "parts") == before
 
 
 @pytest.mark.parametrize("harm, says", [
@@ -237,6 +262,15 @@ def test_a_push_that_still_runs_there_is_waited_for_and_then_left(two, junk):
     assert everything(hub / "parts") == before and lines(hub)[-1]["state"] == "error"
     pushed(old, "mba", "2026-12-25T10:20:00+0700", job="open")
     assert fetch(env, old, "mba").returncode == 0
+
+
+def test_a_push_to_this_hub_that_still_runs(two):
+    hub, old, env = two
+    pushed(hub, "mba", "2026-12-25T11:00:00+0700", state="start", job="open")
+    before, runs = everything(hub / "parts"), fake_rsync(env, "")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 75 and "is pushing to this hub itself" in r.stderr and not runs.exists()
+    assert everything(hub / "parts") == before
 
 
 @pytest.mark.parametrize("does", ["", "T.part(hub, 'mba', 'text/2026-10.parquet', 'abc')", "(hub / 'parts/mba/text/2026-10.parquet').write_bytes(b'')"])
@@ -292,6 +326,16 @@ def test_a_long_job_log(two):
     assert r.returncode == 0 and runs.read_text() == "x", r.stdout + r.stderr
 
 
+def test_a_push_that_is_dead_or_old_is_not_waited_for():
+    def line(ago, **kw):
+        return {"job": "push-mba-1", "state": "start", "host": "elsewhere", "pid": 1, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago)), **kw}
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    assert F.pushing([line(5)]) and not F.pushing([line(5), line(4, state="done")])
+    assert not F.pushing([line(A.PUSHING + 60)])
+    assert not F.pushing([line(5, host=socket.gethostname(), pid=dead.pid)])
+
+
 def test_two_fetches_at_once(two):
     hub, old, env = two
     (hub / "fetch").mkdir()
@@ -339,6 +383,21 @@ def test_links_do_not_lead_out(two, tmp_path):
     (old / "parts/mba/meta/vaults.json").symlink_to("/etc/hosts")
     assert fetch(env, old, "mba").returncode == 0
     assert not (hub / "parts/mba/memory").exists() and not (hub / "parts/mba/meta/vaults.json").is_symlink()
+
+
+def test_a_folder_that_is_a_file_here(two):
+    """With GNU rsync it stopped with the parts in and the rest not, each time again. openrsync stops at the copy."""
+    hub, old, env = two
+    here, there = (st / "parts/mba/memory/claude/p/topic" for st in (hub, old))
+    here.parent.mkdir(parents=True)
+    here.write_text("a note")
+    there.mkdir(parents=True)
+    (there / "one.md").write_text("a note of a folder of notes")
+    before = everything(hub / "parts")
+    r = fetch(env, old, "mba")
+    assert r.returncode in (1, 2) and "topic" in r.stderr and everything(hub / "parts") == before, r.stderr
+    with pytest.raises(F.Stop, match="is a file here"):
+        F.check_places(str(old / "parts/mba"), str(hub / "parts/mba"))
 
 
 @pytest.mark.parametrize("m", ["mba", "mini"])
@@ -392,6 +451,32 @@ def test_a_machine_that_the_hub_does_not_know(two):
     assert r.returncode == 0 and (hub / "parts/mini/text/2026-10.parquet").exists(), r.stderr
     r = fetch(env, old, "nobody")
     assert r.returncode == 2
+
+
+def test_all_machines_are_looked_at_before_the_first_one_changes(two):
+    hub, old, env = two
+    part(hub, "m5", "text/2026-10.parquet", ["m"])
+    before = everything(hub)
+    r = fetch(env, old, "mba", "m5")
+    assert r.returncode == 2 and "holds no parts/m5" in r.stderr and everything(hub) == before
+
+
+def test_no_store_here(two, tmp_path):
+    _, old, env = two
+    r = fetch(env | {"RELIC5_ROOT": str(tmp_path / "nowhere"), "RELIC5_NEW_MACHINE": "1"}, old, "mba")
+    assert r.returncode == 2 and "no store at" in r.stderr and not (tmp_path / "nowhere").exists()
+
+
+def test_a_hub_that_was_switched_to_another_folder(two, tmp_path):
+    """On the Storage page: ~/relic5 is its mirror from then on, and what goes in there the hub never sees."""
+    hub, old, env = two
+    shutil.copytree(hub, tmp_path / "relic5")
+    (tmp_path / ".config/relic5").mkdir(parents=True)
+    (tmp_path / ".config/relic5/storage.json").write_text(json.dumps({"root": str(hub), "mirror": str(tmp_path / "relic5")}))
+    del env["RELIC5_ROOT"]
+    before = everything(tmp_path / "relic5")
+    r = fetch(env, old, "mba")
+    assert r.returncode == 0 and (hub / "parts/mba/tools/2026-12.parquet").exists() and everything(tmp_path / "relic5") == before, r.stderr
 
 
 @pytest.mark.parametrize("store", ["-oProxyCommand=x", "me@old:a b", "me@old:$(id)", ":x", ""])
