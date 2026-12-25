@@ -295,6 +295,8 @@ def test_a_question_is_no_slow_request(app):
     c.post("/api/link", json={"machine": "m5", "wait": 0}, headers=bearer("tok-m5"))
     c.get("/api/links", headers=bearer("tok-m5"))
     assert [r["path"] for r in perf.RING] == ["/api/links"]
+    assert c.post("/api/link", json={"machine": "m5", "wait": 0}, headers=bearer("tok-reader")).status_code == 403
+    assert [(r["path"], r["status"]) for r in perf.RING][1:] == [("/api/link", 403)]   # somebody tried to be m5
 
 
 def test_a_missed_call_is_no_warning_and_hides_none(root):
@@ -345,7 +347,8 @@ def test_a_machine_that_hangs_up_waits_no_longer(app):
     assert not t.is_alive()
 
 
-def test_serve_stops_at_once_while_machines_wait(root, tmp_path):
+@pytest.mark.parametrize("stuck", [False, True])
+def test_serve_stops_at_once_while_machines_wait(root, tmp_path, stuck):
     conf, fake = tmp_path / "conf", tmp_path / "bin"
     fake.mkdir()
     (fake / "tailscale").write_text("#!/bin/sh\nexit 1\n")
@@ -369,10 +372,14 @@ def test_serve_stops_at_once_while_machines_wait(root, tmp_path):
         s = post(port, "/api/link", tok, {"machine": "m5", "wait": 55}, 10)
         here = lambda: httpx.get(f"http://127.0.0.1:{port}/api/links", headers=bearer(me)).json()["links"]
         soon(lambda: [x["online"] for x in here()] == [True], "not registered")
+        if stuck:
+            half = socket.create_connection(("127.0.0.1", port))   # its body never comes
+            half.sendall(f"POST /api/link HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {tok}\r\nContent-Type: application/json\r\nContent-Length: 99\r\n\r\n{{".encode())
+            time.sleep(0.5)
         t0 = time.time()
         p.send_signal(signal.SIGTERM)
         rc = p.wait(20)
-        assert time.time() - t0 < 3 and rc in (0, -signal.SIGTERM)
+        assert time.time() - t0 < (12 if stuck else 3) and rc in (0, -signal.SIGTERM)
         assert s.recv(65536).endswith(b'{"call":null,"wait":25}')   # an answer, and no broken line
         kept = json.load(open(conf / "links.json"))["m5"]
         assert kept["token"] == "m5" and kept["last_seen"] >= ML.iso(t0 - 1)

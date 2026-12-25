@@ -99,6 +99,9 @@ def test_two_public_names_each_describe_themselves(root, tmp_path, monkeypatch):
         c = TestClient(app, base_url=base)
         assert c.get("/.well-known/oauth-protected-resource").json()["resource"] == base + "/mcp"   # its own name
         assert c.get("/api/status", headers={"Authorization": "Bearer secret-m5"}).status_code == 404   # /mcp only
+        dot = {"Host": base.split("//")[1] + "."}   # the same name to every resolver
+        assert c.get("/api/status", headers={"Authorization": "Bearer secret-m5"} | dot).status_code == 404
+        assert c.get("/.well-known/oauth-protected-resource", headers=dot).json()["resource"] == base + "/mcp"
         assert c.get("/favicon.ico").status_code == 200
 
 

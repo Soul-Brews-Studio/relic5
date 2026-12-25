@@ -181,7 +181,8 @@ def serve(args: list[str]) -> None:
             app.state.links.close()   # it waits for open requests without a limit, and a linked machine always has one (machinelinks.py)
             await super().shutdown(sockets)
 
-    Server(uvicorn.Config(app, log_level="warning", proxy_headers=False)).run(sockets=socks)
+    # a request that never arrives completely would keep it from stopping: 5 s, and it ends
+    Server(uvicorn.Config(app, log_level="warning", proxy_headers=False, timeout_graceful_shutdown=5)).run(sockets=socks)
 
 
 MODE: Json = {}
