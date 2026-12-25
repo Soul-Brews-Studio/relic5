@@ -5,8 +5,9 @@ that the machine does push to. The store there is only read; here only that one 
 
   1. what differs is copied beside the store (fetch/stage-<machine>/), so nothing half or broken is ever in parts/
   2. a push that ran there meanwhile: the copy is made again, or parts and receipts would not belong together
-  3. it is checked: every part opens, the sealed ones are what the machine's receipts.json says, and this hub has no message
-     that the other store lacks (that store is behind then, and its months would replace fuller ones)
+  3. it is checked: every part is there and opens, the sealed ones are what the machine's receipts.json says, and this hub has
+     no later push of the machine and no message that the other store lacks (that store is behind then, and what it has would
+     replace newer notes and fuller months)
   4. the folder as it was is kept in fetch/before/ (hard links), and the command that puts it back is printed
   5. the files go in, each by a rename, _versions.json last as in a push. Nothing is deleted
 
@@ -39,6 +40,10 @@ class Stop(Exception):
         self.rc = rc
 
 
+Seen = tuple[str, dict[str, int], list[Json]]
+"""What a look finds of one machine: what its _versions.json says, {part: its bytes}, its last push lines."""
+
+
 class Source:
     """The other store: `you@host`, `you@host:folder` (from the login's home, default relic5), or `/a/folder` on this machine."""
     def __init__(self, spec: str) -> None:
@@ -49,10 +54,10 @@ class Source:
         if not (self.host or spec.startswith("/")):
             raise Stop("which store? An ssh name, or a folder of this machine that begins with /", 2)
 
-    def look(self, m: str) -> tuple[list[str], list[Json]]:
-        """(its part files there and its push time, its last push lines): the same twice = nobody pushed in between."""
+    def look(self, m: str) -> Seen:
+        """The same twice = nobody pushed in between."""
         sh = (f"cd {shlex.quote(self.store)} && test -d parts/{m} || exit 3; "
-              f"cat parts/{m}/{VERSIONS} 2>/dev/null; echo; echo ==; ls -d parts/{m}/*/*.parquet 2>/dev/null; echo; echo ==; "
+              f"cat parts/{m}/{VERSIONS} 2>/dev/null; echo; echo ==; wc -c parts/{m}/*/*.parquet 2>/dev/null; echo; echo ==; "
               f"tail -c {jobs.TAIL} logs/jobs.jsonl 2>/dev/null | grep '\"message\": \"machine {m}\"' | tail -20; true")
         # quoted, for the login shell there reads it first: to zsh `==` is a command, and csh knows no `2>`
         cmd = [*SSH.split(), self.host, "sh -c " + shlex.quote(sh)] if self.host else ["sh", "-c", sh]
@@ -65,13 +70,18 @@ class Source:
         if len(said) != 3:   # a login that prints something of its own
             raise Stop(f"the answer of {self.host or 'this machine'} cannot be read: {r.stdout[:200]!r}")
         versions, listed, log = said
+        parts = {}
+        for ln in listed.splitlines():
+            size, _, name = ln.lstrip().partition(" ")
+            if name.startswith("parts/"):   # the last line is the sum
+                parts[name.split("/", 2)[2]] = int(size)
         lines = []
         for ln in log.splitlines():
             with contextlib.suppress(ValueError):   # the first one may be cut
                 e = json.loads(ln)
                 if isinstance(e, dict) and e.get("verb") == "push" and isinstance(e.get("job"), str):
                     lines.append(e)
-        return [versions, *listed.split()], lines
+        return versions, parts, lines
 
     def copy(self, m: str, have: str, stage: str) -> str:
         """What differs from `have` in size or time -> stage. -> why it failed, or "". No links and no owners: a file is a file
@@ -95,8 +105,9 @@ def files(top: str) -> list[str]:
     return sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top) for f in fs)
 
 
-def check_parts(stage: str, there: dict[str, str]) -> None:
-    """Every part that came can be opened, and the sealed ones are byte for byte what the machine holds. there: {part: its file}"""
+def check_parts(stage: str, there: dict[str, str], sizes: dict[str, int]) -> None:
+    """Every part that came can be opened, none is missing, and the sealed ones are byte for byte what the machine holds.
+    there: {part: its file}, sizes: {part: its bytes at the other side}"""
     import pyarrow.parquet as pq
     for rel in files(stage):
         if rel.endswith(".parquet"):
@@ -104,6 +115,9 @@ def check_parts(stage: str, there: dict[str, str]) -> None:
                 pq.ParquetFile(os.path.join(stage, rel)).close()
             except Exception as ex:   # pyarrow has its own errors beside OSError
                 raise Stop(f"a broken copy: {rel} cannot be opened ({type(ex).__name__})")
+    for rel, size in sizes.items():
+        if rel not in there or os.path.getsize(there[rel]) != size:
+            raise Stop(f"not a whole copy: {rel} has {size:,} bytes there and did not come (a link is not followed)")
     receipts = there.get("meta/receipts.json")
     if receipts is None:
         print("receipts   none there (no sealed month yet, or an old relic5-push): the sealed parts are not compared")
@@ -125,6 +139,29 @@ def check_parts(stage: str, there: dict[str, str]) -> None:
     if bad:
         raise Stop(f"{len(bad)} of {n} sealed parts are not what the machine's receipts say: {', '.join(bad[:5])}")
     print(f"receipts   {n} of {n} sealed parts as the machine holds them")
+
+
+def push_time(versions: str | bytes) -> tuple[float, str] | None:
+    """When the machine's last whole push was, from what it wrote into _versions.json; None when that does not say."""
+    try:
+        said = json.loads(versions)
+        at = _at(said)
+    except ValueError:
+        return None
+    return None if at is None else (at, said["at"])
+
+
+def check_push(here: str, stage: str) -> None:
+    """Refuse a store that the machine pushed to before it pushed here. Its rows may well be the same (check_rows), but its
+    notes, settings and vault would take the place of newer ones, and no count says so. here: this hub's _versions.json"""
+    try:
+        with open(os.path.join(stage, VERSIONS), "rb") as f:
+            there = push_time(f.read())
+    except FileNotFoundError:   # it is the same one
+        return
+    was = push_time(here)
+    if was and there and there[0] < was[0]:
+        raise Stop(f"the other store is behind: the last push there is of {there[1]}, and this hub has one of {was[1]}", 2)
 
 
 def check_rows(have: dict[str, str], there: dict[str, str]) -> None:
@@ -191,23 +228,24 @@ class Fetch:
                                   "pid": os.getpid(), "host": socket.gethostname(), "message": f"machine {self.m}",
                                   "fetched_from": self.src.host or self.src.store, **more})
 
-    def here(self) -> tuple[list[str], list[Json]]:
+    def here(self) -> Seen:
         """The same look at this hub, without our own lines: does the machine push here too?"""
         if not os.path.isdir(self.target):
-            return [], []
-        seen, lines = Source(self.root).look(self.m)
-        return seen, [e for e in lines if e["job"] != self.job]
+            return "", {}, []
+        versions, parts, lines = Source(self.root).look(self.m)
+        return versions, parts, [e for e in lines if e["job"] != self.job]
 
     def clear(self) -> None:
         shutil.rmtree(self.stage, ignore_errors=True)   # ours only: a copy that a killed fetch left, or this one's
 
-    def bring(self) -> dict[str, str]:
-        """A whole copy of what differs, into the stage. -> {part file or receipts: where it lies}, as the folder would be."""
+    def bring(self) -> tuple[dict[str, str], dict[str, int]]:
+        """A whole copy of what differs, into the stage. -> {part file or receipts: where it lies}, as the folder would be, and
+        {part: its bytes there}."""
         for n in range(TRIES):
             if n:
                 print(f"{self.m} pushed there meanwhile: once more")
             before = self.src.look(self.m)
-            if not pushing(before[1]):
+            if not pushing(before[2]):
                 self.clear()
                 os.makedirs(self.stage)
                 failed = self.src.copy(self.m, self.target, self.stage)
@@ -215,9 +253,8 @@ class Fetch:
                     if failed:   # not by a push, which can take a file away that rsync was about to send
                         raise Stop(failed)
                     came = set(files(self.stage))
-                    names = [p.split("/", 2)[2] for p in before[0][1:]] + ["meta/receipts.json"]
-                    at = {rel: os.path.join(self.stage if rel in came else self.target, rel) for rel in names}
-                    return {rel: p for rel, p in at.items() if os.path.exists(p)}
+                    at = {rel: os.path.join(self.stage if rel in came else self.target, rel) for rel in (*before[1], "meta/receipts.json")}
+                    return {rel: p for rel, p in at.items() if os.path.exists(p)}, before[1]
             elif n < TRIES - 1:
                 time.sleep(float(os.environ.get("RELIC5_FETCH_PAUSE", "10")))
         raise Stop(f"{self.m} keeps pushing to that store: try later", 75)
@@ -242,14 +279,14 @@ class Fetch:
     def steps(self) -> int:
         """-> bytes that came."""
         was = self.here()
-        if pushing(was[1]):
+        if pushing(was[2]):
             raise Stop(f"{self.m} is pushing to this hub itself: try later", 75)
-        there = self.bring()
+        there, sizes = self.bring()
         came = files(self.stage)
         size = sum(os.path.getsize(os.path.join(self.stage, f)) for f in came)
-        have = {p.split("/", 2)[2]: os.path.join(self.root, p) for p in was[0][1:]}
-        check_parts(self.stage, there)
-        check_rows(have, there)
+        check_parts(self.stage, there, sizes)
+        check_push(was[0], self.stage)
+        check_rows({rel: os.path.join(self.target, rel) for rel in was[1]}, there)
         check_places(self.stage, self.target)
         print(f"{'would come' if self.dry else 'new'}{'' if self.dry else '       '} {len(came)} files, {size:,} bytes")
         if self.dry or not came:

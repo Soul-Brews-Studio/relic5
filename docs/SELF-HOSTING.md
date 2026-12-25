@@ -84,7 +84,7 @@ just mirror-stop mini
   begins and sent last, so the mirror never points at a generation it does not hold, even when the hub builds a new
   one during the copy. A sync taken while a hub job is running says so; run it
   again when the job ends.
-- **Not copied:** `app/` (the mirror's code checkout, `~/relic5/app`), `logs/`, `switch/`, `backups/`. The mirror
+- **Not copied:** `app/` (the mirror's code checkout, `~/relic5/app`), `fetch/`, `logs/`, `switch/`, `backups/`. The mirror
   makes no backups and no offsite copies. It is rebuilt by running `mirror-sync` again.
 - **Code version.** `mirror-serve` reads the version the hub runs (`/api/status`), checks out that release tag (made by `.github/workflows/release.yml` when a bump lands; it never replaces a tag) on the
   mirror and runs `uv sync --no-dev --frozen`. Pass a commit as the second word (`just mirror-serve mini <commit>`) when the hub runs an unreleased commit.

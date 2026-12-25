@@ -165,6 +165,25 @@ def test_a_store_that_is_behind_is_refused(two, dry, keys):
     assert [e["state"] for e in lines(hub)] == ([] if dry else ["start", "error"])
 
 
+@pytest.mark.parametrize("dry", [[], ["-n"]])
+def test_an_older_push_is_refused_though_its_rows_are_the_same(two, dry):
+    """The machine pushed here last. Notes, settings and the vault would go back to what they were, and the push time with them."""
+    hub, old, env = two
+    part(hub, "mba", "text/2026-11.parquet", ["x", "c", "d"])
+    part(hub, "mba", "tools/2026-12.parquet", ["t"])
+    for st, notes, at in ((hub, ["n1", "n2", "n3"], "2026-12-25T11:00:00+0700"), (old, ["n1"], "2026-12-25T03:59:59Z")):   # 10:59:59 here
+        part(st, "mba", "vault/notes.parquet", notes, at=1_760_000_000 + len(notes))
+        (st / "parts/mba/memory/claude/p/memory").mkdir(parents=True)
+        (st / "parts/mba/memory/claude/p/memory/rule.md").write_text(f"a rule of {at}")
+        pushed(st, "mba", at)
+    before = everything(hub / "parts")
+    r = fetch(env, *dry, old, "mba")
+    assert r.returncode == 2 and "the other store is behind" in r.stderr and "2026-12-25T11:00:00+0700" in r.stderr, r.stdout + r.stderr
+    assert everything(hub / "parts") == before
+    pushed(old, "mba", "2026-12-25T11:00:01+0700")             # the machine went back to that store: its vault may be smaller now
+    assert fetch(env, *dry, old, "mba").returncode == 0
+
+
 def test_a_month_that_only_the_hub_has_is_refused(two):
     hub, old, env = two
     part(hub, "mba", "thinking/2026-08.parquet", ["only here"])
@@ -174,7 +193,8 @@ def test_a_month_that_only_the_hub_has_is_refused(two):
 
 @pytest.mark.parametrize("harm, says", [
     ("(stage / 'text/2026-11.parquet').write_bytes((stage / 'text/2026-11.parquet').read_bytes()[:-9])", "cannot be opened"),
-    ("import test_fetch as T; T.part(stage.parent / 'x', 'm', 't', list('xcde')); os.replace(stage.parent / 'x/parts/m/t', stage / 'text/2026-11.parquet')", "receipts say"),
+    ("import test_fetch as T; T.part(stage.parent / 'x', 'm', 't', list('xce')); os.replace(stage.parent / 'x/parts/m/t', stage / 'text/2026-11.parquet')", "receipts say"),
+    ("(stage / 'tools/2026-12.parquet').unlink()", "did not come"),   # no receipt speaks of the open month
     ("(stage / 'meta/receipts.json').write_text('{')", "receipts.json cannot be read"),
     ("sys.stderr.write('connection lost'); rc = 12", "connection lost"),
 ])
@@ -271,6 +291,28 @@ def test_links_do_not_lead_out(two, tmp_path):
     (old / "parts/mba/meta/vaults.json").symlink_to("/etc/hosts")
     assert fetch(env, old, "mba").returncode == 0
     assert not (hub / "parts/mba/memory").exists() and not (hub / "parts/mba/meta/vaults.json").is_symlink()
+
+
+@pytest.mark.parametrize("m", ["mba", "mini"])
+def test_a_folder_that_is_a_link_there_is_no_whole_copy(two, tmp_path, m):
+    """rsync leaves a link out and says nothing: it was "ok" with the new push time, and without the rows."""
+    hub, old, env = two
+    part(old, m, "text/2026-11.parquet", ["x", "c", "d"])
+    (old / f"parts/{m}/text").rename(tmp_path / "another disk")
+    (old / f"parts/{m}/text").symlink_to(tmp_path / "another disk")
+    before = everything(hub / "parts")
+    r = fetch(env | {"RELIC5_NEW_MACHINE": "1"}, old, m)
+    assert r.returncode == 1 and "text/2026-11.parquet has" in r.stderr and "did not come" in r.stderr, r.stdout + r.stderr
+    assert everything(hub / "parts") == before
+
+
+def test_a_part_with_a_blank_in_its_name(two):
+    """The Finder names a second copy "2026-10 2.parquet"."""
+    hub, old, env = two
+    for st in (hub, old):
+        part(st, "mba", "text/2026-10 2.parquet", ["a", "b"], at=1_760_000_000 + (st is old))
+    r = fetch(env, old, "mba")
+    assert r.returncode == 0 and "3 -> 5" in r.stdout, r.stderr
 
 
 def test_a_machine_that_the_hub_does_not_know(two):

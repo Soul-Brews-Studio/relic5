@@ -139,8 +139,10 @@ More machines go behind the first (`mba white`). One that this hub does not know
 - **It is refused when this hub has rows that the other store lacks**: a message that is only here, or more rows here in one
   stream. That store is behind then, or the machine has cut its months anew into fewer rows. If the other store is the right one,
   move `parts/<machine>` away as under "Retire one", step 2, and fetch it as a new machine.
+- **It is refused when the machine pushed here after its last push there.** The rows may be the same, but its notes, settings and
+  vault would go back to older ones.
 - **The sealed months are compared** with the machine's own `receipts.json`, byte for byte. The open month has no receipt: its
-  parts are only opened, and rsync checks what it sends.
+  parts must open, and have the size they have there. A link is not followed: where a stream's folder is one, the fetch stops.
 - **A push there in the meantime** is waited for, and the copy made again. After three tries it stops with exit 75, as it does
   when another fetch of that machine runs, or the machine pushes to this hub itself: run it again later.
 - **The way back** is printed at the end, one command. The folder as it was stays in `~/relic5/fetch/before/`. It is made of hard
