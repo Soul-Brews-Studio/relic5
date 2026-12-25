@@ -9,7 +9,7 @@ from test_rust_cli import RUST, pytestmark   # noqa: F401  (the mark is for this
 TOOLS = {   # what an import runs, made up; every step is long enough to be seen
     "relic-scan": 'echo ran >> $HOME/scans; sleep 0.4',
     "relic-extract": '[ "$1" = status ] && echo \'{"streams": {}}\' && exit; sleep 0.5; echo "1 part(s) cut in 0.1s · 1 chunks"',
-    "relic5-push": 'sleep 0.5; [ -e $HOME/no-ssh ] && echo "ssh: connect to host m6 port 22: timed out" && exit 255; echo "stream text files=1 sent=1"',
+    "relic5-push": 'sleep 0.5; [ -e $HOME/no-ssh ] && echo "cannot reach x@m6: ssh: connect to host m6 port 22: timed out" && exit 1; echo "stream text files=1 sent=1"',
     "relic5-fetch": 'echo "$1 $2" >> $HOME/fetched; [ "$1" = /gone ] && echo "relic5-fetch: $2: /gone holds no parts/$2" >&2 && exit 2; exit 0'}
 
 
@@ -107,7 +107,7 @@ def test_a_machine_imports_when_the_hub_calls(fleet):
     (m5.home / "no-ssh").write_text("")
     rc, rows, end = m6.rows("m5")
     assert rc == 1 and end == (0, 1, 0) and rows[-1]["state"] == "failed"
-    assert rows[-1]["line"] == "push failed (exit code 255): no ssh connection to the hub"   # in our words; those of ssh are on m5
+    assert rows[-1]["line"] == "push failed (exit code 1): no ssh connection to the hub"   # in our words; those of ssh are on m5
     assert "ssh: connect to host m6 port 22: timed out" in (state / "link-import.log").read_text() and m5.events()[-1]["line"].endswith("ssh: connect to host m6 port 22: timed out")
     white = fleet("white", "tok-white")
     white.link()

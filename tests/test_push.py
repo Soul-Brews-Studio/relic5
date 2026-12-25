@@ -107,6 +107,18 @@ def test_local_hub_needs_no_ssh(env, tmp_path):
     assert (home / "relic5/parts/m5/text/2026-10.parquet").exists()
 
 
+def test_a_hub_out_of_reach_ends_with_the_reason(env, tmp_path):
+    """The last line of a push is all that an import shows of it, and what `relic5 link` looks at (cli/src/link.rs public)."""
+    _, _, e = env
+    ssh = tmp_path / "fakebin/ssh"
+    ssh.write_text("#!/bin/sh\necho 'a banner' >&2\necho 'ssh: connect to host m6 port 22: Operation timed out' >&2\nexit 255\n")
+    r = push(e)
+    assert r.returncode == 1 and "a banner" in r.stderr
+    assert r.stderr.splitlines()[-1] == f"cannot reach {e['RELIC5_HUB']}: ssh: connect to host m6 port 22: Operation timed out"
+    ssh.write_text("#!/bin/sh\nexit 255\n")
+    assert push(e).stderr.splitlines()[-1] == f"cannot reach {e['RELIC5_HUB']}"
+
+
 def test_an_http_hub_url_names_no_login_so_the_file_decides(env, tmp_path):
     src, hub, e = env
     e = dict(e, RELIC5_HUB="http://hub:8795")             # what relic-chain exports for its SYNC check

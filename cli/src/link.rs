@@ -112,11 +112,18 @@ fn begin(mut c: Command, log: &str) -> std::io::Result<(Child, File)> {
     Ok((c.stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out.try_clone()?).spawn()?, out))
 }
 
-/// Run it to its end; `look` gets the end of what it said three times a second. -> (exit code, one line on why it failed)
-fn run(c: Command, log: &str, mut look: impl FnMut(&[String])) -> (i32, String) {
+/// Why a command failed, in one line: its own words, or ours when it left none
+#[derive(Debug, PartialEq)]
+enum Why {
+    Its(String),
+    Ours(String),
+}
+
+/// Run it to its end; `look` gets the end of what it said three times a second. -> (exit code, why it failed)
+fn run(c: Command, log: &str, mut look: impl FnMut(&[String])) -> (i32, Why) {
     let (mut child, out) = match begin(c, log) {
         Ok(x) => x,
-        Err(e) => return (127, format!("it could not be started: {e}")),
+        Err(e) => return (127, Why::Ours(format!("it could not be started: {e}"))),
     };
     let mut bad = None;   // the first stage that failed; the end of a long log does not show it any more
     loop {
@@ -129,7 +136,7 @@ fn run(c: Command, log: &str, mut look: impl FnMut(&[String])) -> (i32, String) 
                 let rc = st.code().unwrap_or_else(|| 128 + st.signal().unwrap_or(0));
                 return (rc, why(bad, &said, rc));
             }
-            Err(e) => return (127, e.to_string()),
+            Err(e) => return (127, Why::Ours(e.to_string())),
         }
         std::thread::sleep(Duration::from_millis(300));
     }
@@ -175,30 +182,38 @@ fn step(said: &[String]) -> &'static str {
 }
 
 /// Why it failed: the first stage that did, else the scan (it draws itself, and only the box at the end says it), else its last words.
-fn why(bad: Option<String>, said: &[String], rc: i32) -> String {
+fn why(bad: Option<String>, said: &[String], rc: i32) -> Why {
     if rc > 128 {
-        return format!("it was stopped by signal {}", rc - 128);
+        return Why::Ours(format!("it was stopped by signal {}", rc - 128));
     }
     let scan = || said.iter().find(|l| l.contains("scan rc=")).cloned();
     let last = || said.iter().rev().find(|l| stage(l).is_none() && !l.contains(" relic5 import (") && !l.trim_start().starts_with(['╭', '│', '╰'])).cloned();
     let line = bad.map(|l| l.replacen('✗', "failed:", 1)).or_else(scan).or_else(last).unwrap_or_default();
     let line = tidy(line.trim_matches(|c: char| c == '│' || c.is_whitespace()), 160);
-    if line.is_empty() { format!("it ended with exit code {rc}") } else { line }
+    if line.is_empty() { Why::Ours(format!("it ended with exit code {rc}")) } else { Why::Its(line) }
+}
+
+impl Why {
+    fn text(&self) -> &str {
+        let (Why::Its(line) | Why::Ours(line)) = self;
+        line
+    }
 }
 
 /// The same for the hub. It keeps that for good and shows it to every reader there, and a program's own words can name a file, or an entry of
-/// the skip list. So: the step, its exit code, and one of these reasons. The words themselves are in the log here, and in what `link` says
-fn public(why: &str) -> String {
-    if ["it was stopped by signal ", "it ended with exit code ", "it could not be started: "].iter().any(|own| why.starts_with(own)) {
-        return why.into();
-    }
-    let low = why.to_lowercase();
+/// the skip list. So: the step, its exit code, and one of these reasons. The words themselves are in the logs here, and in what `link` says
+fn public(why: &Why) -> String {
+    let low = match why {
+        Why::Ours(line) => return line.clone(),
+        Why::Its(line) => line.to_lowercase(),
+    };
     let step = ["scan"].into_iter().chain(STAGES).find(|s| low.starts_with(&format!("{s} "))).unwrap_or("the import");
     let rc: String = low.split_once("rc=").map_or(String::new(), |(_, r)| r.chars().take_while(char::is_ascii_digit).take(3).collect());
     let rc = if rc.is_empty() { rc } else { format!(" (exit code {rc})") };
-    let known = [("skip list", "the skip list there stopped it"), ("permission denied (", "the hub does not take its ssh key"), ("host key", "its ssh does not know the hub"),
-        ("ssh: ", "no ssh connection to the hub"), ("no hub ssh target", "it does not know where to send (hub-ssh)"), ("no space left", "a disk is full")];
-    let reason = known.into_iter().find(|(words, _)| low.contains(words)).map_or("link-import.log there says why", |(_, r)| r);
+    let known = [("skip list", "the skip list there stopped it"), ("push later", "another import runs there"), ("another relic-extract run", "another import runs there"),
+        ("permission denied (", "the hub does not take its ssh key"), ("host key", "its ssh does not know the hub"), ("ssh: ", "no ssh connection to the hub"),
+        ("unexplained error (code 255)", "its ssh connection to the hub broke off"), ("no hub ssh target", "it does not know where to send (hub-ssh)"), ("no space left", "a disk is full")];
+    let reason = known.into_iter().find(|(words, _)| low.contains(words)).map_or("link-import.log and relic-chain.log there say why", |(_, r)| r);
     format!("{step} failed{rc}: {reason}")
 }
 
@@ -276,9 +291,9 @@ impl Link {
                 let _ = self.ask(0, Some(&json!({"call": id, "state": "running", "step": s})));
             }
         });
-        let (state, line) = if rc == 0 { ("done", format!("imported in {}", took(began))) } else { ("failed", why) };
-        self.say(state, &id, at, &line);
-        json!({"call": id, "state": state, "step": at, "rc": rc, "line": if rc == 0 { line } else { public(&line) }})
+        let (state, why) = if rc == 0 { ("done", Why::Ours(format!("imported in {}", took(began)))) } else { ("failed", why) };
+        self.say(state, &id, at, why.text());
+        json!({"call": id, "state": state, "step": at, "rc": rc, "line": public(&why)})
     }
 }
 
@@ -554,7 +569,7 @@ impl Sync {
         });
         match rc {
             0 => self.end(i, "done", &format!("{} in {}", if is == "importing" { "imported" } else { "fetched" }, took(began))),
-            _ => self.end(i, "failed", &why),
+            _ => self.end(i, "failed", why.text()),
         }
     }
 }
@@ -698,11 +713,11 @@ mod tests {
     fn a_failure_in_one_line() {
         let red = said("  extract ✓ 0.4s\n  push    ✗ rc=255 3.2s  ssh: connect to host m6 port 22: timed out\n  sync    ✓ 1.0s\n│ sync OK │\n");
         let bad = red.iter().find(|l| stage(l).is_some_and(|(_, m)| m == '✗')).cloned();
-        assert_eq!(why(bad, &red, 1), "push failed: rc=255 3.2s ssh: connect to host m6 port 22: timed out");
-        assert_eq!(why(None, &said("  extract ✓ 0.4s\n╭─ X ─╮\n│ scan rc=3: no summary line from this run   │\n"), 1), "scan rc=3: no summary line from this run");
-        assert_eq!(why(None, &said("relic5 import: no hub ssh target. Write it\n"), 2), "relic5 import: no hub ssh target. Write it");
-        assert_eq!(why(None, &said("2026-12-25 15:00:00 relic5 import (m5 -> x)\n  push    ✓ 1s\n"), 1), "it ended with exit code 1");
-        assert_eq!(why(None, &said("half a li"), 137), "it was stopped by signal 9");
+        assert_eq!(why(bad, &red, 1), Why::Its("push failed: rc=255 3.2s ssh: connect to host m6 port 22: timed out".into()));
+        assert_eq!(why(None, &said("  extract ✓ 0.4s\n╭─ X ─╮\n│ scan rc=3: no summary line from this run   │\n"), 1), Why::Its("scan rc=3: no summary line from this run".into()));
+        assert_eq!(why(None, &said("relic5 import: no hub ssh target. Write it\n"), 2), Why::Its("relic5 import: no hub ssh target. Write it".into()));
+        assert_eq!(why(None, &said("2026-12-25 15:00:00 relic5 import (m5 -> x)\n  push    ✓ 1s\n"), 1), Why::Ours("it ended with exit code 1".into()));
+        assert_eq!(why(None, &said("half a li"), 137), Why::Ours("it was stopped by signal 9".into()));
     }
 
     #[test]
@@ -711,14 +726,18 @@ mod tests {
             ("push failed: rc=255 3.2s ssh: connect to host m6 port 22: timed out", "push failed (exit code 255): no ssh connection to the hub"),
             ("push failed: rc=2 0.2s skip list: /Users/x/.config/relic5/skip-sessions line 2: 'a-name' is no session id", "push failed (exit code 2): the skip list there stopped it"),
             ("push failed: rc=255 1.0s x@m6: Permission denied (publickey).", "push failed (exit code 255): the hub does not take its ssh key"),
-            ("scan rc=3: /Users/x/.claude/projects/-Users-x-a-customer/1.jsonl: Permission denied", "scan failed (exit code 3): link-import.log there says why"),
+            ("scan rc=3: /Users/x/.claude/projects/-Users-x-a-customer/1.jsonl: Permission denied", "scan failed (exit code 3): link-import.log and relic-chain.log there say why"),
             ("relic5 import: no hub ssh target. Write it to /Users/x/.config/relic5/hub-ssh", "the import failed: it does not know where to send (hub-ssh)"),
-            ("thread 'main' panicked at /Users/x/a.rs", "the import failed: link-import.log there says why"),
-            ("it was stopped by signal 9", "it was stopped by signal 9"),
-            ("it ended with exit code 1", "it ended with exit code 1"),
+            ("push failed: rc=1 0.3s cannot reach x@m6: Host key verification failed.", "push failed (exit code 1): its ssh does not know the hub"),
+            ("push failed: rc=12 9s rsync error: unexplained error (code 255) at io.c(232) [sender=3.4.1]", "push failed (exit code 12): its ssh connection to the hub broke off"),
+            ("push failed: rc=75 0.1s relic-extract is running; push later", "push failed (exit code 75): another import runs there"),
+            ("extract failed: rc=1 0.1s another relic-extract run holds /Users/x/.relic-extract/.lock", "extract failed (exit code 1): another import runs there"),
+            ("thread 'main' panicked at /Users/x/a.rs", "the import failed: link-import.log and relic-chain.log there say why"),
+            ("it could not be started: /Users/x/a-customer", "the import failed: link-import.log and relic-chain.log there say why"),   // a program can say what we say
         ] {
-            assert_eq!(public(why), hub);
+            assert_eq!(public(&Why::Its(why.into())), hub);
         }
+        assert_eq!(public(&Why::Ours("it was stopped by signal 9".into())), "it was stopped by signal 9");
     }
 
     #[test]
