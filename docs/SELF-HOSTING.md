@@ -100,7 +100,15 @@ just mirror-stop mini
 
 ## Moving the hub
 
-Two files on each machine say where the hub is: `~/.config/relic5/hub-url` (reading) and `~/.config/relic5/hub-ssh`
+First the store. Copy it while the old hub runs, stop the pushes, copy once more, and compare both sides by content.
+
+- `rsync -a` brings the rights of the old folder along. `chmod 700 <root>` on the new hub, or every account of that
+  machine reads the parts past the sign-in (2026-12-25: the copy arrived with mode 775).
+- The search index can stay behind. `relic5-core index --root <root> --wait` and then
+  `relic5-core index --root <root> --vectors --wait` build it from the parts, both before the hub starts (four minutes
+  for 1.6 million messages on an M6). Texts without a vector are embedded by the hub after its start.
+
+Then the machines. Two files on each machine say where the hub is: `~/.config/relic5/hub-url` (reading) and `~/.config/relic5/hub-ssh`
 (pushing, importing, indexing). To move a machine to another hub, on that machine:
 
 ```
@@ -109,7 +117,9 @@ just hub-switch you@new-hub apply    # write both files; the old ones are kept a
 ```
 
 It refuses to apply while the new hub does not answer, holds no `parts/<this machine>`, or turns this machine away.
-The token file is not touched. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`.
+The token file is not touched: when the new hub holds the old one's tokens, a bare token keeps working, and a line
+`<old hub url> <token>` needs a second line with the new address first. Run it on every machine that pushes; on the new
+hub itself `hub-ssh` becomes `local`.
 
 ## Not done yet
 
