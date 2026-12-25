@@ -94,10 +94,11 @@ def test_a_code_signs_a_browser_in_once(app, T):
     pasted = browser(app).post("/login", data={"t": T.secret, "next": "/"}, headers=O)
     assert r.headers["set-cookie"] == pasted.headers["set-cookie"]   # the same session as with the token itself
     assert one.get("/api/status").json()["you"] == "token:mba"
-    for c in (one, two):
-        r = enter(c, code, "/settings")
-        assert r.status_code == 401 and USED in r.text and "set-cookie" not in r.headers and code not in r.text
-        assert 'name="next" value="/settings"' in r.text and 'id="mac"' not in r.text   # not once more by the same way
+    r = enter(two, code, "/settings")
+    assert r.status_code == 401 and USED in r.text and "set-cookie" not in r.headers and code not in r.text
+    assert 'name="next" value="/settings"' in r.text and 'id="mac"' not in r.text   # not once more by the same way
+    r = enter(one, code, "/settings")   # who is in already just goes there, also by an old link
+    assert (r.status_code, r.headers["location"]) == (303, "/settings") and "set-cookie" not in r.headers
     assert two.get("/api/status").status_code == 401
     assert enter(two, code_of(two, T.secret), "//evil.example").headers["location"] == "/"   # the page only passes next on
     T.revoke("mba")
@@ -209,7 +210,7 @@ def test_no_log_and_no_file_holds_the_code_or_the_token(app, root, T, capfd):
     perf.RING.clear(); perf._PENDING.clear()
     c = browser(app)
     code, left = code_of(c, T.secret), code_of(c, T.secret)
-    assert enter(c, code).status_code == 303 and enter(c, code).status_code == 401 and c.get("/api/status").status_code == 200
+    assert enter(c, code).status_code == 303 and enter(browser(app), code).status_code == 401 and c.get("/api/status").status_code == 200
     assert [r["path"] for r in perf.RING] == ["/api/signin", "/api/signin", "/api/status"] and perf.flush(root) == 3
     said = json.dumps(list(perf.RING)) + "".join(capfd.readouterr())
     files = [os.path.join(d, f) for top in (root, os.path.dirname(seen.PATH)) for d, _, fs in os.walk(top) for f in fs]

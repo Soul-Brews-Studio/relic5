@@ -755,15 +755,14 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return signin_page(request, nxt, "Too many failed sign-ins: wait a minute.", 429, mac=not link)
         if link:   # the token behind it, which has to be good now too: it may have been revoked since
             t, _ = CODES.take(t) or ("", "")
+            if who(request):   # let in already, by an old link too: it keeps what it has, a passkey or a tokenless door may do more than a token
+                return RedirectResponse(nxt, status_code=303)
         d = token_door(t)
         if not d:
             PK.failed(a)
             return signin_page(request, nxt, signin.USED if link and not t else "That is not one of this hub's tokens.", mac=not link)
         seen.touch(d, *where(request), "/login")
-        resp = RedirectResponse(nxt, status_code=303)
-        if link and who(request):   # let in already: it keeps what it has, a passkey or a tokenless door may do more than a token
-            return resp
-        return with_cookie(resp, request, t)
+        return with_cookie(RedirectResponse(nxt, status_code=303), request, t)
 
     # ---- passkeys (passkeys.py) ----
     async def pk_body(request: Request) -> Json:

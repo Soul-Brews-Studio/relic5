@@ -149,7 +149,8 @@ def test_errors_are_those_of_the_other_commands(desk, tmp_path):
     bad = tmp_path / "bad"
     bad.write_text(f"{desk.url} nope\n")
     with elsewhere() as (program, _):   # its 404 does not make it a hub from before #475
-        for env in ({"RELIC5_TOKEN_FILE": "/nonexistent"}, {"RELIC5_TOKEN_FILE": str(bad)}, {"RELIC5_URL": "http://127.0.0.1:9"}, {"RELIC5_URL": program}):
+        for env in ({"RELIC5_TOKEN_FILE": "/nonexistent"}, {"RELIC5_TOKEN_FILE": str(bad)}, {"RELIC5_URL": "http://127.0.0.1:9"}, {"RELIC5_URL": program},
+                    {"RELIC5_URL": "", "RELIC5_HUB_URL_FILE": "/nonexistent"}):
             env |= {"RELIC5_ROOT": "/nonexistent"}   # with a store here the others would answer from it
             r, other = desk.run(**env), subprocess.run([RUST, "tail", "--n", "1"], env=desk.env | env, capture_output=True, text=True, timeout=30)
             assert (r.returncode, r.stdout, r.stderr) == (other.returncode, other.stdout, other.stderr) and r.returncode and r.stderr, env

@@ -5,7 +5,7 @@
 use crate::cmds::Args;
 use crate::hub::{self, Fail};
 use crate::py::squash;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::ffi::OsStr;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -43,25 +43,11 @@ pub fn main(mut a: Args) -> Result<(), Fail> {
 /// A code for this machine's token. None: the hub lets this machine in without one, and its browser too; or the hub is from before
 /// #475, and its page asks for the token as it always did
 fn code() -> Result<Option<String>, Fail> {
-    let u = hub::url();
-    let mut req = agent(15).post(u.trim_end_matches('/').to_string() + "/api/signin").header("X-Relic5-Request", "1");
-    if let Some(t) = hub::token_for(&u) {
-        req = req.header("Authorization", &format!("Bearer {t}"));
+    match crate::link::post("/api/signin", &json!({}), 15) {   // it follows no redirect: what answers has to be the hub itself
+        Ok(v) => Ok(v["code"].as_str().map(str::to_string)),
+        Err(Fail::Http(404, body)) if hub::hub_json(&body) => Ok(None),
+        Err(e) => Err(e),
     }
-    let mut r = req.send_empty().map_err(|e| Fail::Unreachable(e.to_string()))?;
-    let (status, body) = (r.status().as_u16(), r.body_mut().read_to_string().unwrap_or_default());
-    match status {
-        200 => serde_json::from_str::<Value>(&body)
-            .map(|v| v["code"].as_str().map(str::to_string))
-            .map_err(|e| Fail::Other(format!("relic5: the hub sent no JSON ({e})"), 1)),
-        404 if hub::hub_json(&body) => Ok(None),
-        _ => Err(Fail::Http(status, body)),
-    }
-}
-
-/// No redirect is followed: what answers has to be the hub itself
-fn agent(timeout_s: u64) -> ureq::Agent {
-    ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(Duration::from_secs(timeout_s))).build().into()
 }
 
 /// What to open: nothing is the start page, /... a page of the hub, anything else words to search for
@@ -129,7 +115,8 @@ fn names(serve: &Value, hub: u16) -> Vec<(u16, String)> {
 
 /// Does a relic5 hub answer there? A port near the hub's may be any program's, and that one would get the code.
 fn is_relic5(port: u16) -> bool {
-    let got = agent(2).get(format!("http://127.0.0.1:{port}/login")).header("Accept", "text/html").call();
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(Duration::from_secs(2))).build().into();
+    let got = agent.get(format!("http://127.0.0.1:{port}/login")).header("Accept", "text/html").call();
     got.ok().and_then(|mut r| r.body_mut().read_to_string().ok()).is_some_and(|b| b.contains("<title>Sign in to relic5</title>"))
 }
 
