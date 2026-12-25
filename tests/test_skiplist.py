@@ -75,7 +75,8 @@ def scanned_as_cut(src, scan, *more):
 def table(scan):
     def s(sid, parent=None, title="t"):
         return {"sid": sid, "base": f"{sid}.jsonl", "parent_sid": parent, "tier": "subagent" if parent else "main", "engine": "claude", "proj": "-p",
-                "title": title, "cwd": "/p", "copies": 1, "n_rows": 3, "text_rows": 3, "text_msgs": 3}
+                "title": title, "cwd": "/p", "copies": 1, "n_rows": 3, "text_rows": 3, "text_msgs": 3,
+                "first_ts": "2026-10-15T10:00:00.000Z", "last_ts": "2026-10-15T10:04:00.000Z"}
     pq(f"{scan}/meta/sessions.parquet", TABLE, [s(MAIN, None, f"{WORD} title"), s("a9c4830000000001", MAIN, f"{WORD} subagent"), s(CHILD, MAIN, f"{WORD} child"),
                                                s(GRANDCHILD, CHILD, f"{WORD} grandchild"), s(FORK), s(OTHER)])
 

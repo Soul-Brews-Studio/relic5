@@ -162,8 +162,10 @@ class Relic5:
         lst = ", ".join("'" + f.replace("'", "''") + "'" for f in fs)
         # one row per sid: any row over one that only knows the session from its subagents, a main session over a subagent
         # copy, a real machine over a one-time import (*-import), one that has the session's file over one that deleted it,
-        # then the first machine by name, then the most complete copy (latest last_ts, most rows, then by file name).
-        # Without the last three a sid held twice on one machine (~/.claude and a mirror) picked a copy at random, and
+        # then the copy that goes furthest (latest last_ts, most rows), and between equal ones the first machine by name, then
+        # by file name. The machine's name came before the end until #470: a session that moved and went on elsewhere was
+        # listed with the end, the events and the home of the copy it had left behind, when that name came first. Without
+        # last_ts, n_rows and base a sid held twice on one machine (~/.claude and a mirror) picked a copy at random, and
         # relic_sessions' total moved between calls (2026-10-24). Without the import rule "jsonl-truth-import" sorted
         # before "m5" and its copies, every counter 0, won for 43,326 July sessions (2026-10-26, ChatGPT saw July as empty).
         # relic-scan keeps the row of a deleted session (copies = 0, relic4-scan #146), and gives one to a session of which
@@ -172,7 +174,7 @@ class Relic5:
         # The empty branch of the union names the column for a hub where no machine sends it.
         return f"""(SELECT * EXCLUDE (rn) FROM (SELECT *, row_number() OVER (PARTITION BY sid ORDER BY
                    coalesce(copies, 1) = 0 AND coalesce(n_rows, 0) = 0, tier <> 'main', machine LIKE '%-import' AND machine NOT LIKE '%-kept-import',
-                   coalesce(copies, 1) = 0, machine, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, base) AS rn
+                   coalesce(copies, 1) = 0, last_ts DESC NULLS LAST, n_rows DESC NULLS LAST, machine, base) AS rn
                    FROM (SELECT regexp_extract(filename, '/parts/([^/]+)/', 1) AS machine, * EXCLUDE (filename)
                    FROM read_parquet([{lst}], union_by_name = true, filename = true)
                    UNION ALL BY NAME SELECT NULL::BIGINT AS copies WHERE false)) WHERE rn = 1)"""
