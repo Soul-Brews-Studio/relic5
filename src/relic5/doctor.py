@@ -4,6 +4,7 @@
 The checks are the Home page's (web/src/views/GlancePage.tsx `checks`) plus the hub's own warnings that no check already
 says, read from one GET /api/status. What a machine's last push and sync check mean today is the hub's verdict
 (machines.py, #405): an occasional machine that is away, or an old MISMATCH, is named under "fine", never a problem.
+Not on that page: a machine that sends only text, and the homes this machine's history came from (#467).
 Each problem names the command that fixes it and WHERE that command runs:
 
   here   this machine can run it itself: its own import, an index or embed, a backup of the hub
@@ -14,7 +15,7 @@ Each problem names the command that fixes it and WHERE that command runs:
 `--fix` runs the `here` and `hub` fixes in order (import first: it pushes, indexes and embeds), then asks the hub
 again and prints what is left. Nothing on another machine is touched.
 """
-import json, os, re, shlex, subprocess, sys, time
+import json, os, re, shlex, shutil, subprocess, sys, time
 from typing import Callable
 
 from . import machines as MC
@@ -105,8 +106,70 @@ def store_check(s: Json, me: str, store: Json) -> Json:
                  "answer for when the hub is down", "agent")
 
 
-def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
-    """The Home page's checks, from one /api/status, with where each fix runs as seen from machine `me`."""
+def sending() -> Json | None:
+    """#467: {"config": path, "off": [streams]} as relic-extract on this machine is set, or None when it cannot say (it is
+    not here, its settings do not parse). Without a settings file it cuts the text alone, and the sync check then agrees."""
+    path = os.pathsep.join([os.path.expanduser("~/.local/bin"), os.path.expanduser("~/.cargo/bin"), os.environ.get("PATH", "")])   # as the import looks
+    exe = shutil.which("relic-extract", path=path)
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "config"], capture_output=True, text=True, timeout=10).stdout
+        streams = json.loads(out[out.index("{"):])["streams"]   # after a line "# <path>  (missing: ...)"
+        off = [x for x in MC.STREAMS if streams.get(x, {}).get("enabled") is False]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, AttributeError):
+        return None
+    named = re.match(r"# (.+?)(?:  \(|\n)", out)
+    return {"config": named[1] if named else "~/.arra/relic.toml", "off": off}
+
+
+def stream_check(m: str, f: Json, rows: Json, mine: bool, sends: Json | None) -> Json | None:
+    """#467: a machine that leaves streams at home. This machine's own settings say it exactly. Of another one the hub has only
+    the rows: text and nothing else is a new machine's defaults, but no thinking alone is only a machine that has none. A push
+    sends the text first, so before one arrived whole the rows say nothing."""
+    config = "~/.arra/relic.toml"
+    if mine:
+        off = sends["off"] if sends else []
+        config = sends["config"] if sends else config
+    else:
+        n = {x: (rows.get(x) or {}).get("rows") or 0 for x in MC.STREAMS}
+        off = ["thinking", "tools"] if n["text"] and not (n["thinking"] or n["tools"]) else []
+    off = [x for x in off if x not in (f.get("streams_off") or [])]
+    if not off or (not mine and (f.get("push_age_s") is None or f.get("state") == "away")):   # away: nobody is there to change it
+        return None
+    names = " and ".join(off)
+    text = ("sends only text: " if off == ["thinking", "tools"] else "") + \
+        (f"{names} {'is' if len(off) == 1 else 'are'} off in {config}" if mine else f"the hub has no rows of {names} from it")
+    return check("s-" + m, f"{m}'s streams", "warning", text,
+                 f"enabled = true under {' and '.join(f'[extract.streams.{x}]' for x in off)} in {config}, then relic5 import; "
+                 f"if it is on purpose, on the hub: relic5 streams-off {' '.join(f'{m}:{x}' for x in off)}", "agent" if mine else m)
+
+
+# an agent's own home below ~: ~/.claude1, ~/.codex-team/1, ~/.omp/agent, ~/.config/claude. ~/.from-m5/.claude is none
+OWN = re.compile(r"\.(?:claude|codex|omp|thclaws|config/claude)")
+
+
+def homes_check(me: str, homes: list[Json]) -> Json | None:
+    """#467: relic-scan reads every agent home below ~, also one in a folder copied from another computer, and files its
+    sessions under this machine. Whether it is a copy or a project's own .claude only a person knows: named, not counted."""
+    top = os.path.expanduser("~").rstrip("/") + "/"
+    far: dict[str, int] = {}
+    for h in homes:
+        p = h.get("home") or ""
+        own = p.startswith(top) and OWN.match(p[len(top):]) and h.get("kind") not in ("mirror", "backup")   # ~/.claude/from-m5
+        if h.get("machine") == me and p and not own:
+            far["~/" + p[len(top):] if p.startswith(top) else p] = h.get("sessions") or 0
+    if not far:
+        return None
+    most = sorted(far, key=lambda p: -far[p])
+    return check("homes", "Homes", "unknown", "history of this machine also comes from " + ", ".join(f"{p} ({far[p]:,} sessions)" for p in most[:3]) +
+                 (f" and {len(most) - 3} more" if len(most) > 3 else "") +
+                 "; a folder copied from another computer belongs in relic-scan's exclude list, docs/MACHINES.md")
+
+
+def checks(s: Json, me: str, store: Json | None = None, sends: Json | None = None, homes: list[Json] | None = None) -> list[Json]:
+    """The Home page's checks, from one /api/status, with where each fix runs as seen from machine `me`; and what only this
+    machine knows: its own store, what relic-extract sends (`sending`), the homes its history came from."""
     out: list[Json] = []
     if store:
         out.append(store_check(s, me, store))
@@ -134,6 +197,10 @@ def checks(s: Json, me: str, store: Json | None = None) -> list[Json]:
                 "ok": f"pushed {_age(age)} ago"}.get(state, f"the hub calls it {state}, and this relic5 does not know that word")
         out.append(check("m-" + m, m, level, text, None if level == "ok" else "relic5 import" if mine else
                          run or f"ssh {m} 'RELIC5_MACHINE={m} ~/.local/bin/relic5 import'", "here" if mine else m) | {"state": state})
+        if c := stream_check(m, f | {"state": state}, (s.get("machines") or {}).get(m) or {}, mine, sends):
+            out.append(c)
+    if not copy and me in names and (c := homes_check(me, homes or [])):
+        out.append(c)
     fts = ((s.get("freshness") or {}).get("fts") or {}).get("age_s")
     pusher = me in names   # this machine pushes: its import pushes its newest history first, then indexes
     # the hub indexes and embeds by itself (#442): what waits its turn there needs nobody (GlancePage.tsx `selfDone`)
@@ -256,9 +323,10 @@ def fix(cs: list[Json], me: str, run: Runner = _run) -> list[tuple[str, int]]:
     return done
 
 
-def main(rest: list[str], status: Callable[[], Json], store: Callable[[], Json | None] = lambda: None) -> int:
+def main(rest: list[str], status: Callable[[], Json], store: Callable[[], Json | None] = lambda: None,
+         sends: Callable[[], Json | None] = lambda: None, homes: Callable[[], list[Json]] = lambda: []) -> int:
     me = this_machine()
-    cs = checks(status(), me, store())
+    cs = checks(status(), me, store(), sends(), homes())
     if "--json" in rest and "--fix" not in rest:
         print(json.dumps({"machine": me, "checks": cs}, ensure_ascii=False, indent=1))
         return 1 if problems(cs) else 0
@@ -272,5 +340,5 @@ def main(rest: list[str], status: Callable[[], Json], store: Callable[[], Json |
     else:
         print("\n" + "\n".join(f"  {'ok' if rc == 0 else f'FAILED (exit {rc})'}  {step}" for step, rc in done) +
               f"\n  ({int(time.time() - t0)} s)")
-    print("\n" + render(checks(status(), me, store()), me))
+    print("\n" + render(checks(status(), me, store(), sends(), homes()), me))
     return 0 if all(rc == 0 for _, rc in done) else 1

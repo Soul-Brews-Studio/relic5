@@ -196,10 +196,11 @@ class Relic5:
         p = homes_path(self.parts.root)
         if not rfs.exists(p):
             return []
-        return [r["sid"] for r in self._rows(f"SELECT sid FROM read_parquet('{p}') WHERE lower(home) LIKE ?", ["%" + home.lower() + "%"])]
+        return [r["sid"] for r in self._rows(f"SELECT DISTINCT sid FROM read_parquet('{p}') WHERE lower(home) LIKE ?", ["%" + home.lower() + "%"])]
 
     def homes(self) -> Json:
-        """Where the history comes from: per machine and home, the user@host, sessions, messages, first and last."""
+        """Where the history comes from: per machine and home, the user@host, sessions, messages, first and last. A session
+        that two machines hold counts for both."""
         from .names import homes_path
         p = homes_path(self.parts.root)
         if not rfs.exists(p):

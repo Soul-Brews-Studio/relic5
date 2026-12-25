@@ -1,5 +1,5 @@
 """tui.py: `relic5 tui`, the hub in a terminal (Nat, 2026-10-23: "server then tui"). stdlib curses only; it reads the
-same GET routes as the web UI, so it runs on any machine that reaches the hub (the tailnet door needs no token).
+same GET routes as the web UI, so it runs on any machine that reaches the hub, with its token for that hub (client.py).
 
   1 status   machines, versions, freshness, store, warnings      4 jobs     the last event of each job
   2 live     the newest messages as they land                    5 queries  running, last, zero-hit
@@ -21,7 +21,7 @@ class Hub:
     def get(self, path: str, **q: object) -> Any:   # Any: a JSON object or array, by route (/api/log is an array)
         req = urllib.request.Request(f"{self.url}{path}" + (("?" + urllib.parse.urlencode({k: v for k, v in q.items() if v not in (None, "")})) if q else ""))
         if self.token:
-            req.add_header("Authorization", "Bearer " + self.token)
+            req.add_unredirected_header("Authorization", "Bearer " + self.token)   # not to an address that hub sends us on to
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.load(r)
 

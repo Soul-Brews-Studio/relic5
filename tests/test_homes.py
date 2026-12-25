@@ -41,6 +41,27 @@ def test_homes_split_search_and_sessions(tmp_path):
     assert hs["/Users/nat/Code/exp/.claude-hello/.claude"]["kind"] == "project" and hs["/Users/nat/.claude"]["label"] == "~/.claude"
 
 
+def test_a_copy_is_a_home_of_the_machine_that_holds_it(tmp_path, monkeypatch):
+    """#467: mini holds a folder copied from m5. One row per session named it as a home of m5, or of nobody."""
+    from relic5 import doctor
+    root = str(tmp_path)
+    words = [row(f"words {n}", f"2026-10-23T1{n}:00:00.000Z", sid="s-moved") for n in range(3)]
+    write_parquet(f"{root}/parts/m5/text/2026-10.parquet", C, [at(r, "me@m5", "/Users/me/.claude/projects/-opt-x/s.jsonl") for r in words])
+    write_parquet(f"{root}/parts/mini/text/2026-10.parquet", C, [at(r, "me@mini", "/Users/me/from-m5/.claude/projects/-opt-x/s.jsonl") for r in words]
+                  + [at(row("mini's own", "2026-10-24T10:00:00.000Z", sid="s-own"), "me@mini", "/Users/me/.claude/projects/-opt-y/o.jsonl")])
+    write_parquet(f"{root}/parts/m5/meta/sessions.parquet", META_COLS, [meta("s-moved"), meta("s-own")],
+                  types={"n_rows": "BIGINT", "months": "VARCHAR[]", **{k: "BIGINT" for k in META_COLS[11:]}})
+    main(["index", "--root", root])
+    r = Relic5(root, duckdb.connect())
+    hs = r.homes()["homes"]
+    assert {(h["machine"], h["home"], h["sessions"], h["messages"]) for h in hs} == {
+        ("m5", "/Users/me/.claude", 1, 3), ("mini", "/Users/me/from-m5/.claude", 1, 3), ("mini", "/Users/me/.claude", 1, 1)}
+    monkeypatch.setenv("HOME", "/Users/me")
+    assert doctor.homes_check("m5", hs) is None and "~/from-m5/.claude (1 sessions)" in doctor.homes_check("mini", hs)["text"]
+    for home in ("from-m5", "/Users/me/.claude"):   # found from either home, once
+        assert [s["uuid"] for s in r.sessions(home=home)["sessions"]].count("s-moved") == r.sessions_of_home(home).count("s-moved") == 1
+
+
 def test_home_kinds_and_owners():
     from relic5.query import home_kind
     assert home_kind("/Users/beta/.claude") == {"user": "beta", "kind": "user", "label": "~/.claude"}

@@ -18,8 +18,9 @@ Once per machine: `echo m5 > ~/.config/relic5/machine` (the same file `relic5-pu
 `relic5 import` is part of the Rust CLI (`cli/src/import.rs`). Until 2026-10-26 it was `bin/relic5-import`, a Bun
 script; that name is now a two-line shim to `relic5 import`.
 The machine name is required (no hostname fallback): it is the name the hub files the rows under. A wrong name puts the rows under
-another machine (that happened once, see `m5-nat` in docs/RETIRED.md). `RELIC5_HUB_URL` defaults to white
-(`http://white.follow-rankine.ts.net:8795`).
+another machine (that happened once, see `m5-nat` in docs/RETIRED.md). The hub it asks what it holds is the one
+in `~/.config/relic5/hub-url` (or `RELIC5_URL`), the one it pushes to is in `~/.config/relic5/hub-ssh`. Neither is built in:
+without one of them an import stops at once, exit 2, and names the file to write.
 
 ## What it does
 
@@ -227,7 +228,7 @@ machine still has those months: it holds the rows of every session that was ever
 ## Is the hub current?
 
 ```sh
-curl -s http://white.follow-rankine.ts.net:8795/api/status \
+bin/relic5-hub-get -fsS /api/status \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['freshness']['machines']['m5'])"
 ```
 

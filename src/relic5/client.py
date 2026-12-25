@@ -1,17 +1,16 @@
 """client.py: which hub a client talks to, and which token (if any) goes with it. cli/src/hub.rs keeps the same rules.
 
-Hub URL (#322): RELIC5_URL, else the first line of ~/.config/relic5/hub-url (RELIC5_HUB_URL_FILE), else DEFAULT_URL.
-The hub moved from white to m5 on 2026-11-13; white's old port now answers 403 "relic5 (switched to m5)".
+Hub URL (#322): RELIC5_URL, else the first line of ~/.config/relic5/hub-url (RELIC5_HUB_URL_FILE). There is no built-in
+hub (#466): with neither, a store on this machine answers, or the command stops and says what to write where. The built-in
+one was a machine that had been the hub; its old store still answered, and nothing said that it was old.
 
 Tokens (#323, #324): a token is sent only to the hub it belongs to. ~/.config/relic5/token (RELIC5_TOKEN_FILE) holds
-  <token>                 one bare token: for the default hub only (the hub-url file's, else DEFAULT_URL)
-  <origin> <token>        a token for that origin, e.g. `http://m5.follow-rankine.ts.net:8795 abc...`
+  <token>                 one bare token: for the default hub only (the hub-url file's; none there: nobody's)
+  <origin> <token>        a token for that origin, e.g. `https://hub.example:8796 abc...`
 Blank lines and lines starting with # are skipped. No line for the hub asked: the request goes out with no
 Authorization header, which the hub's tokenless doors (loopback, the owner's tailnet: doors.py) accept.
 """
-import json, os, re, urllib.parse
-
-DEFAULT_URL = "http://m5.follow-rankine.ts.net:8795"
+import json, os, re, urllib.error, urllib.parse, urllib.request
 
 
 def hub_url_file() -> str:
@@ -19,7 +18,7 @@ def hub_url_file() -> str:
 
 
 def default_url() -> str:
-    """The hub when RELIC5_URL is not set: the hub-url file's first line, else DEFAULT_URL."""
+    """The hub when RELIC5_URL is not set: the hub-url file's first line. "" when there is none."""
     try:
         with open(hub_url_file()) as f:
             line = f.readline().strip()
@@ -27,11 +26,33 @@ def default_url() -> str:
             return line
     except OSError:
         pass
-    return DEFAULT_URL
+    return ""
 
 
 def url() -> str:
+    """The hub this machine reads, or "" when none is set."""
     return os.environ.get("RELIC5_URL") or default_url()
+
+
+class NoHub(urllib.error.URLError):
+    """No hub is set: there is nobody to ask. (A URLError: whoever expects a hub to be away is ready for it.)"""
+
+    def __init__(self) -> None:
+        # bin/relic5-hub-get and cli/src/hub.rs say the same words
+        f = hub_url_file()
+        super().__init__(f"no hub is set: RELIC5_URL is empty and {f} names none\n  write its address there, one line, for "
+                         f"example:  mkdir -p {os.path.dirname(f)} && echo http://hub.example:8795 > {f}")
+
+    def __str__(self) -> str:
+        return str(self.reason)
+
+
+def need() -> str:
+    """url(), or NoHub."""
+    u = url()
+    if not u:
+        raise NoHub
+    return u
 
 
 def origin(u: str) -> str:
@@ -62,7 +83,17 @@ def token_for(u: str) -> str | None:
             bare = bare or parts[0]
         elif origin(parts[0]) == want:
             return parts[1]
-    return bare if bare and want == origin(default_url()) else None
+    home = default_url()
+    return bare if bare and home and want == origin(home) else None
+
+
+def bearer(req: urllib.request.Request) -> urllib.request.Request:
+    """req with this machine's token for the hub it goes to, when there is one. The token stays behind when that hub sends us
+    on to another address: urllib hands every ordinary header on."""
+    tok = token_for(req.full_url)
+    if tok:
+        req.add_unredirected_header("Authorization", "Bearer " + tok)
+    return req
 
 
 def hub_json(body: bytes | str) -> bool:

@@ -4,7 +4,7 @@
   python3 embed/hindsight-import.py memory|vault|git|thinking [--bank relic5] [--max-pending 40] [--batch 40]
   relic5 memory import --source memory      # the same, from the CLI
 
-It runs embed/hindsight-source.py on the hub (ssh white, the hub venv's python), reads its JSON lines (newest first),
+It runs embed/hindsight-source.py on the hub (hub-ssh names it, as for relic5-push; the hub venv's python), reads its JSON lines (newest first),
 skips every document already queued (ledger ~/.cache/relic5/hindsight-<bank>-<source>.done), and posts async batches
 to the hindsight-embed daemon while its queue stays under --max-pending operations, so a long run never floods the
 database. One progress line a minute: queued / total, documents in the bank, blocks a minute, ETA. Stop it any time;
@@ -14,7 +14,19 @@ created), since the bank's pending count lags an async post. Stdlib only.
 import argparse, concurrent.futures, json, os, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HUB = os.environ.get("RELIC5_HUB_SSH", "nat@white.follow-rankine.ts.net")
+
+
+def hub_ssh() -> str:
+    """The hub's ssh target, by the rule of src/relic5/hubssh.py (this file runs alone): "" when none is set (#466)."""
+    try:
+        with open(os.path.expanduser(os.environ.get("RELIC5_HUB_SSH_FILE", "~/.config/relic5/hub-ssh"))) as f:
+            line = f.readline().strip()
+    except OSError:
+        line = ""
+    return os.environ.get("RELIC5_HUB_SSH", "").strip() or line
+
+
+HUB = hub_ssh()
 HS = os.environ.get("HINDSIGHT_URL", "http://127.0.0.1:8888").rstrip("/")
 
 
@@ -280,6 +292,8 @@ def main() -> None:
                 t_.write(f"{GREY}{time.strftime('%F %T')} relic5 memory import · {a.source} · {a.strategy or 'full'} -> bank {a.bank}{Z}\n")
         except OSError:
             pass
+    if not HUB and not a.source.startswith("discord:"):
+        sys.exit("no hub ssh target. Write it (user@host, or 'local' on the hub itself) to ~/.config/relic5/hub-ssh")
     print(f"{a.source}: reading the hub ({HUB}) …", flush=True)
     # a running clock while it reads (Nat: "can show running time (1s 2s 3s 4s)"), on the terminal itself, so the
     # log that tee keeps gets one line, not a carriage return a second
@@ -306,13 +320,13 @@ def main() -> None:
             r = subprocess.run([sys.executable, os.path.join(HERE, "discord-source.py"), a.source.split(":", 1)[1]], stdout=out, stderr=subprocess.PIPE)
     else:
         with open(os.path.join(HERE, "hindsight-source.py"), "rb") as src:
-            r = subprocess.run(["ssh", "-o", "BatchMode=yes", HUB, f"~/relic5/app/.venv/bin/python - {a.source} > {remote}"],
+            r = subprocess.run([*(["sh", "-c"] if HUB == "local" else ["ssh", "-o", "BatchMode=yes", HUB]), f"~/relic5/app/.venv/bin/python - {a.source} > {remote}"],
                                stdin=src, capture_output=True)
     if r.returncode != 0:
         done_read.set()
         sys.exit(f"{a.source}: the hub read failed (rc {r.returncode}): {r.stderr.decode()[-300:]}")
     for attempt in range(5 if not a.source.startswith("discord:") else 0):
-        r = subprocess.run(["rsync", "-z", "--partial", "--timeout=120", f"{HUB}:{remote}", local], capture_output=True)
+        r = subprocess.run(["rsync", "-z", "--partial", "--timeout=120", remote if HUB == "local" else f"{HUB}:{remote}", local], capture_output=True)
         if r.returncode == 0:
             break
         time.sleep(5)
