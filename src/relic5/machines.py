@@ -18,6 +18,7 @@ doctor, the TUI and the hub's warnings only word it:
 
 Occasional machines are the hub's own setting, so nothing changes on the machine: `relic5 occasional mba white` on the
 hub, kept in hub.json ({"occasional": ["mba", "white"]}, hubmem.py). docs/MACHINES.md: add, mark, retire a machine.
+Beside them, {"streams-off": ["mini:thinking"]}: what a machine does not send on purpose (#467), so no doctor asks for it.
 """
 import os, re
 from collections.abc import Iterable
@@ -31,6 +32,7 @@ from .types_ import Json
 
 WEEK = 7 * 24 * 3600
 STAMP = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?")
+STREAMS = ("text", "thinking", "tools")
 State = Literal["mismatch", "away", "late", "stale", "ok", "unknown"]
 
 
@@ -45,14 +47,20 @@ def occasional(strict: bool = False) -> list[str]:
     return _names(hubmem.read(strict).get("occasional"))
 
 
-def mark(names: Iterable[str], on: bool = True) -> list[str]:
-    """Call machines occasional, or take the mark away. -> every occasional machine, as saved."""
+def streams_off(strict: bool = False) -> list[str]:
+    """What hub.json says is not sent on purpose, as "machine:stream"."""
+    return _names(hubmem.read(strict).get("streams-off"))
+
+
+def mark(names: Iterable[str], on: bool = True, key: str = "occasional") -> list[str]:
+    """Call machines occasional (or, key "streams-off", a machine's streams off on purpose), or take the mark away.
+    -> all that have the mark, as saved."""
     these = set(names)
     saved: list[str] = []
     def change(v: object) -> list[str]:
         saved[:] = sorted(set(_names(v)) | these if on else set(_names(v)) - these)
         return saved
-    hubmem.change_saved("occasional", change)
+    hubmem.change_saved(key, change)
     return saved
 
 
@@ -101,14 +109,15 @@ def judge(f: Json, now: float, marked: bool = False) -> tuple[State, bool]:
 
 def freshness(p: Parts, newest: dict[str, str | None], versions: dict[str, Json], now: float) -> dict[str, Json]:
     """Per machine: newest_ts (its newest row here), pushed_at, both as ages (lag_s, push_age_s), sync (the line of its
-    last check, as relic-chain or `relic5 import` sent it) and state; sync_stale, occasional and partial only when true.
+    last check, as relic-chain or `relic5 import` sent it) and state; sync_stale, occasional and partial only when true,
+    streams_off (the streams it leaves out on purpose) only when there are any.
     An old push is no warning by itself: since 2026-10-26 every machine imports by hand (Nat: "go fully manual, no auto
     import"; docs/IMPORT.md)."""
     def age(iso: str | None) -> int | None:
         t = _at(iso)
         return round(now - t.timestamp()) if t else None
     out: dict[str, Json] = {}
-    marked = occasional()
+    marked, off = occasional(), streams_off()
     for m in p.machines():
         pushed = versions.get(m, {}).get("at")
         f = out[m] = {"newest_ts": newest.get(m), "pushed_at": pushed, "lag_s": age(newest.get(m)), "push_age_s": age(pushed)}
@@ -122,5 +131,5 @@ def freshness(p: Parts, newest: dict[str, str | None], versions: dict[str, Json]
             continue
         f["state"], old = judge(f, now, m in marked)
         f |= ({"sync_stale": True} if old else {}) | ({"occasional": True} if m in marked else {}) | \
-            ({"partial": True} if partial(f, now) else {})
+            ({"partial": True} if partial(f, now) else {}) | ({"streams_off": here} if (here := [s for s in STREAMS if f"{m}:{s}" in off]) else {})
     return out

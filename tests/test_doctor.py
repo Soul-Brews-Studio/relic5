@@ -224,3 +224,140 @@ def test_local_store_behind_the_hub():
     assert next(c for c in doctor.checks(s, "m5", {"root": "/r", "newest_ts": None, "newest_all": None})
                 if c["key"] == "store")["level"] == "unknown"
     assert not [c for c in doctor.checks(s, "m5") if c["key"] == "store"]   # no store here, or the hub is this machine
+
+
+def streams(**machine):
+    """A status in which nothing else is wrong: {machine: rows of text, thinking, tools}."""
+    return status(machines={m: {s: {"rows": n} for s, n in zip(("text", "thinking", "tools"), r) if n} for m, r in machine.items()},
+                  freshness={"machines": {m: {"push_age_s": 60} for m in machine}, "fts": {"age_s": 60}}, backup={"at": "x", "age_s": 60}, warnings=[])
+
+
+ON, TEXT_ONLY = {"config": "/c/relic.toml", "off": []}, {"config": "/c/relic.toml", "off": ["thinking", "tools"]}
+
+
+def test_a_new_machine_that_sends_only_text_is_told():
+    """#467: the sync check says OK, because what was never cut is not missed."""
+    s = streams(mini=(11473, 0, 0), m5=(5, 5, 5))
+    here = by_key(doctor.checks(s, "mini", sends=TEXT_ONLY))["s-mini"]
+    assert (here["level"], here["where"]) == ("warning", "agent")
+    assert here["text"] == "sends only text: thinking and tools are off in /c/relic.toml"
+    assert "[extract.streams.thinking] and [extract.streams.tools] in /c/relic.toml" in here["fix"]
+    assert "relic5 streams-off mini:thinking mini:tools" in here["fix"]
+    assert doctor.fix([here], "mini", run=lambda argv, label: 1 / 0) == []   # a person's settings: never run
+    there = by_key(doctor.checks(s, "m5", sends=ON))   # from another machine, by its rows; the settings are m5's own
+    assert there["s-mini"]["where"] == "mini" and "the hub has no rows of thinking and tools from it" in there["s-mini"]["text"]
+    assert "s-m5" not in there
+    assert by_key(doctor.checks(s, "mini", sends=TEXT_ONLY | {"off": ["tools"]}))["s-mini"]["text"] == "tools is off in /c/relic.toml"
+
+
+def test_no_false_alarm_about_streams():
+    s = streams(**{"m5": (5, 5, 5), "calm": (5, 0, 5), "mute": (5, 5, 0), "empty": (0, 0, 0), "old-import": (5, 0, 0)})
+    assert doctor.problems(doctor.checks(s, "m5", sends=ON)) == []
+    s = streams(mini=(5, 0, 0))
+    assert doctor.problems(doctor.checks(s, "mini", sends=ON)) == []   # on, and no session here had any
+    assert doctor.problems(doctor.checks(s, "mini")) == []             # no relic-extract here: nothing to say
+    assert doctor.problems(doctor.checks(s | {"copy": {"of": "m5"}}, "m5")) == []
+    assert doctor.problems(doctor.checks(s, "laptop", sends=TEXT_ONLY))[0]["key"] == "s-mini"   # this one pushes nothing itself
+    s["freshness"]["machines"]["mini"] = {"push_age_s": 13 * DAY, "state": "away"}
+    assert doctor.problems(doctor.checks(s, "m5")) == []   # nobody is there to change it
+    s["freshness"]["machines"]["mini"] = {"push_age_s": None, "state": "unknown"}
+    assert doctor.problems(doctor.checks(s, "m5")) == []   # its first push broke off, and the text goes first
+
+
+def test_a_stream_off_on_purpose_is_not_asked_for():
+    s = streams(mini=(5, 0, 0))
+    s["freshness"]["machines"]["mini"]["streams_off"] = ["thinking", "tools"]
+    assert doctor.problems(doctor.checks(s, "m5")) == doctor.problems(doctor.checks(s, "mini", sends=TEXT_ONLY)) == []
+    s["freshness"]["machines"]["mini"]["streams_off"] = ["thinking"]   # the other one still is
+    assert by_key(doctor.checks(s, "mini", sends=TEXT_ONLY))["s-mini"]["text"] == "tools is off in /c/relic.toml"
+    assert by_key(doctor.checks(s, "m5"))["s-mini"]["text"] == "the hub has no rows of tools from it"
+
+
+def extract(monkeypatch, tmp_path, body):
+    """A relic-extract of this test in a home of this test, and none beside it."""
+    exe = tmp_path / ".local/bin/relic-extract"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_text("#!/bin/sh\n" + body)
+    exe.chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+
+def test_the_settings_come_from_relic_extract(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert doctor.sending() is None
+    streams_ = '{"text": {"enabled": true}, "thinking": {"enabled": false}, "tools": {"enabled": %s}}'
+    # what relic-extract 26.10.23 prints: a line with the path, then the settings
+    extract(monkeypatch, tmp_path, f"""[ "$1" = config ] || exit 9
+echo '# /c/relic.toml  (missing: defaults; relic-extract init writes it)'\necho '{{"streams": {streams_ % 'false'}}}'\n""")
+    assert doctor.sending() == TEXT_ONLY
+    extract(monkeypatch, tmp_path, f"echo '# /c/relic.toml'\necho '{{\"streams\": {streams_ % 'true'}}}'\n")
+    assert doctor.sending() == {"config": "/c/relic.toml", "off": ["thinking"]}
+    for broken in ("echo 'TOML parse error' >&2; exit 1", "echo '{}'", "echo '{'", """echo '{"streams": []}'"""):
+        extract(monkeypatch, tmp_path, broken)
+        assert doctor.sending() is None
+
+
+def test_homes_that_may_be_copies_are_named(monkeypatch):
+    """#467: a folder copied from another computer, filed under this machine. Only named: a project may have its own .claude."""
+    monkeypatch.setenv("HOME", "/home/x")
+    s = streams(mini=(5, 5, 5))
+    def home(p, kind, n=1, m="mini"):
+        return {"machine": m, "home": p, "kind": kind, "sessions": n}
+    own = [home("/home/x/.claude", "user"), home("/home/x/.codex-team/1", "extra"), home("/home/x/.omp/agent", "user"), home(None, "unknown"),
+           home("/home/x/.config/claude", "project"), home("/home/x/from-m5/.claude", "project", m="m5")]
+    assert "homes" not in by_key(doctor.checks(s, "mini", homes=own))
+    cs = doctor.checks(s, "mini", homes=own + [home("/home/x/from-m5/.claude", "project", 1200), home("/home/x/.relic3-mirror/a/.claude", "mirror", 7)])
+    c = by_key(cs)["homes"]
+    assert c["level"] == "unknown" and "~/from-m5/.claude (1,200 sessions), ~/.relic3-mirror/a/.claude (7 sessions);" in c["text"]
+    assert doctor.problems(cs) == [] and "from-m5" in doctor.render(cs, "mini")
+    hidden = by_key(doctor.checks(s, "mini", homes=[home("/home/x/.from-m5/.claude", "project"), home("/home/x/.claude/from-m5", "mirror")]))["homes"]["text"]
+    assert "~/.from-m5/.claude" in hidden and "~/.claude/from-m5" in hidden   # below a hidden folder too, relic-scan reads it
+    many = by_key(doctor.checks(s, "mini", homes=[home(f"/opt/p{i}/.claude", "project", i) for i in range(1, 6)]))["homes"]["text"]
+    assert "/opt/p5/.claude (5 sessions), /opt/p4/.claude (4 sessions), /opt/p3/.claude (3 sessions) and 2 more;" in many
+
+
+def test_the_command_asks_the_hub_that_answered(monkeypatch, tmp_path, capsys):
+    """`relic5 doctor` against a hub: its status, its homes, this machine's relic-extract. A hub without the homes route is no error."""
+    import json, threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import pytest
+    from relic5 import cli
+    routes = {"/api/status": streams(mini=(5, 0, 0)), "/api/homes": {"homes": [{"machine": "mini", "home": f"{tmp_path}/from-m5/.claude", "kind": "project", "sessions": 3}]}}
+
+    class Hub(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = routes.get(self.path)
+            self.send_response(200 if body else 404)
+            if body == "cut":   # it goes away in the middle of its answer
+                self.send_header("Content-Length", "999")
+            self.end_headers()
+            self.wfile.write(json.dumps(body or {"error": "no"}).encode())
+
+        def log_message(self, *a):
+            pass
+    srv = HTTPServer(("127.0.0.1", 0), Hub)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    extract(monkeypatch, tmp_path, """echo '{"streams": {"thinking": {"enabled": false}, "tools": {"enabled": false}}}'""")
+    (tmp_path / "machine").write_text("mini\n")
+    url = f"http://127.0.0.1:{srv.server_port}"
+    for k, v in {"RELIC5_URL": url, "RELIC5_ROOT": str(tmp_path / "none"), "RELIC5_MACHINE_FILE": str(tmp_path / "machine"),
+                 "RELIC5_TOKEN_FILE": str(tmp_path / "token")}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(cli, "URL", url)
+    def out():
+        with pytest.raises(SystemExit) as ex:
+            cli.main(["doctor"])
+        assert ex.value.code == 1
+        return capsys.readouterr().out
+    try:
+        first = out()
+        assert "sends only text: thinking and tools are off in ~/.arra/relic.toml" in first and "~/from-m5/.claude (3 sessions)" in first
+        routes["/api/homes"] = "cut"
+        assert "sends only text" in (cut := out()) and "from-m5" not in cut
+        del routes["/api/homes"]
+        assert "sends only text" in (second := out()) and "from-m5" not in second
+    finally:
+        srv.shutdown()
+        srv.server_close()

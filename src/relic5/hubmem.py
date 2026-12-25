@@ -6,7 +6,7 @@ knob was RELIC5_DUCK_MEM in the environment of `relic5 serve`.
 
 At start, the first of:  `relic5 serve --duck-mem 8GB`  ·  RELIC5_DUCK_MEM  ·  ~/.config/relic5/hub.json
 {"duck_mem": "8GB"} (RELIC5_HUB_CONFIG)  ·  6GB. The same file holds the hub's other settings: the occasional machines
-(machines.py, #405), and "index_free", the memory that has to be free before the hub indexes by itself (index_free below).
+and the streams a machine leaves out on purpose (machines.py, #405, #467), and "index_free", the memory that has to be free before the hub indexes by itself (index_free below).
 
 While it runs: `relic5 duck-mem` reads it, `relic5 duck-mem 8GB` sets it on the live connection (DuckDB's SET
 memory_limit, no restart) and saves it in hub.json so the next start keeps it; MCP relic_hub_memory does the same.
