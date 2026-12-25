@@ -13,6 +13,7 @@ import tempfile
 os.environ["RELIC5_HUB_URL_FILE"] = os.path.join(tempfile.mkdtemp(), "hub-url")
 os.environ.pop("RELIC5_URL", None)
 os.environ["RELIC5_SEEN_JSON"] = os.path.join(tempfile.mkdtemp(), "seen.json")   # never the real ~/.config/relic5
+os.environ["RELIC5_LINKS_JSON"] = os.path.join(tempfile.mkdtemp(), "links.json")   # nor the machines that registered there (#473)
 os.environ["RELIC5_EMBEDDERS"] = os.path.join(tempfile.mkdtemp(), "embedders.json")   # nor whom the hub may ask for vectors (#444)
 os.environ["RELIC5_HUB_CONFIG"] = os.path.join(tempfile.mkdtemp(), "hub.json")    # a status reads it (#405)
 

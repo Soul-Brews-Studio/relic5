@@ -175,6 +175,8 @@ def status(root: str, now: _datetime | None = None) -> Json:
     names = {f"machine {m}": m for m in p.machines()}
     told: set[str | None] = set()
     for bad in errors:
+        if bad["verb"] == "sync":   # a call to a machine (machinelinks.py): who called it was told, and an older failure of the hub's own work stands
+            continue
         whose = names.get(bad.get("message") or "") if bad["verb"] == "push" else None
         if whose in told or whose in away:
             continue

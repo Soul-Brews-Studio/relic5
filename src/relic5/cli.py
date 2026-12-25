@@ -169,7 +169,13 @@ def serve(args: list[str]) -> None:
         socks.append(sk)
     print("relic5 serve: " + " · ".join(f"http://{h}:{port}" for h in hosts) + f"  root {root}  ("
           + ("a token or a passkey on every request" if doors == "token" else "token, except from this machine and the owner's tailnet") + ")", flush=True)
-    uvicorn.Server(uvicorn.Config(app, log_level="warning", proxy_headers=False)).run(sockets=socks)
+
+    class Server(uvicorn.Server):
+        async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+            app.state.links.close()   # it waits for open requests without a limit, and a linked machine always has one (machinelinks.py)
+            await super().shutdown(sockets)
+
+    Server(uvicorn.Config(app, log_level="warning", proxy_headers=False)).run(sockets=socks)
 
 
 MODE: Json = {}
