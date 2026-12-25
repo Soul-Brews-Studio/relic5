@@ -126,8 +126,9 @@ struct SearchField: View {
             Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(focused ? Theme.accent : Theme.faint)
             TextField("Find anything you ever said", text: $finder.query, prompt: Text(""))
                 .background(alignment: .leading) {      // the system's own is too dark to read here
-                    if finder.query.isEmpty { Text("Find anything you ever said").font(Type.input).foregroundStyle(Theme.faint).allowsHitTesting(false) }
+                    if finder.query.isEmpty { Text("Find anything you ever said").font(Type.input).foregroundStyle(Theme.faint).allowsHitTesting(false).accessibilityHidden(true) }
                 }
+                .accessibilityLabel("Find anything you ever said")
                 .textFieldStyle(.plain).font(Type.input).foregroundStyle(Theme.text).focused($focused).onSubmit { finder.now() }
             if finder.busy {
                 ProgressView().controlSize(.small).accessibilityLabel("Searching")

@@ -34,6 +34,12 @@ final class HubTests: XCTestCase {
         XCTAssertEqual(try files(machine: "reef\n", env: ["RELIC5_MACHINE": "Tide"]).machine(host: "x"), "tide")
     }
 
+    func testTheNameOfThisMacIsThereAtOnce() {
+        let t0 = Date()
+        for _ in 0..<100 { XCTAssertFalse(HubFiles.host.isEmpty) }
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 0.05)                            // it is asked with every question
+    }
+
     // MARK: asking
 
     private func client(_ f: HubFiles, _ answer: @escaping (URLRequest) -> (Int, [String: String], String)) -> HubClient {

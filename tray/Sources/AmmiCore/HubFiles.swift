@@ -29,8 +29,14 @@ public struct HubFiles: Sendable {
         return u
     }
 
+    /// The name the system itself keeps. ProcessInfo.hostName asks the network for it, and stood still for half a minute here.
+    public static var host: String {
+        var name = [CChar](repeating: 0, count: 256)
+        return gethostname(&name, name.count - 1) == 0 ? String(cString: name) : ""
+    }
+
     /// This Mac's name on the hub: RELIC5_MACHINE, else ~/.config/relic5/machine, else the short host name.
-    public func machine(host: String = ProcessInfo.processInfo.hostName) -> String {
+    public func machine(host: String = HubFiles.host) -> String {
         (set("RELIC5_MACHINE") ?? firstLine(path("RELIC5_MACHINE_FILE", "machine")) ?? String(host.split(separator: ".").first ?? "")).lowercased()
     }
 

@@ -60,13 +60,21 @@ public enum Needs {
             out.append(Need(id: "backup", title: "There is no backup yet", detail: "Everything is on one disk.",
                             ask: "The relic5 hub \(s.hub) has no backup. Make one and test it: bin/relic5-backup && bin/relic5-restore-test"))
         }
+        for w in notes(s, told: out) where w.range(of: quiet, options: .regularExpression) == nil {
+            out.append(Need(id: "w-" + w, title: "The hub warns", detail: clip(w, 160), ask: "The relic5 hub \(s.hub) warns: \(clip(w, 400)) Find the cause: relic5 doctor."))
+        }
         return out
     }
+
+    /// Warnings that are only good to know (web/src/views/GlancePage.tsx, isNote), or that a rule above has judged already. Any
+    /// other one waits for a person, also one that no version of this app has seen.
+    private static let quiet = #"^(\S+ differs between machines: |load: |readings: |month recap missing |last backup |last offsite copy |last \S+ failed at |seal day |copying the search index |config: )"#
 
     /// The hub's warnings that no need tells already.
     public static func notes(_ s: HubStatus, told: [Need]) -> [String] {
         let ids = Set(told.map(\.id))
         return s.warnings.filter { w in
+            if ids.contains("w-" + w) { return false }
             if ids.contains("backup"), w.hasPrefix("last backup ") || w.hasPrefix("no backup yet") { return false }
             if ids.contains("disk"), w.hasPrefix("disk: ") { return false }
             if ids.contains("seals"), w.hasPrefix("seal: ") { return false }

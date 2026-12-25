@@ -69,15 +69,24 @@ final class StatusTests: XCTestCase {
         s.backupAt = now.addingTimeInterval(-4 * 86400)
         (s.diskFree, s.diskFreePercent) = (40e9, 4)
         s.sealProblems = ["tide 2026-10 text: other bytes"]
-        s.warnings = ["last backup 96 h ago", "disk: 4 % free", "seal: tide 2026-10", "machine harbor: SYNC MISMATCH", "something new"]
+        s.warnings = ["last backup 96 h ago", "disk: 4 % free", "seal: tide 2026-10", "machine harbor: SYNC MISMATCH", "load: 11.2 over 15 min on 12 cpus"]
         let n = Needs.of(s, log: [], now: now)
         XCTAssertEqual(n.map(\.id), ["disk", "seals", "m-harbor", "m-lagoon", "m-tide", "backup"])
-        XCTAssertEqual(Needs.notes(s, told: n), ["something new"])                       // one thing is said once
+        XCTAssertEqual(Needs.notes(s, told: n), ["load: 11.2 over 15 min on 12 cpus"])   // one thing is said once
         XCTAssertTrue(n.allSatisfy { !$0.ask.isEmpty })
         s.backupAt = now.addingTimeInterval(-2 * 86400)
         XCTAssertFalse(Needs.of(s, log: [], now: now).contains { $0.id == "backup" })
         (s.diskFree, s.diskFreePercent) = (900e9, 12)                                    // few percent of a large disk is a lot
         XCTAssertFalse(Needs.of(s, log: [], now: now).contains { $0.id == "disk" })
+    }
+
+    func testAWarningThatNobodyKnowsCounts() throws {
+        var s = try status()
+        s.warnings = ["index table text is missing (text-1): run relic5 index", "relic5-push differs between machines: a 1, b 2", "month recap missing for 2026-11 (x)", "readings: the newest is old"]
+        let n = Needs.of(s, log: [], now: now)
+        XCTAssertEqual(n.map(\.title), ["The hub warns"])
+        XCTAssertTrue(n[0].ask.contains("run relic5 index"))
+        XCTAssertEqual(Needs.notes(s, told: n), Array(s.warnings.dropFirst()))
     }
 
     func testTheLaneSaysItOnlyWhenNoJobDoes() throws {
