@@ -53,6 +53,7 @@ final class Model {
     @ObservationIgnored private(set) var owed = 0                        // how often the hub still gets asked for a status that knows the last job
     @ObservationIgnored private var gapSince: Date?
     @ObservationIgnored private var activityAt = Date.distantPast
+    @ObservationIgnored private var recount = false                 // the count shown may be an old one, and the hub is making a new one
     @ObservationIgnored private var linksAt = Date.distantPast      // a hub without the route is asked again after ten minutes
     @ObservationIgnored private var webOf: URL?                     // the hub that `web` was found for
 
@@ -79,7 +80,7 @@ final class Model {
             while !Task.isCancelled {
                 await self?.refresh()
                 guard let self, !Task.isCancelled else { return }
-                let wait: Double = owed > 0 ? 2 : failures > 0 && !scene.stale ? 3 : panelOpen || scene.work != nil ? 5 : 15
+                let wait: Double = owed > 0 ? 2 : recount ? 1 : failures > 0 && !scene.stale ? 3 : panelOpen || scene.work != nil ? 5 : 15
                 try? await Task.sleep(for: .seconds(wait), tolerance: .seconds(wait / 5))
             }
         }
@@ -175,6 +176,7 @@ final class Model {
             next.busySince = nil
             if Say.waits(s, now: now) == nil, next.needs.map(\.id) == scene.needs.map(\.id) {   // all of it is done, and nothing new is wrong
                 (next.happyUntil, next.ended) = (now.addingTimeInterval(6), "Done in \(When.duration(now.timeIntervalSince(began)))")
+                activityAt = .distantPast                          // what came in counts too
             }
         }
     }
@@ -188,9 +190,13 @@ final class Model {
                 if l != scene.linked, !Task.isCancelled { scene.linked = l; onChange() }
             } catch HubError.http(404, _) { linksAt = now.addingTimeInterval(600) } catch {}
         }
-        if now.timeIntervalSince(activityAt) > (panelOpen ? 120 : 900), let j = try? await client.get("/api/activity", Activity.query(now: now)), let a = try? Activity(j, now: now), !Task.isCancelled {
-            (scene.activity, activityAt) = (a, now)
-        }
+        // the hub answers with the count that it has ready, however old, and makes a new one behind it: the second answer is the one from now
+        let age = now.timeIntervalSince(activityAt), second = recount && age < 30   // a Mac that slept in between asks twice again
+        guard recount || age > (panelOpen ? 120 : 900) else { return }
+        let a = (try? await client.get("/api/activity", Activity.query(now: now))).flatMap { try? Activity($0, now: now) }
+        guard !Task.isCancelled else { return }   // the next loop asks for it
+        recount = a != nil && !second
+        if let a { (scene.activity, activityAt) = (a, now) }
     }
 
     // MARK: what a person can do
