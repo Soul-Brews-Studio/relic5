@@ -144,6 +144,14 @@ final class FeederCoreTests: XCTestCase {
         XCTAssertNil(try files(token: "bare-1\n", hubURL: nil).token(for: "http://hub.example:8795"))   // no hub set: a bare token is nobody's
     }
 
+    func testTheHubIsTheOneThatIsSetAndNoOther() throws {
+        XCTAssertNil(try files(token: "", hubURL: nil).url)
+        XCTAssertNil(try files(token: "", hubURL: "\n", env: ["RELIC5_URL": ""]).url)
+        XCTAssertEqual(try files(token: "", hubURL: "http://hub.example:8795\n").url?.absoluteString, "http://hub.example:8795")
+        XCTAssertEqual(try files(token: "", hubURL: "http://hub.example:8795\n", env: ["RELIC5_URL": "http://other:1"]).url?.absoluteString, "http://other:1")
+        XCTAssertTrue(try files(token: "", hubURL: nil).noHub.contains("/.config/relic5/hub-url names none"))
+    }
+
     func testARefusalSaysWhichLineIsMissing() {
         XCTAssertEqual(HubError.http(401, "put it there").localizedDescription, "it answered 401: put it there")
         XCTAssertEqual(HubError.http(500, "").localizedDescription, "it answered 500")

@@ -92,7 +92,9 @@ def gb300(rows: list[Json], model: str) -> list[list[float]]:
 def _get(url: str, path: str, **q: str | int) -> Json:
     # with this machine's token for that hub, as every other client call (client.py): a hub on another tailnet has no
     # tokenless door for us (2026-12-18: the first import against the new hub failed here with 401)
-    from .client import token_for
+    from .client import NoHub, token_for
+    if not url:
+        raise NoHub
     tok = token_for(url)
     req = urllib.request.Request(f"{url}{path}?{urllib.parse.urlencode(q)}", headers={"Authorization": f"Bearer {tok}"} if tok else {})
     with urllib.request.urlopen(req, timeout=300) as r:

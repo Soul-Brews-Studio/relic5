@@ -259,6 +259,24 @@ def test_moved_hub_stub_and_tokens(hub, tmp_path):
     assert py == rs and py[0] == 1 and f"put the line `{hub['RELIC5_URL']}" in py[2], py
 
 
+def test_no_hub_is_built_in(hub, tmp_path):
+    """#466: with no RELIC5_URL and no hub-url file both CLIs say what to write, in the same words, exit 1; a store answers."""
+    env = {k: v for k, v in hub.items() if k not in ("RELIC5_URL", "RELIC5_ROOT", "RELIC5_HUB_URL_FILE", "RELIC5_TOKEN_FILE")} | {"HOME": str(tmp_path / "home")}
+    for args in (["search", "hub"], ["search", "hub", "--hub"], ["status"], ["show", "x"], ["tail"], ["arc", "x"]):
+        py, rs = both(env, *args)
+        assert py == rs and py[0] == 1 and py[1] == "" and py[2].startswith("relic5: no hub is set: ") and "/home/.config/relic5/hub-url" in py[2], (args, py, rs)
+    py, rs = both(env, "context")
+    assert py == rs and py[0] == 0 and py[1] == "" and py[2].startswith("relic5 context: no hub is set: "), py
+    env["RELIC5_ROOT"] = hub["RELIC5_ROOT"]
+    for args in (["search", "hub"], ["search", "hub", "--hub"], ["context", "--project", "github.com/x/y"]):
+        py, rs = both(env, *args)
+        assert py == rs and py[0] == 0 and "answered from this machine's store" in py[2], (args, py, rs)
+    py, rs = both(env, "status")
+    assert json.loads(py[1])["mode"]["why"] == json.loads(rs[1])["mode"]["why"] == "no hub is set"
+    imp = subprocess.run([RUST, "import"], env=env | {"RELIC5_HUB_SSH": "local", "RELIC5_MACHINE": "box"}, capture_output=True, text=True)
+    assert imp.returncode == 2 and imp.stdout == "" and imp.stderr.startswith("relic5 import: no hub is set: "), imp
+
+
 def test_no_store_tui_and_tail_follow(hub, tmp_path):
     """#318 no store under --local; #328 tui with no terminal; #320 tail -f into a pipe shows rows at once."""
     py, rs = both(hub, "search", "hub", "--local", "--root", str(tmp_path / "nope"))

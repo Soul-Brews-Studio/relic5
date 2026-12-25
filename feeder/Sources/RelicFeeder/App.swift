@@ -25,7 +25,8 @@ struct RelicFeederApp: App {
 @MainActor
 final class Model: ObservableObject {
     let home = FileManager.default.homeDirectoryForCurrentUser
-    let hub = URL(string: ProcessInfo.processInfo.environment["RELIC5_URL"] ?? "http://white.follow-rankine.ts.net:8795")!
+    /// Read again at every refresh, so that a machine that was moved to another hub shows that one.
+    @Published var hub = HubFiles().url
     let machine = ProcessInfo.processInfo.environment["RELIC5_MACHINE"]
         ?? (Host.current().localizedName ?? "m5").lowercased().replacingOccurrences(of: " ", with: "-")
     let repo = URL(fileURLWithPath: ProcessInfo.processInfo.environment["RELIC5_REPO"] ?? "/opt/Code/github.com/Soul-Brews-Studio/relic5")
@@ -99,6 +100,8 @@ final class Model: ObservableObject {
 
     func refresh() {
         missing = Preconditions.missingExcludes(configAt: home.appendingPathComponent(".relic-scan/_config.json"))
+        hub = HubFiles().url
+        guard let hub else { (status, jobs, error) = (nil, [], HubFiles().noHub); return }
         Task {
             do {
                 status = try HubStatus.decode(try await fetch(hub, "api/status"))
@@ -137,7 +140,7 @@ struct Panel: View {
             HStack {
                 Text("relic5 · \(model.machine)").font(.headline)
                 Spacer()
-                Text(model.hub.host ?? "").font(.caption).foregroundStyle(.secondary)
+                Text(model.hub?.host ?? "no hub").font(.caption).foregroundStyle(.secondary)
             }
             if !model.missing.isEmpty {
                 Label("relic-scan's _config.json does not exclude: \(model.missing.joined(separator: ", ")). A scan can hang on a privacy prompt.",
@@ -171,7 +174,7 @@ struct Panel: View {
             Divider()
             HStack {
                 Button("Run now") { Task { await model.runPass() } }.disabled(model.running)
-                Button("Open hub UI") { NSWorkspace.shared.open(model.hub) }
+                Button("Open hub UI") { model.hub.map { _ = NSWorkspace.shared.open($0) } }.disabled(model.hub == nil)
                 Button("Refresh") { model.refresh() }
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }

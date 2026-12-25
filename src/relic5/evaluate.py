@@ -39,7 +39,7 @@ def run(path: str, semantic: bool = False, url: str | None = None, limit: int = 
         hybrid: bool = False) -> Json:
     spec = rfs.read_json(path)
     from . import client
-    url = (url or client.url()).rstrip("/")
+    url = (url or client.need()).rstrip("/")
     ok = 0
     rows: list[Row] = []
     vecs: dict[str, list[float]] = {}

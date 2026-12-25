@@ -104,6 +104,11 @@ public struct HubFiles {
         return l.isEmpty ? nil : l
     }
 
+    /// The hub this Mac reads: RELIC5_URL, else the hub-url file. No other is built in: an old hub that still answers looks
+    /// like the live one (#466).
+    public var url: URL? { (env["RELIC5_URL"].flatMap { $0.isEmpty ? nil : $0 } ?? defaultURL).flatMap(URL.init(string:)) }
+    public var noHub: String { "no hub is set: RELIC5_URL is empty and \(hubURLFile) names none. Write its address there, one line, for example http://hub.example:8795" }
+
     /// scheme://host:port in lower case, the port filled in; nil for what is no address
     static func origin(_ u: String) -> String? {
         guard let c = URLComponents(string: u), let scheme = c.scheme?.lowercased(), let host = c.host?.lowercased(), !host.isEmpty else { return nil }

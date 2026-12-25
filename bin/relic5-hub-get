@@ -21,7 +21,7 @@ default=$( [ -r "$URLFILE" ] && sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//
 hub() {   # RELIC5_URL, else the hub-url file. No built-in one: an old hub that still answers looks like the live one (#466)
   h=${RELIC5_URL:-$default}
   [ -n "$h" ] || { echo "relic5-hub-get: no hub is set: RELIC5_URL is empty and $URLFILE names none" >&2
-    echo "  write its address there, one line, for example:  echo http://hub.example:8795 > $URLFILE" >&2; return 2; }
+    echo "  write its address there, one line, for example:  mkdir -p $(dirname "$URLFILE") && echo http://hub.example:8795 > $URLFILE" >&2; return 2; }
   printf '%s\n' "${h%/}"
 }
 

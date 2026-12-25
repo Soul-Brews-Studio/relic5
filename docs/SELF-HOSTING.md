@@ -26,7 +26,7 @@ uv run relic5 serve  --root ~/relic5          # optional: web pages and MCP on h
 ```
 
 `--local` (or `RELIC5_LOCAL=1`) reads the store directly and never calls a hub, so nothing leaves the machine. Without
-it, and without a store at the root, a client asks the default hub URL below, which is the owner's and will refuse you.
+it, and without a store at the root, a client asks the hub you name; none is built in, and with none it stops and says so.
 Set `RELIC5_URL=http://127.0.0.1:8795`, or write that line to `~/.config/relic5/hub-url`, once.
 
 ## Settings whose default is the owner's
@@ -36,7 +36,7 @@ when that code path runs.
 
 | setting | used by | default | set it to |
 |---|---|---|---|
-| `RELIC5_URL`, or the first line of `~/.config/relic5/hub-url` | every client command, `relic5 mcp`, `just status` | the owner's hub | `http://127.0.0.1:8795` or your hub's URL |
+| `RELIC5_URL`, or the first line of `~/.config/relic5/hub-url` | every client command, `relic5 mcp`, `just status` | none: a store on this machine answers, else the command stops and says so | `http://127.0.0.1:8795` or your hub's URL |
 | `RELIC5_HOST` | `relic5 serve`, the Docker image, `compose.yaml`, the systemd unit | `127.0.0.1` (compose and the unit add the owner's tailnet address) | the addresses to listen on, comma-separated |
 | `RELIC5_HUB_SSH`, or the first line of `~/.config/relic5/hub-ssh` | `bin/relic5-push`, `relic5 import` (push and index), `bin/relic5-backup`, `bin/relic5-month-recap`, `relic5 embed` (shipping shards) | none: with neither set these stop and say so | `you@your-hub`; `local` on the hub itself (a target that names this machine is treated as `local`: no ssh, index here) |
 | `RELIC5_HUB_ROOT` | `relic5 import relic3` | the owner's store path | the store's path on the hub |
@@ -128,5 +128,5 @@ only. So `apply` also adds the line `<old hub url> <the bare token>` to the toke
 
 ## Not done yet
 
-The defaults above are not neutral: a fresh clone that runs a client with no settings calls the owner's hub and gets
-a 403. Changing the defaults moves every machine the owner runs, so it is his decision, tracked in #286.
+Some defaults above are still the owner's (the object store, `RELIC5_HUB_ROOT`). Changing them moves every machine the
+owner runs, so it is his decision, tracked in #286. The hub's address is no longer one of them (#466).

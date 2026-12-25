@@ -53,9 +53,9 @@ web:
 web-test:
     cd web && bun install --frozen-lockfile && bun test
 
-# The UI with hot reload, its /api proxied to a hub (default: the hub on m5, since 2026-11-13).
-web-dev hub="http://m5.follow-rankine.ts.net:8795":
-    cd web && RELIC5_DEV_HUB={{hub}} bun run dev
+# The UI with hot reload, its /api proxied to a hub (default: the one this machine reads)
+web-dev hub="":
+    hub="{{hub}}"; hub="${hub:-$(bin/relic5-hub-get --hub)}" && cd web && RELIC5_DEV_HUB="$hub" bun run dev
 
 # Pet Studio (pet-studio/, from esp32-oracle): the desk-pet designer + its MCP, on the Mac that holds the pets.
 pet-studio:

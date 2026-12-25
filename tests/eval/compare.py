@@ -5,9 +5,10 @@ relic5's semantic/hybrid time includes the client-side query encoding (MPS). One
 tests/eval/runs/compare.jsonl (gitignored)."""
 import json, os, statistics, subprocess, sys, time, urllib.parse
 
+from relic5 import client, hubssh
 from relic5.evaluate import ask
 
-R5 = os.environ.get("RELIC5_URL", "http://white.follow-rankine.ts.net:8795").rstrip("/")
+R5 = client.need().rstrip("/")
 R4 = os.environ.get("RELIC4_URL", "http://127.0.0.1:8791")
 BUN, R3 = os.path.expanduser("~/.bun/bin/bun"), "/opt/Code/github.com/Soul-Brews-Studio/agent-relic-v3/src/cli.ts"
 
@@ -93,8 +94,8 @@ def main(files):
             with open("tests/eval/runs/compare.jsonl", "a") as out:
                 out.write(line + "\n")
             # and the hub's logs/eval.jsonl, so relic_status and the UI's Compare tab show it (scores and misses only)
-            subprocess.run(["ssh", "-o", "BatchMode=yes", "nat@white.follow-rankine.ts.net", "cat >> ~/relic5/logs/eval.jsonl"],
-                           input=line + "\n", text=True, timeout=30)
+            if hubssh.target():
+                hubssh.sh("cat >> ~/relic5/logs/eval.jsonl", input=line + "\n", text=True, timeout=30)
 
 
 if __name__ == "__main__":
