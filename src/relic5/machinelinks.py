@@ -8,10 +8,10 @@ Nothing listens on a machine, and a call is no command: no path, no argument, on
 
   ~/.config/relic5/links.json (0600, beside tokens.json; RELIC5_LINKS_JSON)   {machine: {since, last_seen, app, os, sends, token, call}}
 
-Written when a machine registers and when a call changes, never for a mere question. Who waits now is in memory only. The
-routes in api.py run on the server's one event loop and nobody else comes here, so there is no lock.
+Written when a machine registers, when a call changes and every ten minutes, never for a mere question. Who waits now is in
+memory only. The routes in api.py run on the server's one event loop and nobody else comes here, so there is no lock.
 """
-import asyncio, calendar, contextlib, math, os, re, secrets, time
+import asyncio, calendar, contextlib, math, os, re, secrets, sys, time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -26,6 +26,9 @@ ASKED, SPOKE = 40, 120     # a machine is here when it asked so many seconds ago
 TAKE, SILENT = 60, 900     # a call that nobody takes is over after the one, a running one without a word after the other
 LOG = 300                  # a line in the job log at least this often: jobs.read believes a job that says nothing for 10 minutes
 WORDS = 50                 # so many changes of what a machine says of one call go to the job log: more would push the hub's own failures out of it
+KEEP = 600                 # when each machine was last seen is on the disk at least this often, for a hub that is killed
+YOUNG = 300                # a call that is no older than this when the hub starts anew has its time to be taken again
+MUTE = "no word for 15 minutes"   # how the hub itself ends a running call: the only `failed` after which a machine is still heard
 OPEN = ("waiting", "running")
 FIELDS = ("since", "last_seen", "app", "os", "sends", "token")
 CALL = ("id", "state", "by", "at", "taken_at", "ended_at", "step", "rc", "line")
@@ -99,11 +102,19 @@ class Links:
         self.words: dict[str, int] = {}      # how often it changed its word on this call
         self.timer: asyncio.TimerHandle | None = None
         self.closing = False
+        self.began = self.saved = now()
+        self.kept = True
 
     def save(self) -> None:
-        with contextlib.suppress(OSError):   # a full disk or a read-only folder: all of it still works until a restart
+        self.saved = now()
+        try:
             os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
             rfs.write_json(self.path, self.machines, 0o600, indent=1)
+            self.kept = True
+        except OSError as e:   # a full disk or a read-only folder: all of it still works until a restart
+            if self.kept:
+                print(f"relic5: {self.path} cannot be written ({e.strerror}): a restart of the hub forgets its machines and their calls", file=sys.stderr, flush=True)
+            self.kept = False
 
     def here(self, m: str) -> bool:
         r = self.machines[m]
@@ -127,16 +138,18 @@ class Links:
         if not self.here(m):
             r["since"] = iso(now())   # it comes, or comes back: since when it is here
         r["last_seen"] = iso(now())
-        if any(r[k] != v for k, v in new.items()):
+        if any(r[k] != v for k, v in new.items()) or now() - self.saved > KEEP:
             r.update(new)
             self.save()
         return True
 
     def word(self, m: str, said: object) -> None:
         """How its call goes. The first word is what takes the call: an answer that a sleeping laptop never read has taken nothing.
-        A word counts too when the call was given up here meanwhile (missed, or silent for too long); after `done` none does."""
+        A word counts too when the call was given up here meanwhile (missed, or silent for too long). After an end that the machine said
+        itself none does: a word that a hub in trouble reads late would open the call again, and no new one gets through beside it."""
         c = self.machines[m]["call"]
-        if not c or not isinstance(said, dict) or said.get("call") != c["id"] or c["state"] == "done" or said.get("state") not in ("running", "done", "failed"):
+        if not c or not isinstance(said, dict) or said.get("call") != c["id"] or said.get("state") not in ("running", "done", "failed") \
+                or c["state"] == "done" or (c["state"] == "failed" and c["line"] != MUTE):
             return
         self.spoke[m] = now()
         rc = said.get("rc")
@@ -219,12 +232,12 @@ class Links:
             c = r["call"]
             if not c or c["state"] not in OPEN:
                 continue
-            waits = c["state"] == "waiting"   # after a restart of the hub a running one has its 15 minutes again
-            left = (epoch(c["at"]) + TAKE if waits else self.spoke.setdefault(m, t) + SILENT) - t
+            waits, at = c["state"] == "waiting", epoch(c["at"])   # while the hub is away nobody can take a call, or say a word: both have their time again
+            left = ((self.began if 0 < self.began - at < YOUNG else at) + TAKE if waits else self.spoke.setdefault(m, t) + SILENT) - t
             if left > 0:
                 soon = min(soon, left)
                 continue
-            c.update(state="missed" if waits else "failed", line=f"nobody took it within {TAKE} s" if waits else "no word for 15 minutes", ended_at=iso(t))
+            c.update(state="missed" if waits else "failed", line=f"nobody took it within {TAKE} s" if waits else MUTE, ended_at=iso(t))
             self.save()
             self.log(m)
         if self.timer:

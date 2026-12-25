@@ -589,7 +589,8 @@ def _main(argv: list[str] | None = None) -> None:
         root = os.path.expanduser(_opt(rest, "--root", ROOT))
         evs, _ = read(root)
         for e in reversed(evs[:int(_opt(rest, "-n", "30"))]):
-            print(f"{e['at']}  {e['verb']:<7} {e['state']:<8} rc={e.get('rc', '')!s:<2} {e.get('host', '')[:12]:<12} {(e.get('message') or '')[:90]}")
+            what = ": ".join(x for x in (e.get("message"), e.get("line") or e.get("step")) if x)
+            print(f"{e['at']}  {e['verb']:<7} {e['state']:<8} rc={e.get('rc', '')!s:<2} {e.get('host', '')[:12]:<12} {what[:90]}")
     elif cmd == "serve":
         serve(rest)
     elif cmd == "search":

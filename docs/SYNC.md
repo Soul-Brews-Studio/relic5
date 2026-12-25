@@ -15,8 +15,9 @@ happens because a person asked for it.
 
 1. It can import by hand: `~/.config/relic5/machine`, `hub-url` and `hub-ssh` are there (docs/MACHINES.md).
 2. It has a token of its own. On the hub: `relic5 token new m5-link`; on m5: the line `<hub url> <token>` in
-   `~/.config/relic5/token` (0600). The name decides: m5 registers with a token called `m5`, `m5-cli` or `m5-link`. It needs
-   none on the owner's tailnet when it is called m5 there too and the hub's doors are open (docs/SELF-HOSTING.md).
+   `~/.config/relic5/token` (0600). A hub has one line in that file, and the first one counts: replace an old one. The name of the
+   token decides: m5 registers with one called `m5`, `m5-cli` or `m5-link`. It needs none on the owner's tailnet when it is called
+   m5 there too and the hub's doors are open (docs/SELF-HOSTING.md).
 3. `relic5 link` says `online`. Ctrl-C ends it. An import that runs goes on.
 
 To keep it running on a Mac: the menu bar app does it by itself, on every Mac that is not the hub (docs/TRAY.md). Without the app
@@ -54,8 +55,11 @@ WantedBy=default.target
 - **Who may register as m5:** only m5, see above. And m5 takes a call only from the hub that its own `hub-url` names.
 - **A call is never kept for later.** A machine that is not here is not called. One that does not take the call within 60
   seconds, such as a laptop that has just gone to sleep, does not import when it wakes up.
-- **One import at a time.** Who calls a machine that already works gets the same call. One that says nothing for 15 minutes
-  counts as failed; the hub believes it again when it does speak.
+- **One call at a time.** Who calls a machine that already works gets the same call. One that says nothing for 15 minutes
+  counts as failed; the hub believes it again when it does speak. The hub does not know of an import that somebody began by hand
+  there, nor of one whose `relic5 link` was ended meanwhile. Two that meet do no harm: they share a lock, and the later one ends
+  with "push later".
+- **An import that hangs keeps its call open,** and so its machine busy. End `relic5 import` on that machine, and the call is over.
 
 ## A machine that imports into a store of its own
 
@@ -91,7 +95,7 @@ ends when its stdin closes, so it never outlives the program that started it.
 | event | what happened |
 |---|---|
 | `online`, `offline` | the hub answers, or it does not: asked again after 2, 5, 10, 30 and then every 60 seconds |
-| `refused` | it says no, and `line` says why: asked again every 5 minutes |
+| `refused` | it says no, and `line` says why: asked again every 5 minutes, and in the first 5 of them every minute when it wants a token |
 | `old-hub` | it is older than `link`: asked again every 10 minutes |
 | `call`, `step`, `done`, `failed` | an import on a call: who called, where it is, and its end in one line |
 
