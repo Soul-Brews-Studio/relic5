@@ -76,6 +76,7 @@ def test_a_caller_without_a_token_of_its_own_gets_none(app, root, T):
     dev, p = Authenticator(), browser(app)
     register(p, dev)
     assert login(p, dev).status_code == 200 and ask(p).json() == none
+    assert ask(browser(app), p.cookies["relic5_t"]).json() == none   # nor when the passkey's session is sent as if it were a token
     r = ask(p, T.secret).json()   # but a token that is sent counts, and the code is for that one, whatever cookie is there too
     assert r["name"] == "mba" and enter(browser(app), r["code"]).cookies["relic5_t"] == T.secret
     assert ask(p, "").json() == none
@@ -163,6 +164,7 @@ def test_a_browser_that_is_let_in_keeps_its_session(app, root, T):
     assert r.status_code == 303 and r.headers["location"] == "/#tab=perf" and "set-cookie" not in r.headers
     assert c.get("/api/status").json()["you"] == "passkey:mac"
     assert enter(browser(app), code).status_code == 401   # spent all the same
+    assert enter(c, T.secret).cookies["relic5_t"] == T.secret   # a token that somebody pastes is meant, and does replace it
     c = browser(app)
     c.cookies.set("relic5_t", "r5s_ended", domain=HUB)
     assert "relic5_t" in enter(c, code_of(browser(app), T.secret)).headers["set-cookie"]   # a dead session is no session
@@ -183,6 +185,14 @@ def test_a_page_of_another_site_cannot_post_a_code(app, T):
     assert enter(c, code).status_code == 303   # it was not even looked at
 
 
+def test_a_link_on_another_site_cannot_bring_a_token(app, T):
+    """The old address with a token in it: from there it would put its owner's session over the one of whoever clicks. A bookmark still works."""
+    for site, status in ((None, 303), ("none", 303), ("same-origin", 303), ("same-site", 403), ("cross-site", 403)):
+        r = browser(app).get("/login", params={"t": T.secret}, headers=HTML | ({"Sec-Fetch-Site": site} if site else {}))
+        assert (r.status_code, "set-cookie" in r.headers) == (status, status == 303), site
+    assert browser(app).get("/login", headers=HTML | {"Sec-Fetch-Site": "cross-site"}).status_code == 401   # the page itself, for the link of `relic5 open`
+
+
 @pytest.mark.parametrize("path", ["/", "/#tab=search&q=coral%20budget", "/#/search?q=hub", "/r/2026-12/abc?at=3", "/r/relic5://2026-12/abc%233",
                                   "/#", "/#tab=search&q=%E0%B9%84%E0%B8%97%E0%B8%A2", "/" + "a" * 1999])
 def test_next_may_carry_a_fragment(path):
@@ -191,7 +201,7 @@ def test_next_may_carry_a_fragment(path):
 
 @pytest.mark.parametrize("path", [
     None, "", "//evil", "/\\evil", "https://evil", "//evil#x", "/x\\y", "javascript:", "javascript:alert(1)", "#tab=search", "/a#b#c", "/#tab=<b>", "/<b>",
-    "/#a b", '/#"', "/login", "/login?t=x", "/login#c=r5c_x", "/./login", "/x/../login", "/%2e%2e/login", "/%6cogin", "/passkey/login/options", "/x/../passkey/",
+    "/#a b", '/#"', "/login", "/login?t=x", "/login#c=r5c_x", "/./login", "/x/../login", "/%2e%2e/login", "/%6cogin", "/%6cogin//..", "/passkey/login/options", "/x/../passkey/",
     "%0d%0a", "/%0d%0aSet-Cookie:x", "/#%0D%0A", "/a\r\nb", "/#a\nb", "/%00", "/%7f", "/" + "a" * 2000, "/#" + "a" * 1999])
 def test_next_never_leaves_the_hub(path):
     assert signin.safe_next(path) == "/"
@@ -229,6 +239,14 @@ def test_at_most_64_codes_wait(monkeypatch):
     monkeypatch.setattr(signin, "time", SimpleNamespace(time=lambda: time.time() + 121))
     codes.new("new", "m5")
     assert [c[1] for c in codes._codes.values()] == ["new"]   # a dead code takes its token along
+
+
+def test_one_token_cannot_push_out_the_links_of_the_others():
+    codes = signin.Codes()
+    mine = codes.new("secret-m5", "m5")
+    many = [codes.new("secret-mba", "mba") for _ in range(1000)]
+    assert len(codes._codes) == 64 and codes.take(mine) == ("secret-m5", "m5")
+    assert codes.take(many[-1]) and codes.take(many[-63]) and not codes.take(many[-64])
 
 
 # ---- the page: its scripts run against a small stand-in for the browser, no real one ----
@@ -282,6 +300,14 @@ def test_the_page_follows_a_link(app, T, tmp_path):
     assert run_page(page.text, tmp_path, "#c=r5c_x")["said"][1] == ["posts", {"t": "r5c_x", "next": "/"}, "hidden"]
     for other in ("", "#tab=search&q=x", "#next=%2F&c=r5c_x"):
         assert run_page(page.text, tmp_path, other) | {"went": ""} == {"said": [], "busy": "", "went": ""}
+
+
+def test_a_token_in_a_link_is_not_followed(app, T, tmp_path):
+    """A code leaves the session of whoever clicks as it is, but a pasted token replaces it. If the page took a link's token for a pasted
+    one, anybody with a token of this hub could put his session over somebody else's."""
+    page = browser(app).get("/login", headers=HTML).text
+    for t in (T.secret, "tok-m5", "r5C_x", "%725c_x", ""):
+        assert run_page(page, tmp_path, f"#c={t}&next=%2F")["said"] == [], t
 
 
 def test_the_page_runs_only_scripts_with_its_nonce(app):

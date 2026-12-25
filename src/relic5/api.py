@@ -721,6 +721,10 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
 
     @app.get("/login")
     def login(request: Request, t: str = "") -> Response:
+        # t is for old bookmarks. A link on another site (a browser says so, a script says nothing) only gets the page: the token of
+        # whoever wrote it would replace the session of whoever clicks
+        if t and request.headers.get("sec-fetch-site", "none") not in ("none", "same-origin"):
+            return signin_page(request, "/", signin.FOREIGN, 403)
         if not token_door(t):
             if signin.wants_html(request.method, request.url.path, request.headers.get("accept", "")):
                 return signin_page(request, "/", "That is not one of this hub's tokens." if t else "")
@@ -746,7 +750,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         """The sign-in page's token box: field t (a token, or the code of a link), and next (a path on this hub to land on)."""
         if not same_origin(request):
             if signin.reads_html(request.headers.get("accept", "")):   # a person looks at the answer: the page, and why (#464)
-                return signin_page(request, "/", "That sign-in did not come from this hub's own page. Enter the token here.", 403)
+                return signin_page(request, "/", signin.FOREIGN, 403)
             return JSONResponse({"error": "a sign-in must come from this hub's own page"}, status_code=403)
         form = _form(await request.body())
         nxt, a, t = signin.safe_next(form.get("next")), addr_of(request), form.get("t", "")

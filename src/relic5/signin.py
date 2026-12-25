@@ -3,7 +3,8 @@ external assets: a token box (POST /login), "Sign in with passkey" (passkeys.py,
 with this Mac" (the menu bar app). Served with no-store and a strict CSP: the inline scripts and style carry a fresh nonce.
 
 Codes is the other way in (#475): a program that has a token trades it for a link that signs a browser in, once."""
-import html, posixpath, re, secrets, threading, time
+import html, re, secrets, threading, time
+from collections import Counter
 from urllib.parse import unquote
 
 from .tokens import sha
@@ -13,6 +14,7 @@ _SAFE = re.compile(f"/{_OK}(#{_OK})?")
 _CONTROL = re.compile(r"%([01][0-9a-fA-F]|7[fF])")
 CODE, CODE_S, CODES_MAX = "r5c_", 120, 64
 USED = "That link was used already or is older than 2 minutes. Open relic5 again from the app or with `relic5 open`."
+FOREIGN = "That sign-in did not come from this hub's own page. Enter the token here."
 
 
 def safe_next(nxt: str | None) -> str:
@@ -21,8 +23,8 @@ def safe_next(nxt: str | None) -> str:
     n = (nxt or "").strip()
     if len(n) > 2000 or not _SAFE.fullmatch(n) or n.startswith("//") or _CONTROL.search(n):
         return "/"
-    path = posixpath.normpath(unquote(re.split("[?#]", n)[0]))
-    return "/" if path.startswith(("/login", "/passkey")) else n
+    path = unquote(re.split("[?#]", n)[0])   # with . or .. in it a browser goes to another path than the one looked at here
+    return "/" if path.startswith(("/login", "/passkey")) or {".", ".."} & set(path.split("/")) else n
 
 
 class Codes:
@@ -37,8 +39,9 @@ class Codes:
         code, now = CODE + secrets.token_urlsafe(32), time.time()
         with self._lock:
             self._codes = {h: c for h, c in self._codes.items() if c[0] > now}
-            while len(self._codes) >= CODES_MAX:   # the oldest go first
-                self._codes.pop(next(iter(self._codes)))
+            while len(self._codes) >= CODES_MAX:   # the oldest of whoever has the most goes: nobody pushes out the links of the others
+                most = Counter(c[2] for c in self._codes.values()).most_common(1)[0][0]
+                self._codes.pop(next(h for h, c in self._codes.items() if c[2] == most))
             self._codes[sha(code)] = (now + CODE_S, secret, name)
         return code
 
@@ -66,7 +69,7 @@ def headers(nonce: str) -> dict[str, str]:
 LINK = r"""
 (function () {
   function follow() {
-    if (location.hash.indexOf("#c=") !== 0) return;
+    if (location.hash.indexOf("#c=r5c_") !== 0) return;   // a code, never a token: that would replace the session of whoever clicks
     var got = new URLSearchParams(location.hash.slice(1));
     history.replaceState(null, "", "/login");
     document.documentElement.className = "busy";

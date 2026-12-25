@@ -131,7 +131,8 @@ bar app (Swift, `tray/`), `relic5 eval` and `relic5 tui` keep the same rule.
   then gets the page again with the reason, a script the JSON error.
 - **One click** (#475): the relic5 app on a Mac ("Sign in with this Mac") and `relic5 open` open a link that signs the
   browser in, `https://<hub>/login#c=<code>&next=<path>`. The code works once and for two minutes, and the hub keeps it in
-  memory only. It is no token: it opens nothing but this page's form.
+  memory only. It is no token: it opens nothing but this page's form. But whoever opens the link first is signed in with
+  this machine's token, so do not send it to anybody.
   - Who can make one: a program that sends one of the hub's tokens (`POST /api/signin` with `Authorization: Bearer …` and
     `X-Relic5-Request: 1`). Who is let in without sending one (a cookie, a passkey, a tokenless door) gets `"code": null`.
   - The browser then has the same cookie as with that token pasted, so revoking the token signs it out. A browser that is
@@ -140,7 +141,8 @@ bar app (Swift, `tray/`), `relic5 eval` and `relic5 tui` keep the same rule.
     it in a file, `~/.local/state/relic5/open.html` (0600 in a 0700 folder). For a hub at `http://127.0.0.1` it takes the
     https name that `tailscale serve` gives that hub, because passkeys work only there.
 - `GET /login?t=<token>` stays for old bookmarks. Do not hand it out: a token in an address stays in the browser's history
-  and goes along with every copy of that address.
+  and goes along with every copy of that address. As a link on another site it only opens the sign-in page, for it would
+  replace the session of whoever clicks it.
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
   the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
   (`tailscale serve`), never on `http://` or an IP.
