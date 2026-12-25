@@ -12,6 +12,7 @@ embedder and the MCP server stay in Python, unchanged.
 | `search`, `show`, `recap`, `conversation`, `readings`, `handoff`, `tail [-f] [--full]`, `pending`, `status`, `--version` | any machine, over the tailnet | **Rust** (`cli/src/cmds.rs`, line for line from `src/relic5/cli.py`) |
 | `searched <words>`, `searched --link relic5://…`, `trace [<id>]` | any machine | **Rust** (`cli/src/searched.rs`): search what was already searched (past queries, found notes, tags), the way back from a message to the searches that found it, a trace chain. Hub: `/api/searched`, MCP `relic_searched` |
 | `context [--repo PATH] [--days 14] [--limit 5]` | any machine, at a session's start | **Rust** (`cli/src/cmds.rs`; the Python CLI has it too): where the last sessions of this repo left off, as short plain text for a `SessionStart` hook (#352, below). Hub: `/api/context`; MCP `relic_context`; the core: `src/relic5/context.py` |
+| `open [<path> \| <words>] [--print]` | any machine with a browser | **Rust** (`cli/src/open.rs`, #475): the page in the browser, signed in with this machine's token ("Signing in from a browser", below). A path of the hub (`/r/2026-12/…`, `/#tab=perf`), or words to search for. `--print`, an ssh session or a machine with nothing to open a browser with: the link is printed, "works once, for 2 minutes" |
 | `memory status \| list \| search` | any machine | **Rust** (`cli/src/notes.rs`): relic5's memory notes on the hub |
 | `hindsight …` | m5 | **Rust** (`cli/src/memory.rs`, `top.rs`): the Hindsight bank, its dispatcher workers, the live TUI (docs/HINDSIGHT.md) |
 | `import [--wait]` (no subcommand) | each machine, by hand | **Rust** (`cli/src/import.rs`, docs/IMPORT.md); `bin/relic5-import` now calls it. Ends after the push when the hub indexes by itself; `--wait` stays until it has |
@@ -125,6 +126,9 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
     `X-Relic5-Request: 1`). Who is let in without sending one (a cookie, a passkey, a tokenless door) gets `"code": null`.
   - The browser then has the same cookie as with that token pasted, so revoking the token signs it out. A browser that is
     let in already keeps what it has.
+  - `relic5 open` never puts the link on a command line, which `ps` shows to every account of the machine. The browser gets
+    it in a file, `~/.local/state/relic5/open.html` (0600 in a 0700 folder). For a hub at `http://127.0.0.1` it takes the
+    https name that `tailscale serve` gives that hub, because passkeys work only there.
 - `GET /login?t=<token>` stays for old bookmarks. Do not hand it out: a token in an address stays in the browser's history
   and goes along with every copy of that address.
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on

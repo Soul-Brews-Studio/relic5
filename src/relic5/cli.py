@@ -36,6 +36,8 @@
   relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]     any machine, over tailscale
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
   relic5 show <uid | relic5://… | relic5://<YYYY-MM>/<msgkey>#<seq> | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
+  relic5 open [<path> | <words>] [--print]   the page in the browser, signed in with this machine's token (or a search for the
+                                  words). --print, or in an ssh session: the link, which works once, for 2 minutes
   relic5 --version
   relic5 conversation <session> [--tools] [--role user] [--offset 0] [--limit 0] [--max-chars N] [--max-message-chars N] [--no-fold]
                                 the whole session, every turn in full unless capped; a page ends with `next: --offset N` or `End of transcript.`
@@ -963,6 +965,9 @@ def _main(argv: list[str] | None = None) -> None:
     elif cmd == "status":
         r = call("/api/status", {})
         print(json.dumps({"mode": dict(MODE) | {"engine": "py"}, **r}, ensure_ascii=False, indent=1))   # the Python CLI: py only
+    elif cmd == "open":   # #475
+        print('relic5 open: only the Rust relic5 has it (docs/CLI.md, "Install")', file=sys.stderr)
+        sys.exit(EXIT_USAGE)
     elif cmd in USAGE:   # #319: a known command, called without what it needs
         print(f"usage: {USAGE[cmd]}", file=sys.stderr)
         sys.exit(EXIT_USAGE)
