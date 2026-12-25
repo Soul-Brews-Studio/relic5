@@ -1078,7 +1078,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return JSONResponse({"error": str(ex)}, status_code=400)
 
     @app.get("/api/activity", response_model=None)
-    @cached(300)
+    @cached(60)
     def activity_route(by: str = "day", group: str = "none", since: str = "", until: str = "", role: str = "",
                        project: str = "", machine: str = "", top: int = 12, stream: str = "text") -> Json | JSONResponse:
         from . import activity

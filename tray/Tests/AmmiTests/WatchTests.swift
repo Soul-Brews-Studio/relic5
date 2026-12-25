@@ -9,7 +9,8 @@ final class FakeHub {
     var now = When.parse("2026-12-25T15:00:00Z")!
     var knowsSince = true                                             // false: a hub from before #472
     var months: [String] = [], pending = 0, indexRuns = false, embedRuns = false, answers = true
-    private var lines: [[String: Any]] = [], kept: (Date, String)?
+    var said: Int?                                                    // messages in the hour that runs; nil: a hub without the count
+    private var lines: [[String: Any]] = [], kept: (Date, String)?, counted: (Date, String)?
     private(set) var asked: [String: Int] = [:]
 
     func say(_ job: String, _ state: String, _ message: String = "", done: Int? = nil, total: Int? = nil) {
@@ -38,9 +39,14 @@ final class FakeHub {
             let have = kept
             if have == nil || now.timeIntervalSince(have!.0) >= 10 { kept = (now, status()) }
             return (200, [:], (have ?? kept!).1)
+        case "/api/activity" where said != nil:
+            let have = counted
+            if have == nil || now.timeIntervalSince(have!.0) >= 60 { counted = (now, text(["buckets": [hour], "series": [["counts": [hour: said!]]]])) }
+            return (200, [:], (have ?? counted!).1)
         default: return (404, [:], "{}")
         }
     }
+    private var hour: String { String(When.stamp(now.addingTimeInterval(7 * 3600)).prefix(13)) }   // Bangkok's
 }
 
 @MainActor
@@ -136,6 +142,26 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(m.scene.status?.recent.first?.id, "push-2")
         for _ in 0..<5 { await look(after: 15) }
         XCTAssertEqual(hub.asked["/api/status"], 3)
+    }
+
+    /// 2026-12-26: the panel said 6,233 messages, and the hub had 6,830. It gives the count that it has ready and makes the new one behind it.
+    func testTheCountIsTheOneFromNow() async throws {
+        hub.said = 100
+        await look(after: 5)
+        XCTAssertEqual(m.scene.activity?.total, 100)                   // nobody had asked before
+        hub.said = 160
+        await look(after: 1000)
+        await look(after: 1)
+        XCTAssertEqual(m.scene.activity?.total, 160)
+        let asked = hub.asked["/api/activity"]
+        for _ in 0..<40 { await look(after: 15) }                       // ten minutes in which nobody looks
+        XCTAssertEqual(hub.asked["/api/activity"], asked)
+        hub.say("index-1", "start"); hub.indexRuns = true
+        await look(after: 30)
+        hub.say("index-1", "done"); hub.indexRuns = false; hub.said = 900
+        await look(after: 5); await look(after: 1)
+        XCTAssertEqual(m.scene.ended?.hasPrefix("Done in"), true)
+        XCTAssertEqual(m.scene.activity?.total, 900)                   // what came in is counted when the work is done
     }
 
     func testAMacThatWakesUpHasTimeForItsNetwork() async throws {
