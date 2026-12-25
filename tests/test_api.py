@@ -130,6 +130,15 @@ def test_status_names_its_own_caller_out_of_the_cache(client, monkeypatch):
         swr.clear()
 
 
+def test_a_poll_of_the_status_is_no_question(client, root):
+    """A page and the menu bar ask for the status all day: their device is in the query log once in ten minutes, not once a poll."""
+    at = lambda who, path: client.get(path, headers=H | {"X-Relic5-Client": who}).status_code
+    assert [at(w, p) for w, p in (("ammi", "/api/status"), ("ammi", "/api/status"), ("page", "/api/status"), ("ammi", "/api/search?q=hub"), ("ammi", "/api/search?q=hub"), ("page", "/api/status"))] == [200] * 6
+    with open(os.path.join(root, "logs", "queries.jsonl")) as f:
+        said = [(r["client"], r["tool"]) for r in map(json.loads, f)]
+    assert said == [("ammi (http)", "relic_status"), ("page (http)", "relic_status"), ("ammi (http)", "relic_search"), ("ammi (http)", "relic_search")]
+
+
 def test_connected_devices(client):
     """/api/clients: each door + client that called, with its tools; the client is the header, else the User-Agent."""
     client.get("/login", params={"t": "tok-mba"})

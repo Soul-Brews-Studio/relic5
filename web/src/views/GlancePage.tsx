@@ -85,7 +85,8 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
   // embed, index, index-vectors and backup work on the whole hub, not on one machine's data: a clean run on any host
   // recovers them (2026-11-13: white's gb300 embed failed, m5's ANE then embedded everything; the card stayed red)
   const HUBWIDE = new Set(["embed", "index", "index-vectors", "backup"]);
-  const subject = (e: typeof evs[number]) => (e.message ?? "").match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? (HUBWIDE.has(e.verb) ? "" : e.host ?? "");
+  // and so does the month that such a failure names: it is in the path of the file that the index could not read
+  const subject = (e: typeof evs[number]) => HUBWIDE.has(e.verb) ? "" : (e.message ?? "").match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? e.host ?? "";
   const same = (a: typeof evs[number], b: typeof evs[number]) => a.verb === b.verb && subject(a) === subject(b);
   const open = failed.filter(f => !day.some(e => e.state === "done" && same(e, f) && Date.parse(e.at) > Date.parse(f.at)));
   out.push({ key: "jobs", title: "Jobs, 24 h", icon: Pulse, level: open.length ? "failed" : evs.length ? "ok" : "unknown",
@@ -112,7 +113,7 @@ export function untold(warnings: string[], bad: { key: string; level: Level }[])
 }
 
 /** What the hub only noticed: good to know, and nobody has to act on it. Every other warning still counts, also one that is new here. */
-export const isNote = (w: string) => /^(\S+ differs between machines: |load: |readings: |month recap missing )/.test(w);
+export const isNote = (w: string) => /^(\S+ differs between machines: |load: |readings: |month recap missing |copying the search index )/.test(w);
 
 const chipTone: Record<Level, string> = {
   ok: "border-line text-soft hover:border-line-strong", failed: "border-danger text-danger", warning: "border-warning text-warning",
