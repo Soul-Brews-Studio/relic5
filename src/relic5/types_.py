@@ -7,7 +7,7 @@ Json = dict[str, Any]
 
 
 class JobEvent(TypedDict, total=False):
-    """One line of logs/jobs.jsonl (relic3 JobEvent): start, progress, done or error of one job."""
+    """One line of logs/jobs.jsonl (relic3 JobEvent): start, progress, done, error or missed of one job."""
     job: str
     verb: str
     state: str
@@ -21,6 +21,8 @@ class JobEvent(TypedDict, total=False):
     unit: str | None
     who: Json
     run: str
+    step: str    # of a call to a machine: where its import is
+    line: str    # how it ended, in one line
     since: str   # added by jobs.read: when the job began
 
 

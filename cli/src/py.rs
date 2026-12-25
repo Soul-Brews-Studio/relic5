@@ -163,6 +163,12 @@ mod tests {
         assert_eq!(commas(&json!(12)), "12");
     }
     #[test]
+    fn a_time_as_the_hub_writes_it() {
+        assert_eq!(utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc(1_797_552_000 + 3_723), "2026-12-18T01:02:03Z");
+        assert_eq!(utc(1_709_208_000), "2024-02-29T12:00:00Z");
+    }
+    #[test]
     fn text_rules() {
         assert_eq!(squash("  a\n\tb\u{1f}c  "), "a b c");
         assert_eq!(head("ไทยabc", 2), "ไท");
@@ -190,6 +196,12 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (if m <= 2 { yoe + era * 400 + 1 } else { yoe + era * 400 }, m, d)
+}
+
+/// Seconds since 1970 as the hub writes a time: 2026-12-25T15:00:00Z
+pub fn utc(t: i64) -> String {
+    let ((y, m, d), s) = (civil_from_days(t.div_euclid(86_400)), t.rem_euclid(86_400));
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", s / 3600, s / 60 % 60, s % 60)
 }
 
 /// cli.py _th: a UTC ISO time on the fleet's clock, 'YYYY-MM-DDTHH:MM' in Bangkok (+07) (#325). An offset other than Z

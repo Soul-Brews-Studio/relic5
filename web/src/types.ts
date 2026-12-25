@@ -2,8 +2,9 @@
 // "unknown" for those, never 0.
 
 export interface JobEvent {
-  job: string; verb: string; state: "start" | "progress" | "done" | "error"; at: string;
+  job: string; verb: string; state: "start" | "progress" | "done" | "error" | "missed"; at: string;   // missed: a machine that was called did not come
   pid?: number; host?: string; message?: string | null; rc?: number | null;
+  step?: string | null; line?: string | null;   // of a call to a machine: where its import is, and how it ended
   done?: number | null; total?: number | null; unit?: string | null; who?: string;
 }
 

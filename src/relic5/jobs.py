@@ -2,7 +2,8 @@
 src/status/jobs.ts @9f0bdb5).
 
   <root>/logs/jobs.jsonl    one JobEvent per line, appended: {job, verb, state, at, done?, total?, unit?, message?, rc?,
-                            pid, host, run?, who?}   state = start | progress | done | error
+                            pid, host, run?, who?}   state = start | progress | done | error | missed (a machine
+                            that was called and did not come: machinelinks.py)
 
 relic_status reads the last 512 KB and keeps the last event per job. A job is running when its last state is start or
 progress and its pid is alive on this host, or (another host, no pid) when that event is under 10 minutes old.

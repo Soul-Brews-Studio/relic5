@@ -488,15 +488,35 @@ fn draw(lines: &[String], ok: bool) {
     println!("{}", b(&format!("╰{}╯", "─".repeat(w + 2))));
 }
 
+/// This machine's name for the hub, or how to give it one. Never a guess: the hub files the rows under it.
+pub fn machine() -> Result<String, String> {
+    let file = format!("{}/.config/relic5/machine", std::env::var("HOME").unwrap_or_default());
+    std::env::var("RELIC5_MACHINE").ok().filter(|m| !m.is_empty())
+        .or_else(|| std::fs::read_to_string(&file).ok().map(|s| s.trim().to_string()).filter(|m| !m.is_empty()))
+        .ok_or_else(|| format!("name this machine once: echo m5 > {file}   (or set RELIC5_MACHINE)"))
+}
+
+/// One of the hub's scripts, relic5-push or relic5-fetch: beside the core's checkout (bin/), else on PATH.
+/// RELIC5_PUSH_BIN names the push, and the other is looked for beside that one first.
+pub fn script(name: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let push = std::env::var("RELIC5_PUSH_BIN").unwrap_or_default();
+    let beside = push.rfind('/').map(|i| format!("{}/{name}", &push[..i])).unwrap_or_default();
+    [if name == "relic5-push" { push } else { beside }, format!("/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/{name}"),
+        format!("{home}/relic5/app/bin/{name}"), format!("{home}/.local/bin/{name}")]
+    .into_iter()
+    .find(|p| !p.is_empty() && std::path::Path::new(p).is_file())
+    .unwrap_or_else(|| name.into())
+}
+
 pub fn main(args: &[String]) -> i32 {
     let home = std::env::var("HOME").unwrap_or_default();
-    let machine_file = format!("{home}/.config/relic5/machine");
-    let machine = std::env::var("RELIC5_MACHINE").ok().filter(|m| !m.is_empty()).or_else(|| {
-        std::fs::read_to_string(&machine_file).ok().map(|s| s.trim().to_string()).filter(|m| !m.is_empty())
-    });
-    let Some(machine) = machine else {
-        eprintln!("name this machine once: echo m5 > {machine_file}   (or set RELIC5_MACHINE)");
-        return 2;
+    let machine = match machine() {
+        Ok(m) => m,
+        Err(how) => {
+            eprintln!("{how}");
+            return 2;
+        }
     };
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("relic5 import: one manual import to the hub (scan, extract, push, index, embed, sync). docs/IMPORT.md\n\
@@ -512,12 +532,7 @@ pub fn main(args: &[String]) -> i32 {
         if cfg!(target_os = "macos") { format!("{home}/Library/Logs/relic-chain.log") } else { format!("{home}/.local/state/relic-chain.log") }
     });
     let mut c = Ctx { machine: machine.clone(), log, fails: 0, path, hub_ssh: String::new() };
-    // relic5-push: beside the core's checkout (bin/), else on PATH
-    let push = [std::env::var("RELIC5_PUSH_BIN").unwrap_or_default(), "/opt/Code/github.com/Soul-Brews-Studio/relic5/bin/relic5-push".into(),
-        format!("{home}/relic5/app/bin/relic5-push"), format!("{home}/.local/bin/relic5-push")]
-    .into_iter()
-    .find(|p| !p.is_empty() && std::path::Path::new(p).is_file())
-    .unwrap_or_else(|| "relic5-push".into());
+    let push = script("relic5-push");
     let hub_url = hub::url();
     // one place names the hub for the push and the index: RELIC5_HUB_SSH or ~/.config/relic5/hub-ssh. No default.
     let Some(hub_ssh) = hub::hub_ssh() else {

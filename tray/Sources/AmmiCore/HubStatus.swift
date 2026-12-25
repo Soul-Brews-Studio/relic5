@@ -84,6 +84,7 @@ public struct HubStatus: Equatable, Sendable {
 /// One job of the hub, by the last line that it wrote (GET /api/log, or jobs.running in the status).
 public struct HubJob: Equatable, Sendable {
     public var id: String, verb: String, state: String, at: Date, host = "", message = ""
+    public var line = ""                   // how it ended, where the job says that
     public var since: Date                 // when it began. An older hub does not say it: then the first time that this app saw is as good
     public var done: Double?, total: Double?, unit: String?
 
@@ -91,6 +92,7 @@ public struct HubJob: Equatable, Sendable {
         guard let id = j["job"].string, let verb = j["verb"].string, let at = When.parse(j["at"].string) else { return nil }
         self.init(id: id, verb: verb, state: j["state"].string ?? "", at: at, since: When.parse(j["since"].string), host: j["host"].string ?? "", message: j["message"].string ?? "",
                   done: j["done"].double, total: j["total"].double, unit: j["unit"].string)
+        line = j["line"].string ?? ""
     }
 
     public init(id: String, verb: String, state: String, at: Date, since: Date? = nil, host: String = "", message: String = "", done: Double? = nil, total: Double? = nil, unit: String? = nil) {

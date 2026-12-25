@@ -11,7 +11,8 @@ shows a token, /health too (an open /health would confirm the service exists; v3
 of the hub: it would make every client look like 127.0.0.1 and walk in through the loopback door.
 
 Parts arrive over ssh (bin/relic5-push), never over HTTP. The routes that write are the hub's own records: tokens
-(Connect), artifacts, and saved searches (trace.py); a POST that changes settings needs X-Relic5-Request: 1.
+(Connect), artifacts, saved searches (trace.py), and the machines that can be called to import (machinelinks.py); a POST
+that changes settings or calls a machine needs X-Relic5-Request: 1.
 """
 import functools, hmac, json, os, threading, time
 from urllib.parse import parse_qs, urlparse
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import duckdb
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import QueryParams
 
 from . import mcp, routes
@@ -448,8 +450,12 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     # the port `tailscale serve` (HTTPS on the tailnet) forwards to, on loopback only; its callers are named by tailscaled
     SERVE_PORT = int(os.environ.get("RELIC5_SERVE_PORT") or 0)
 
+    def host_of(request: Request) -> str:
+        """The name it was asked by. With a dot at its end it is the same one: the public name got past its check that way."""
+        return (request.url.hostname or "").lower().rstrip(".")
+
     def base_of(request: Request) -> str:
-        return PUBLICS.get((request.url.hostname or "").lower()) or PUBLIC or f"{request.url.scheme}://{request.url.netloc}"
+        return PUBLICS.get(host_of(request)) or PUBLIC or f"{request.url.scheme}://{request.url.netloc}"
 
     def where(request: Request) -> tuple[str, str]:
         """The caller's address: through the tunnel, cloudflared connects from loopback and names the real one."""
@@ -539,7 +545,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             name, mime = ICONS[path]
             return Response(open(os.path.join(os.path.dirname(__file__), "icons", name), "rb").read(), media_type=mime,
                             headers={"cache-control": "public, max-age=86400"})
-        if (request.url.hostname or "").lower() in PUBLICS and not (path == "/mcp" or path.startswith(OPEN)):
+        if host_of(request) in PUBLICS and not (path == "/mcp" or path.startswith(OPEN)):
             return JSONResponse({"error": "not found"}, status_code=404)   # the tunnel shows only the MCP door
         if path == "/login" or path.startswith(OPEN) or path in ("/passkey/login/options", "/passkey/login/verify"):
             return await call_next(request)   # they check the token or the passkey themselves, or need none
@@ -564,12 +570,14 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return JSONResponse({"error": "missing or bad Authorization: Bearer token"}, status_code=401, headers=hdr)
         request.state.door = d
         # from outside (the public host, an OAuth connector): no Discord layer (discord.py; Nat, 2026-10-26)
-        discord.PUBLIC.set((request.url.hostname or "").lower() in PUBLICS or d.startswith("oauth:"))
+        discord.PUBLIC.set(host_of(request) in PUBLICS or d.startswith("oauth:"))
         seen.touch(d, *where(request), path)
         t0 = time.perf_counter()
         perf.ROUTE.set(request.url.path)   # the queries this request runs are filed under it (perf.query)
         resp = await call_next(request)
-        if request.url.path.startswith(("/api/", "/mcp")) and request.url.path != "/api/perf":
+        # a machine's question is held on purpose (machinelinks.py): no slow route, and no line in the log for each one. A refused one has its line
+        quiet = path == "/api/perf" or path == "/api/link" and resp.status_code == 200
+        if path.startswith(("/api/", "/mcp")) and not quiet:
             route = request.scope.get("route")
             perf.record(request.method, request.url.path, getattr(route, "path", None), resp.status_code,
                         (time.perf_counter() - t0) * 1000, int(resp.headers.get("content-length") or 0) or None, d, request.url.query)
@@ -579,6 +587,71 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     def perf_route(minutes: int = 60, route: str = "") -> Json:
         """The request log (perf.py): per route p50/p95/max, the slowest and newest requests, memory and load."""
         return perf.summary(max(1, min(minutes, 24 * 60)), route or None)
+
+    # ---- the machines that keep a line open to the hub, and the calls that go down it (machinelinks.py, #473) ----
+    from . import machinelinks as ML
+    from .status import hub_machine
+    LINKS = app.state.links = ML.Links(relic.parts.root)
+
+    async def small(request: Request) -> Json | JSONResponse:
+        """The JSON object of a short POST, or the refusal. Another site's page cannot send this content type without a preflight."""
+        if not request.headers.get("content-type", "").startswith("application/json"):
+            return JSONResponse({"error": "needs Content-Type: application/json"}, status_code=400)
+        raw = b""
+        async for part in request.stream():
+            raw += part
+            if len(raw) > ML.BODY:
+                return JSONResponse({"error": f"a body of more than {ML.BODY} bytes"}, status_code=413)
+        try:
+            body = json.loads(raw)
+        except (ValueError, RecursionError):
+            return JSONResponse({"error": "body is not JSON"}, status_code=400)
+        return body if isinstance(body, dict) else JSONResponse({"error": "body is a JSON object"}, status_code=400)
+
+    @app.post("/api/link", response_model=None)
+    async def link_ask(request: Request) -> Response | Json:
+        """A machine asks whether it is called, and says how its last call goes. Answered when it is called, or after `wait` seconds."""
+        body = await small(request)
+        if isinstance(body, JSONResponse):
+            return body
+        d, m, hub = str(request.state.door), body.get("machine"), (await run_in_threadpool(hub_machine)).lower()
+        if not isinstance(m, str) or not ML.NAME.fullmatch(m):
+            return JSONResponse({"error": "machine is a name like m5: a-z 0-9 -, at most 40 characters"}, status_code=400)
+        if not ML.speaks(d, m, hub):
+            return JSONResponse({"error": f"only {m} itself registers as {m}: with its own token ({m}, {m}-cli or {m}-link) or from its own tailnet node"}, status_code=403)
+        if not LINKS.register(m, body, d[6:] if d.startswith("token:") else None):
+            return JSONResponse({"error": f"{ML.MACHINES} machines are registered here, and that is the most (docs/SYNC.md)"}, status_code=409)
+        LINKS.word(m, body.get("now"))
+        return await LINKS.ask(m, ML.seconds(body.get("wait")), request.receive)
+
+    @app.get("/api/links", response_model=None)
+    async def links_list() -> Json:
+        """The registered machines and their last call. async, as the other two: the state belongs to the event loop."""
+        return {"hub": await run_in_threadpool(hub_machine), "links": LINKS.view()}
+
+    @app.post("/api/sync", response_model=None)
+    async def sync_call(request: Request) -> Response:
+        """{"machine": m} | {"machines": [m, ...]} | {"all": true}, and nothing beside it: they import now, as if by hand. It says who was
+        called and who is not here; GET /api/links follows them."""
+        if request.headers.get("x-relic5-request") != "1":
+            return JSONResponse({"error": "needs Content-Type: application/json and X-Relic5-Request: 1"}, status_code=400)
+        if not same_origin(request):
+            return JSONResponse({"error": "a call must come from this hub's own page, or with a token"}, status_code=403)
+        d, hub = str(request.state.door), (await run_in_threadpool(hub_machine)).lower()
+        if not ML.may_call(d, hub):
+            return JSONResponse({"error": "a call comes from the hub's own machine or from somebody signed in with a passkey"}, status_code=403)
+        body = await small(request)
+        if isinstance(body, JSONResponse):
+            return body
+        one, names = body.get("machine"), body.get("machines")
+        names = sorted(LINKS.machines) if body.get("all") is True else [one] if isinstance(one, str) else names
+        # a field that nobody knows, such as a path or an argument for the import, is refused and not left out without a word
+        if len(body) != 1 or not isinstance(names, list) or not all(isinstance(m, str) for m in names):
+            return JSONResponse({"error": "a call says which machines, and nothing else: {\"machine\": \"m5\"}, {\"machines\": [\"m5\", \"mba\"]} or {\"all\": true}"}, status_code=400)
+        by = hub if d == "loopback" or ML.speaks(d, hub, hub) else d.partition(":")[2]
+        said = {m: LINKS.call(m, by) for m in names}
+        return JSONResponse({"called": [{"machine": m, "id": i} for m, (i, _) in said.items() if i],
+                             "not": [{"machine": ML.clean(m, 40), "why": why} for m, (i, why) in said.items() if not i]}, status_code=202)
 
     # ---- OAuth for claude.ai (oauth.py) ----
     @app.get("/.well-known/oauth-protected-resource")

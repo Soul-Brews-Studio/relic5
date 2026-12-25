@@ -2,11 +2,13 @@
 //! context, tail, pending, status, searched, trace, --version, `import` (one manual import), `memory` (relic5's memory notes) and `hindsight` (the Hindsight bank). Every other command (index, serve, seals,
 //! seal-day, token, embed, mcp, tui, eval, gc, log, import repair-meta|relic3|relic3-links|jsonl-truth, --help) is
 //! handed, with the same arguments (chain, at and arc too), to the Python core `relic5-core`, which stays the one implementation of the hub.
+//! `link`, `links` and `sync` (the hub has machines import, #473) are here only.
 //! Output, flags and exit codes match the Python CLI (src/relic5/cli.py); tests/test_rust_cli.py compares the two.
 mod cmds;
 mod core;
 mod hub;
 mod import;
+mod link;
 mod memory;
 #[cfg(feature = "native")]
 mod native;
@@ -82,6 +84,10 @@ fn main() {
         "hindsight" => memory::main(rest, json),
         // `relic5 import` alone (or with flags) is the manual import; `import repair-meta|relic3|…` is the core's
         "import" if rest.first().is_none_or(|a| a.starts_with('-')) => std::process::exit(import::main(&rest)),
+        // the hub calls a machine, and it imports (#473)
+        "link" => std::process::exit(link::link(&rest, json)),
+        "links" => link::links(&rest, json),
+        "sync" => link::sync(rest, json).map(|rc| std::process::exit(rc)),
         _ => core::exec(&argv),
     };
     if let Err(e) = r {
