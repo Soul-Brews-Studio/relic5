@@ -4,7 +4,7 @@ import http.server, json, os, shutil, subprocess, threading
 
 import pytest
 
-from relic5 import client, evaluate
+from relic5 import cli, client, evaluate, shim, worker
 
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 GET = os.path.join(BIN, "relic5-hub-get")
@@ -237,7 +237,8 @@ def test_eval_asks_with_this_hubs_token(hub, tmp_path, monkeypatch):
     assert hub.seen == ["Bearer sesame"] * 2
 
 
-def test_eval_leaves_the_token_behind_when_a_hub_sends_us_on(hub, tmp_path, monkeypatch):
+@pytest.mark.parametrize("ask", ["eval", "cli", "duck-mem", "mcp", "worker"])
+def test_the_token_stays_behind_when_a_hub_sends_us_on(ask, hub, tmp_path, monkeypatch, capsys):
     class Moved(Hub):
         def do_GET(self):
             self.server.seen.append(self.headers.get("Authorization"))
@@ -250,7 +251,19 @@ def test_eval_leaves_the_token_behind_when_a_hub_sends_us_on(hub, tmp_path, monk
     threading.Thread(target=old.serve_forever, daemon=True).start()
     (tmp_path / "token").write_text(f"{url} sesame\n")
     monkeypatch.setenv("RELIC5_TOKEN_FILE", str(tmp_path / "token"))
-    assert evaluate.ask(url + "/api/status") == STATUS
+    monkeypatch.setattr(cli, "URL", url)
+    monkeypatch.setenv("RELIC5_URL", url)
+    if ask == "eval":
+        assert evaluate.ask(url + "/api/status") == STATUS
+    elif ask == "cli":
+        assert cli.call("/api/status", {}) == STATUS
+    elif ask == "duck-mem":
+        cli.main(["duck-mem", "--json"])
+        assert json.loads(capsys.readouterr().out) == STATUS
+    elif ask == "mcp":
+        assert "result" in shim.forward(url, {"method": "tools/list"})
+    else:
+        assert worker._get(url, "/api/status", n=1) == STATUS
     old.shutdown()
     assert old.seen == ["Bearer sesame"] and hub.seen == [None]
 

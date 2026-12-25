@@ -10,7 +10,7 @@ Tokens (#323, #324): a token is sent only to the hub it belongs to. ~/.config/re
 Blank lines and lines starting with # are skipped. No line for the hub asked: the request goes out with no
 Authorization header, which the hub's tokenless doors (loopback, the owner's tailnet: doors.py) accept.
 """
-import json, os, re, urllib.error, urllib.parse
+import json, os, re, urllib.error, urllib.parse, urllib.request
 
 
 def hub_url_file() -> str:
@@ -85,6 +85,15 @@ def token_for(u: str) -> str | None:
             return parts[1]
     home = default_url()
     return bare if bare and home and want == origin(home) else None
+
+
+def bearer(req: urllib.request.Request) -> urllib.request.Request:
+    """req with this machine's token for the hub it goes to, when there is one. The token stays behind when that hub sends us
+    on to another address: urllib hands every ordinary header on."""
+    tok = token_for(req.full_url)
+    if tok:
+        req.add_unredirected_header("Authorization", "Bearer " + tok)
+    return req
 
 
 def hub_json(body: bytes | str) -> bool:

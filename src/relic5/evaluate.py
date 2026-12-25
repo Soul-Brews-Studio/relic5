@@ -13,14 +13,11 @@ class Row(TypedDict):
 
 
 def ask(url: str, body: Json | None = None) -> Json:
-    """The hub's answer, asked with this machine's token for that hub (client.py): one with closed doors wants it (#465).
-    The token is left out when an answer sends us on to another address."""
+    """The hub's answer, asked with this machine's token for that hub (client.py): one with closed doors wants it (#465)."""
     from . import client
     req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={"X-Relic5-Client": "eval"}
                                  | ({"Content-Type": "application/json"} if body is not None else {}))
-    if tok := client.token_for(url):
-        req.add_unredirected_header("Authorization", "Bearer " + tok)
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with urllib.request.urlopen(client.bearer(req), timeout=120) as r:
         res: Json = json.load(r)
     return res
 

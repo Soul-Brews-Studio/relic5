@@ -198,9 +198,8 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
         no = local.hub_connects(URL)
         if no:
             return _local(path, params, f"hub unreachable ({URL}): {no}")
-    tok = _client.token_for(URL)   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     url = URL.rstrip("/") + path + ("?" + urllib.parse.urlencode(params) if params else "")
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
+    req = _client.bearer(urllib.request.Request(url))   # only this hub's own token (#324); none: the tokenless doors decide (#323)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             out: Json = json.load(r)
@@ -769,8 +768,7 @@ def _main(argv: list[str] | None = None) -> None:
             req = urllib.request.Request(url, data=body, method="POST",
                                          headers={"Content-Type": "application/json", "X-Relic5-Request": "1"})
         else:
-            tok = _client.token_for(URL) or ""
-            req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok} if tok else {})
+            req = _client.bearer(urllib.request.Request(url))
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 r = json.load(resp)

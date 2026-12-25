@@ -29,10 +29,7 @@ def forward(url: str, msg: object) -> object:
     # only this hub's own token (#324: token_for matches the origin). It was sent only with RELIC5_USE_TOKEN=1, which
     # nothing set: fine while the hub let its owner's tailnet in without one (m5), a 401 on every call from m6, whose
     # tailnet has another owner, so every machine needs its token there.
-    tok = client.token_for(url)
-    if tok:
-        req.add_header("Authorization", "Bearer " + tok)
-    with urllib.request.urlopen(req, timeout=180) as r:
+    with urllib.request.urlopen(client.bearer(req), timeout=180) as r:
         body = r.read()
     return json.loads(body) if body else None
 
