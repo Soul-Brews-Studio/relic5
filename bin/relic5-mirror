@@ -134,6 +134,7 @@ serve)
     <key>RELIC5_AUTO_INDEX</key><string>0</string>
     $tokenv
   </dict>
+  <key>ProcessType</key><string>Interactive</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>\$HOME/relic5/logs/mirror-serve.log</string>

@@ -29,6 +29,20 @@ uv run relic5 serve  --root ~/relic5          # optional: web pages and MCP on h
 it, and without a store at the root, a client asks the hub you name; none is built in, and with none it stops and says so.
 Set `RELIC5_URL=http://127.0.0.1:8795`, or write that line to `~/.config/relic5/hub-url`, once.
 
+## A hub that launchd starts (macOS)
+
+Its LaunchAgent needs `<key>ProcessType</key><string>Interactive</string>`, and so does the one of the embedder. Without that line
+launchd starts a job as a background daemon, and on a busy Mac every other program goes first: 0.6 s of work took 13 s (#482).
+
+- `bin/relic5-mirror serve` writes the line. On the main hub it is added by hand.
+- The hub's own note about a high load says when the line is missing.
+- `launchctl kickstart` goes on with the old settings. After a change of the file:
+
+```sh
+launchctl bootout gui/$(id -u)/<label>
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist   # "error 5": the old one is not gone yet, once more
+```
+
 ## Settings whose default is the owner's
 
 Each is an environment variable; set the ones for the pieces you use. A default that names another host only matters

@@ -1,5 +1,5 @@
 """bin/relic5-mirror: the parts that need no second machine (arguments, the store check, the status comparison)."""
-import json, os, re, shutil, subprocess
+import json, os, plistlib, re, shutil, subprocess
 from pathlib import Path
 
 import pytest
@@ -24,6 +24,13 @@ def test_usage_and_host_check() -> None:
 def test_sync_refuses_a_folder_that_is_no_store(tmp_path: Path) -> None:
     r = run("sync", "box", RELIC5_ROOT=str(tmp_path))
     assert r.returncode == 2 and "not a hub store" in r.stderr
+
+
+def test_the_mirrors_job_is_not_a_background_one() -> None:
+    """#482: a LaunchAgent without `ProcessType` gets the CPU after every other program of a busy Mac."""
+    text = BIN.read_text().split("<<PLIST\n")[1].split("\nPLIST\n")[0].replace('\\"', '"')
+    job = plistlib.loads(text.encode())
+    assert job["ProcessType"] == "Interactive" and job["KeepAlive"] is True
 
 
 def test_status_comparison(tmp_path: Path) -> None:
