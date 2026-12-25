@@ -6,8 +6,7 @@ import type { JobEvent, MachineFresh, Status } from "../src/types";
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.document ??= { querySelector: () => null };
-const kept = new Map<string, string>();
-g.localStorage ??= { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } };
+g.localStorage ??= { getItem: () => null, setItem: () => {} };
 g.location ??= { hash: "", pathname: "/" };
 const { GlancePage, checks, untold } = await import("../src/views/GlancePage");
 const { Incidents, openItems, shellWords } = await import("../src/components/Incidents");
@@ -190,10 +189,11 @@ test("only what failed floats over the page; what the hub noticed is a note (#47
   expect(card(bad)).not.toContain("load:");
   expect(shell(bad).short).toBe("1 needs you");
   // folded, it stays folded when the load is another one: it opened again at every change
-  localStorage.setItem("relic5-incidents", "m-m5");
+  const before = g.localStorage;   // of this file or of another one that ran first
+  g.localStorage = { getItem: (k: string) => k === "relic5-incidents" ? "m-m5" : null, setItem: () => {} };
   try {
     for (const n of [11.2, 9.8]) expect(card(s([load(n)], bad.freshness.machines.m5))).toContain("1 failed");
-  } finally { localStorage.removeItem("relic5-incidents"); }
+  } finally { g.localStorage = before; }
 });
 
 test("the shell with nothing to do, on a copy, and without a hub", () => {
