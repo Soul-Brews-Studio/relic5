@@ -190,7 +190,7 @@ def test_next_may_carry_a_fragment(path):
 
 @pytest.mark.parametrize("path", [
     None, "", "//evil", "/\\evil", "https://evil", "//evil#x", "/x\\y", "javascript:", "javascript:alert(1)", "#tab=search", "/a#b#c", "/#tab=<b>", "/<b>",
-    "/#a b", '/#"', "/login", "/login?t=x", "/login#c=r5c_x", "/./login", "/x/../login", "/%2e%2e/login", "/%6cogin", "/passkey/login/options", "/x/../passkey/",
+    "/#a b", '/#"', "/login", "/login?t=x", "/login#c=r5c_x", "/./login", "/x/../login", "/%2e%2e/login", "/%6cogin", "/%6cogin//..", "/passkey/login/options", "/x/../passkey/",
     "%0d%0a", "/%0d%0aSet-Cookie:x", "/#%0D%0A", "/a\r\nb", "/#a\nb", "/%00", "/%7f", "/" + "a" * 2000, "/#" + "a" * 1999])
 def test_next_never_leaves_the_hub(path):
     assert signin.safe_next(path) == "/"

@@ -3,7 +3,7 @@ external assets: a token box (POST /login), "Sign in with passkey" (passkeys.py,
 with this Mac" (the menu bar app). Served with no-store and a strict CSP: the inline scripts and style carry a fresh nonce.
 
 Codes is the other way in (#475): a program that has a token trades it for a link that signs a browser in, once."""
-import html, posixpath, re, secrets, threading, time
+import html, re, secrets, threading, time
 from urllib.parse import unquote
 
 from .tokens import sha
@@ -21,8 +21,8 @@ def safe_next(nxt: str | None) -> str:
     n = (nxt or "").strip()
     if len(n) > 2000 or not _SAFE.fullmatch(n) or n.startswith("//") or _CONTROL.search(n):
         return "/"
-    path = posixpath.normpath(unquote(re.split("[?#]", n)[0]))
-    return "/" if path.startswith(("/login", "/passkey")) else n
+    path = unquote(re.split("[?#]", n)[0])   # with . or .. in it a browser goes to another path than the one looked at here
+    return "/" if path.startswith(("/login", "/passkey")) or {".", ".."} & set(path.split("/")) else n
 
 
 class Codes:
