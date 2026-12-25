@@ -116,6 +116,18 @@ def test_a_machine_without_one(home):
     assert (r.returncode, names(home)) == (0, ["relic5", "relic5-core"]), r.stderr
 
 
+def test_it_says_that_the_python_part_stays_old(home):
+    """m5, 2026-12-26: a machine was renewed without --core, and its MCP server kept the bug that the release had repaired."""
+    says = "relic5-core: MCP, hooks and most commands) stays v1. Both: "
+    assert "stays" not in install(home)[0].stderr   # no Python part of its own, as on the hub
+    script(home / ".local/bin/relic5-core", '#!/bin/sh\necho "relic5 v1"\n')
+    r, _ = install(home)
+    assert r.returncode == 0 and says in r.stderr and r.stderr.rstrip().endswith("bin/relic5-install-cli --core --engine py"), r.stderr
+    r, _ = install(home, "--core", "--engine", "rs")
+    assert r.returncode == 0 and "stays" not in r.stderr, r.stderr
+    assert "stays" not in install(home)[0].stderr   # both are v2 now
+
+
 def test_what_is_missing_is_said_first(home):
     (home / "stubs/uv").unlink()
     r, log = install(home, "--core")
