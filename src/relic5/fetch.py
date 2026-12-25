@@ -235,7 +235,13 @@ class Fetch:
         versions, parts, lines = Source(self.root).look(self.m)
         return versions, parts, [e for e in lines if e["job"] != self.job]
 
+    def unlock(self) -> None:
+        """rsync gives a folder its mode too, and nothing can be moved out of a read-only one, or removed from it."""
+        for d, _, _ in os.walk(self.stage):
+            os.chmod(d, 0o700)
+
     def clear(self) -> None:
+        self.unlock()
         shutil.rmtree(self.stage, ignore_errors=True)   # ours only: a copy that a killed fetch left, or this one's
 
     def bring(self) -> tuple[dict[str, str], dict[str, int]]:
@@ -249,6 +255,7 @@ class Fetch:
                 self.clear()
                 os.makedirs(self.stage)
                 failed = self.src.copy(self.m, self.target, self.stage)
+                self.unlock()
                 if self.src.look(self.m) == before:
                     if failed:   # not by a push, which can take a file away that rsync was about to send
                         raise Stop(failed)
@@ -273,7 +280,9 @@ class Fetch:
     def put(self) -> None:
         for rel in sorted(files(self.stage), key=lambda f: (f == VERSIONS, f.split("/")[0] not in STREAMS, f)):   # parts, the rest, the push time
             p = os.path.join(self.target, rel)
-            os.makedirs(os.path.dirname(p), exist_ok=True)
+            d = os.path.dirname(p)
+            os.makedirs(d, exist_ok=True)
+            os.chmod(d, os.stat(d).st_mode | 0o700)   # it may have come read-only with an earlier push
             os.replace(os.path.join(self.stage, rel), p)
 
     def steps(self) -> int:

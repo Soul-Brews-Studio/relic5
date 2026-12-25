@@ -306,6 +306,26 @@ def test_a_folder_that_is_a_link_there_is_no_whole_copy(two, tmp_path, m):
     assert everything(hub / "parts") == before
 
 
+def test_a_read_only_folder(two):
+    """It stopped with half of the files in, and every later fetch of the machine stopped at the copy that nobody could remove."""
+    hub, old, env = two
+    here, there = (st / "parts/mba/memory/claude/p/memory" for st in (hub, old))
+    for d, text in ((here, "a rule"), (there, "a newer rule"), (hub / "fetch/stage-mba/x", "of a fetch that was killed")):
+        d.mkdir(parents=True)
+        (d / "rule.md").write_text(text)
+        d.chmod(0o555)
+    try:
+        r = fetch(env, old, "mba")
+        assert r.returncode == 0 and (here / "rule.md").read_text() == "a newer rule", r.stderr
+        assert not (hub / "fetch/stage-mba").exists()
+        cmd = next(x for x in r.stdout.splitlines() if x.startswith("way back")).split(None, 2)[2]
+        subprocess.run(["sh", "-c", cmd], check=True)
+        assert (here / "rule.md").read_text() == "a rule"
+    finally:
+        for d in [here, there, *hub.glob("fetch/**/memory/claude/p/memory")]:
+            d.chmod(0o755)
+
+
 def test_a_part_with_a_blank_in_its_name(two):
     """The Finder names a second copy "2026-10 2.parquet"."""
     hub, old, env = two
