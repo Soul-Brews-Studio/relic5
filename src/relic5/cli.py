@@ -64,6 +64,10 @@
   relic5 doctor [--fix] [--json]  what needs you (the Home page's checks and the hub's warnings), each with its fix
                                   and where it runs; --fix runs this machine's own (import, index, embed, backup)
   relic5 engine [py|rs|default]   the engine a no-hub search uses; switch it (rs: a `just cli --engine rs` build)
+  relic5 link [--json] [--stdin-alive]   this machine: keep one request open at the hub, and import when it calls (docs/SYNC.md;
+                                  this one and the next two are in the Rust relic5 only)
+  relic5 links [--json]           the machines that are registered at the hub, who is here, and their last call
+  relic5 sync <machine>... | --all [--no-wait] [--json]   on the hub: have machines import now, and follow them to the end
 
 Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url, else http://m5.follow-rankine.ts.net:8795),
 RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
@@ -938,6 +942,9 @@ def _main(argv: list[str] | None = None) -> None:
                   file=sys.stderr)
             sys.exit(EXIT_USAGE)
         print("engine py   (the Python CLI)\nthis build has: py")
+    elif cmd in ("link", "links", "sync"):
+        print(f"relic5 {cmd}: only the Rust relic5 has it (docs/CLI.md, \"Install\")", file=sys.stderr)
+        sys.exit(EXIT_USAGE)
     elif cmd == "doctor":
         from . import doctor
         from . import local

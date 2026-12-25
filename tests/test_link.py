@@ -300,6 +300,15 @@ def test_a_missed_call_is_no_warning_and_hides_none(root):
     assert [w for w in status(root)["warnings"] if "failed at" in w] == [f"last index failed at {then}: the index failed"]
 
 
+@pytest.mark.parametrize("cmd", ["link", "links", "sync"])
+def test_the_core_says_who_has_these_commands(cmd, capsys):
+    from relic5 import cli
+    with pytest.raises(SystemExit) as end:
+        cli.main([cmd])
+    assert end.value.code == 2 and cmd in cli.USAGE
+    assert capsys.readouterr().err.startswith(f"relic5 {cmd}: only the Rust relic5 has it")
+
+
 # ---- through a real server ----
 def post(port, path, token, body, wait=5.0):
     """A connection that has asked, for the caller to read or to hang up."""

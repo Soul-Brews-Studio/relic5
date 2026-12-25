@@ -217,6 +217,16 @@ pub fn names_another(line: &str, machine: &str, hostname: &str) -> bool {
     short != machine.to_lowercase() && short != hostname.split('.').next().unwrap_or("").to_lowercase()
 }
 
+/// Is the hub that this machine asks (RELIC5_URL or the hub-url file) this machine itself?
+pub fn is_here() -> bool {
+    !names_another(&url(), &this_machine(), &hostname())
+}
+
+/// Does this machine's import go to a store of its own, while the hub it asks is another machine? Then that hub has to fetch it (#473)
+pub fn own_store() -> bool {
+    !is_here() && hub_ssh().is_some_and(|t| ssh_is_here(&t, &this_machine(), &hostname()))
+}
+
 /// #386: the hub-url file names a hub on another machine (and RELIC5_URL does not overrule it). Then a store on this
 /// machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub.
 pub fn hub_elsewhere() -> bool {
@@ -480,6 +490,11 @@ pub fn call_within(path: &str, params: &[(String, String)], timeout_s: u64) -> R
 /// The same without a token (the tailnet door needs none), shorter timeout: for the import's checks
 pub fn peek(path: &str, timeout_s: u64) -> Option<Value> {
     get(path, &[], token_for(&url()), timeout_s).ok()
+}
+
+/// GET what only the hub itself knows: a store here never answers for it
+pub fn ask(path: &str, timeout_s: u64) -> Result<Value, Fail> {
+    get(path, &[], token_for(&url()), timeout_s)
 }
 
 fn get(path: &str, params: &[(String, String)], tok: Option<String>, timeout_s: u64) -> Result<Value, Fail> {

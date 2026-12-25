@@ -81,10 +81,10 @@ cli engine="rs" build="":
 cli-bin engine="py" build="":
     bin/relic5-install-cli --engine {{engine}} {{build}}
 
-# Rust CLI against the Python CLI on a test hub (same output, same exit codes)
+# Rust CLI against the Python CLI on a test hub (same output, same exit codes), and what only the Rust one has: link and sync
 cli-test:
     cd cli && cargo test --release && cargo build --release
-    uv run pytest -q tests/test_rust_cli.py
+    uv run pytest -q tests/test_rust_cli.py tests/test_rust_link.py
 
 # ── embedding benchmark: the same script and the same texts on m5 and on gb300 (embed/bench_embed.py) ──
 # TEXTS: a parquet with a `text` column. Results and vectors go to /tmp/bench-embed (outside the repo: they hold text).

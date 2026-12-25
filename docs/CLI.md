@@ -15,6 +15,7 @@ embedder and the MCP server stay in Python, unchanged.
 | `memory status \| list \| search` | any machine | **Rust** (`cli/src/notes.rs`): relic5's memory notes on the hub |
 | `hindsight …` | m5 | **Rust** (`cli/src/memory.rs`, `top.rs`): the Hindsight bank, its dispatcher workers, the live TUI (docs/HINDSIGHT.md) |
 | `import [--wait]` (no subcommand) | each machine, by hand | **Rust** (`cli/src/import.rs`, docs/IMPORT.md); `bin/relic5-import` now calls it. Ends after the push when the hub indexes by itself; `--wait` stays until it has |
+| `link`, `links`, `sync <machine>... \| --all` | each machine; the hub | **Rust** (`cli/src/link.rs`, #473, docs/SYNC.md): a machine keeps one request open at the hub, and `sync` on the hub has it import. Hub: `/api/link`, `/api/links`, `/api/sync` (`src/relic5/machinelinks.py`) |
 | `embedders add \| ls \| check \| rm` | the hub | Python core (`src/relic5/embedders.py`, #444): the embedders that the hub may call by itself (docs/EMBED-ENGINES.md) |
 | `index`, `serve`, `seals`, `seal-day`, `gc`, `log`, `token`, `import repair-meta / relic3 / relic3-links / jsonl-truth` | the hub | Python core |
 | `archive [--dry-run \| --apply] [YYYY-MM]`, `unarchive <session>` | this machine, no hub | Python core (`src/relic5/archive.py`, #367, docs/ARCHIVE.md): sealed and reconciled months of `~/.claude/projects` packed to `~/.relic5-archive/<YYYY-MM>.tar.zst`, verified, originals moved to a holding dir. Dry run by default; `--apply` only on a machine that opted in |

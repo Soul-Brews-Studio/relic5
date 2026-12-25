@@ -173,6 +173,7 @@ rows in m5's store, 2026-12-21), so earlier search results do not. Default searc
   and the `SessionStart` hook `bin/relic5-session-start` (#352).
 - `docs/MACHINES.md`: add a machine, mark one that comes and goes (`relic5 occasional`), retire one; and what the hub says
   about each (#405).
+- `docs/SYNC.md`: `relic5 link` and `relic5 sync`: machines register with the hub, and the hub has them import (#473).
 - `docs/RETIRED.md`: the trinity rule (cease as active, keep as record, name what succeeded it) and the ledger of
   everything relic5 retired. Read it before you unload, remove or move anything.
 - `docs/APPS.md`: every session-history app, with its verdict (keep, merge, retire).
@@ -257,6 +258,7 @@ This is the one statement; PRODUCT.md and docs/PARTS.md point here.
   version and sync stamps. Never sent: `settings.json`, `.env*`, keys, `~/.ssh`, credentials, browser data, any
   database. Anything else under `~/.claude` is not read. A session named in `~/.config/relic5/skip-sessions` stays on the
   machine, with its subagents and its memory notes (docs/IMPORT.md, "Keep a session at home": what that covers, and what not).
+  A machine that runs `relic5 link` also tells the hub its name, relic5 version and system, and how its imports go (docs/SYNC.md).
 - **Filtering.** Config files are refused whole when anything in them is key-shaped (`config.key_shaped`).
   Transcripts are **not redacted**: before a push, every part's text goes through the same check
   (`src/relic5/secretscan.py`). Default `RELIC5_PUSH_SECRETS=warn` prints how many rows are flagged, by which rule and in
