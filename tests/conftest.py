@@ -10,8 +10,8 @@ os.environ.setdefault("RELIC5_SWR", "0")   # tests read what they just wrote; sw
 os.environ.setdefault("RELIC5_WARM", "0")
 import tempfile
 # never the real ~/.config/relic5/hub-url or machine name: where the hub lives decides who answers a read (#386)
-os.environ["RELIC5_HUB_URL_FILE"] = os.path.join(tempfile.mkdtemp(), "hub-url")
 os.environ["RELIC5_MACHINE_FILE"] = os.path.join(tempfile.mkdtemp(), "machine")
+os.environ["RELIC5_HUB_URL_FILE"] = os.path.join(tempfile.mkdtemp(), "hub-url")
 os.environ.pop("RELIC5_URL", None)
 os.environ["RELIC5_SEEN_JSON"] = os.path.join(tempfile.mkdtemp(), "seen.json")   # never the real ~/.config/relic5
 os.environ["RELIC5_EMBEDDERS"] = os.path.join(tempfile.mkdtemp(), "embedders.json")   # nor whom the hub may ask for vectors (#444)
