@@ -68,6 +68,11 @@ Without it, search and show still work; the Sessions pages, `repo` and `tier` fi
 
 Read when present: `cwd`, `title`, `branch`, `version` (the resume command and titles use them).
 
+Several machines may have the same session. The hub then shows one of the rows, everywhere: `main` before `subagent`, a
+machine's own before an import's (`*-import`), one that still has the transcript before one that does not (`copies` = 0),
+then the one that goes furthest (`last_ts`, then `n_rows`); the machine's name decides only between equal ones. That
+machine is the session's `home`, so a session that moved is listed where it goes on. Search reads the messages of every copy.
+
 ## A minimal extractor
 
 ```python

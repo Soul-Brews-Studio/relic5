@@ -223,14 +223,14 @@ def test_streams_off_on_purpose(root, cfg, capsys, monkeypatch):
 
 def test_the_command_is_the_hubs(root, cfg, capsys, monkeypatch, tmp_path):
     """On a machine that asks another one's hub the setting would go into a file no hub reads."""
-    url = tmp_path / "hub-url"
-    url.write_text("http://m6.example.ts.net:8795\n")
+    url, there = tmp_path / "hub-url", "http://hub-box.example.ts.net:8795"   # a name that none of our machines has
+    url.write_text(there + "\n")
     monkeypatch.setenv("RELIC5_HUB_URL_FILE", str(url))
     monkeypatch.setenv("RELIC5_ROOT", root)
     code, _, err = run(capsys, "occasional", "mba")
     assert code == 2 and "run it there" in err and not cfg.exists()
     url.unlink()
-    monkeypatch.setenv("RELIC5_URL", "http://m6.example.ts.net:8795")   # the same, named for this shell only
+    monkeypatch.setenv("RELIC5_URL", there)   # the same, named for this shell only
     code, _, err = run(capsys, "occasional", "mba")
     assert code == 2 and "run it there" in err and not cfg.exists()
     monkeypatch.setenv("RELIC5_URL", "http://127.0.0.1:8795")

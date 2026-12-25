@@ -39,7 +39,8 @@ def test_marks_are_code_points_so_an_emoji_before_a_mark_is_fine_in_python():
     assert m == [[14, 21]] and shown(t, m) == ["parquet"]
 
 
-def test_the_fallback_snippet_is_anchored_on_the_best_hit(root):
+def test_the_fallback_snippet_is_anchored_on_the_best_hit(root, monkeypatch):
+    monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")   # by the real clock the row left the 3m window on 2026-12-24
     write_parquet(os.path.join(root, "parts/m5/text/2026-09.parquet"), COLS, [
         row("Use the " + "x" * 120 + " parquet writer " + "z" * 60, "2026-09-25T00:00:00.000Z", sid="s1")])
     con = duckdb.connect()

@@ -156,10 +156,16 @@ def test_native_engine_matches_the_core(hub, monkeypatch):
     """The rs build (just cli --engine rs) answers search in Rust (native.rs, #311); RELIC5_LOCAL_ENGINE=py asks the Python core. Same bytes, same
     exit codes, for plain queries, phrases, Thai, layers, windows, sort, paging and the filters it hands back to the core."""
     import duckdb
+    from conftest import META_COLS, meta, write_parquet
     from relic5 import fts
     from relic5.parts import Parts
     root = hub["RELIC5_ROOT"]
     monkeypatch.setenv("RELIC5_NOW", "2026-10-23T14:00:00Z")
+    # copies of the sessions, each with a repo of its own: both engines name the one that goes furthest (#470, query.py _meta)
+    early = "2026-10-20T12:00:00.000Z"
+    for m, x in {"aaa": meta("s1-aaaa", last=early, proj="-left-behind"), "mba": meta("s2-bbbb", proj="-went-on"),
+                 "aaa-import": meta("s3-cccc", proj="-an-import"), "m5-kept-import": meta("s3-cccc", last=early, proj="-its-own")}.items():
+        write_parquet(f"{root}/parts/{m}/meta/sessions.parquet", META_COLS, [x], types={"n_rows": "BIGINT", "months": "VARCHAR[]", **{k: "BIGINT" for k in META_COLS[11:]}})
     con = duckdb.connect()
     Parts(root).index(con, log=lambda s: None)
     fts.build(root, con, log=lambda s: None)
@@ -167,9 +173,9 @@ def test_native_engine_matches_the_core(hub, monkeypatch):
     cases = [["hub"], ["hub", "--limit", "2"], ["hub", "shared"], ['"hub shared"'], ["ภาษาไทย"], ["rg", "--with", "tools"], ["rg", "--with", "self"],
              ["hub", "--with", "all"], ["hub", "--since", "2026-10-01"], ["hub", "--since", "30d"], ["hub", "--until", "2026-10-22"],
              ["hub", "--horizon", "7d"], ["hub", "--role", "user"], ["hub", "--session", "s1-"], ["chunk", "long"],
-             ["nothingmatchesthis"], ["hub", "--repo", "relic5"], ["hub", "--since", "bogus"], ["hub", "--limit", "0"]]
+             ["nothingmatchesthis"], ["hub", "--repo", "relic5"], ["hub", "--since", "bogus"], ["hub", "--limit", "0"], ["done_now"]]
     assert subprocess.run([RS, "--version"], capture_output=True, text=True).stdout.endswith(" (engine rs)\n")
-    native_answered = 0
+    native_answered, repo = 0, {}
     for c in cases:
         rs = subprocess.run([RS, "search", *c, "--json"], env=env, capture_output=True, text=True, timeout=120)
         py = subprocess.run([RS, "search", *c, "--json"], env=env | {"RELIC5_LOCAL_ENGINE": "py"}, capture_output=True, text=True, timeout=120)
@@ -180,7 +186,9 @@ def test_native_engine_matches_the_core(hub, monkeypatch):
         pyc = subprocess.run([sys.executable, "-m", "relic5.cli", "search", *c, "--json"], env=env, capture_output=True, text=True, timeout=120)
         assert (rs.returncode, rs.stdout) == (pyc.returncode, pyc.stdout), c
         native_answered += rs.returncode == 0 and "--repo" not in c
+        repo |= {h["session_uuid"]: h["repo_key"] for h in (json.loads(rs.stdout)["hits"] if rs.returncode == 0 else [])}
     assert native_answered >= 14
+    assert repo == {"s1-aaaa": meta("s1-aaaa")["proj"], "s2-bbbb": "-went-on", "s3-cccc": "-its-own"}
     # the text view too
     rs = subprocess.run([RS, "search", "hub"], env=env, capture_output=True, text=True)
     py = subprocess.run([sys.executable, "-m", "relic5.cli", "search", "hub"], env=env, capture_output=True, text=True)

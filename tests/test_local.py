@@ -13,6 +13,7 @@ from relic5.parts import Parts
 
 H = {"Authorization": "Bearer tok-m5"}
 DEAD = "http://127.0.0.1:9"   # nothing listens on the discard port
+HUB = "http://hub-box.example.ts.net:8795"   # on another machine: a name that none of ours has (the tests run on m6 too)
 
 
 @pytest.fixture
@@ -291,14 +292,14 @@ def test_hub_elsewhere_rule(tmp_path, monkeypatch):
     monkeypatch.setenv("RELIC5_MACHINE", "m5")
     monkeypatch.delenv("RELIC5_URL", raising=False)
     assert not local.hub_elsewhere()   # no file
-    for line, want in [("http://m6.example.ts.net:8795", True), ("https://M6.example.ts.net:8796/", True), ("m6:8795", True),
+    for line, want in [(HUB, True), ("https://Hub-Box.example.ts.net:8796/", True), ("hub-box:8795", True),
                        ("http://127.0.0.1:8795", False), ("http://localhost:8795", False), ("http://[::1]:8795", False),
                        ("http://m5.example.ts.net:8795", False), ("http://M5:8795", False), ("", False),
                        (f"http://{os.uname().nodename}:8795", False)]:
         f.write_text(line + "\n")
         assert local.hub_elsewhere() is want, line
-    f.write_text("http://m6.example.ts.net:8795\n")
-    monkeypatch.setenv("RELIC5_URL", "http://m6.example.ts.net:8795")
+    f.write_text(HUB + "\n")
+    monkeypatch.setenv("RELIC5_URL", HUB)
     assert not local.hub_elsewhere()
 
 
@@ -309,12 +310,12 @@ def elsewhere(built, tmp_path, monkeypatch):
     for k in ("RELIC5_URL", "RELIC5_LOCAL", "RELIC5_HUB"):
         monkeypatch.delenv(k, raising=False)
     f = tmp_path / "hub-url"
-    f.write_text("http://m6.example.ts.net:8795\n")
+    f.write_text(HUB + "\n")
     monkeypatch.setenv("RELIC5_HUB_URL_FILE", str(f))
     monkeypatch.setenv("RELIC5_MACHINE", "m5")
     monkeypatch.setenv("RELIC5_ROOT", built)
     monkeypatch.setenv("RELIC5_TOKEN_FILE", str(tmp_path / "token"))
-    monkeypatch.setattr(rcli, "URL", "http://m6.example.ts.net:8795")
+    monkeypatch.setattr(rcli, "URL", HUB)
     return rcli
 
 
@@ -334,8 +335,8 @@ def test_hub_first_when_the_hub_is_elsewhere(elsewhere, built, monkeypatch, caps
     monkeypatch.setattr(local.Reader, "get", lambda *a, **k: pytest.fail("read the store"))
     assert not local.local_first("/api/search")
     assert rcli.call("/api/search", {"q": "hub"}) == {"hits": ["hub"]}
-    assert asked == ["http://m6.example.ts.net:8795/api/search?q=hub"]
-    assert rcli.MODE == {"used": "hub", "why": "the default hub answered", "url": "http://m6.example.ts.net:8795"}
+    assert asked == [HUB + "/api/search?q=hub"]
+    assert rcli.MODE == {"used": "hub", "why": "the default hub answered", "url": HUB}
     assert capsys.readouterr().err == ""
     monkeypatch.undo()
 
@@ -350,7 +351,7 @@ def test_the_store_answers_and_says_so_when_that_hub_is_down(elsewhere, built, m
     assert r["hits"] and rcli.MODE["used"] == "local"
     err = capsys.readouterr().err
     assert err.startswith(f"relic5: answered from this machine's store {built}, newest row 2026-")
-    assert err.rstrip().endswith(": hub unreachable (http://m6.example.ts.net:8795)") and err.count("\n") == 1
+    assert err.rstrip().endswith(f": hub unreachable ({HUB})") and err.count("\n") == 1
 
 
 def test_a_refusal_is_per_request_and_names_the_token_line(elsewhere, built, monkeypatch, capsys):
@@ -368,7 +369,7 @@ def test_a_refusal_is_per_request_and_names_the_token_line(elsewhere, built, mon
     st = rcli.call("/api/status", {})
     assert rcli.MODE["used"] == "local" and "layout" in st
     err = capsys.readouterr().err
-    assert "the hub refused this machine (401)" in err and "`http://m6.example.ts.net:8795 <token>`" in err
+    assert "the hub refused this machine (401)" in err and f"`{HUB} <token>`" in err
     assert os.environ["RELIC5_TOKEN_FILE"] in err
     assert rcli.call("/api/search", {"q": "hub"}) == {"hits": ["hub"]} and rcli.MODE["used"] == "hub"
     assert capsys.readouterr().err == ""

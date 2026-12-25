@@ -124,10 +124,39 @@ def test_a_machine_with_the_file_beats_one_that_deleted_it(root):
     assert rows["s1-aaaa"]["machine"] == "m5"                              # m5's meta has no such column: it has the file
     assert (rows["both-gone"]["machine"], rows["both-gone"]["n_rows"]) == ("bbb", 7)      # rows over none
     assert rows["only-left"]["machine"] == "aaa"
-    assert rows["s2-bbbb"]["machine"] == "bbb"                             # two with a file: the first by name, as before
+    assert rows["s2-bbbb"]["machine"] == "bbb"                             # two with a file: it goes on longer than m5's
     assert (rows["imported"]["machine"], rows["imported"]["n_rows"]) == ("old-import", 80)        # its messages are there only
     assert rows["imported-too"]["machine"] == "aaa"                        # a real machine that has read it over an import
     assert len(rows) == 7
+
+
+def test_the_copy_that_goes_furthest_is_the_session(root):
+    """#470: a session that moved from aaa to zzz and went on there was listed with the end, the events and the home of the
+    copy on aaa, because the first machine by name won. The name decides between equal copies only; the rules before it stay."""
+    import duckdb
+    from conftest import META_COLS, meta, write_parquet
+    from relic5.query import Relic5
+    cols = META_COLS + ["copies"]
+    types = {k: "BIGINT" for k in ("n_rows", "copies", *META_COLS[11:])} | {"months": "VARCHAR[]"}
+    old, new = "2026-10-10T09:00:00.000Z", "2026-10-20T09:00:00.000Z"
+    row = lambda sid, last, n_rows=10, copies=1, **more: {**meta(sid, first="2026-10-09T09:00:00.000Z", last=last, **more), "n_rows": n_rows, "copies": copies}
+    for machine, rows in {
+        "aaa": [row("went-on", old, 5, proj="-old"), row("came-back", new, 9), row("equal", old), row("more-rows", old, 10), row("no-end", None, 99),
+                row("main-here", old), row("imported", old), row("file-here", old), row("listed", old)],
+        "zzz": [row("went-on", new, 9, proj="-new"), row("came-back", old, 5), row("equal", old), row("more-rows", old, 12), row("no-end", old),
+                row("main-here", new, 99, tier="subagent", parent="s1-aaaa"), row("file-here", new, 99, copies=0)],
+        "old-import": [row("imported", new, 99)],
+        "zzz-kept-import": [row("listed", new, 9)],                        # zzz's own row, no import (skiplist.py)
+    }.items():
+        write_parquet(f"{root}/parts/{machine}/meta/sessions.parquet", cols, rows, types=types)
+    r = Relic5(root, duckdb.connect())
+    home = {x["sid"]: x["machine"] for x in r._rows(f"SELECT sid, machine FROM {r._meta()}")}
+    assert {k: v for k, v in home.items() if v != "m5"} == {
+        "went-on": "zzz", "came-back": "aaa", "equal": "aaa", "more-rows": "zzz", "no-end": "zzz",
+        "main-here": "aaa", "imported": "aaa", "file-here": "aaa", "listed": "zzz-kept-import"}
+    late = {x["uuid"]: x for x in r.sessions(since="2026-10-15")["sessions"]}      # by the old copy's end it was not even in the window
+    assert "equal" not in late and [late["went-on"][k] for k in ("home", "endedAt", "events", "repo")] == ["zzz", new, 9, "-new"]
+    assert (r.session("went-on")["home"], r._repos(["went-on"])) == ("zzz", {"went-on": "-new"})
 
 
 def test_repair_meta_fills_an_imports_counters(root):

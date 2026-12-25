@@ -45,8 +45,7 @@ when that code path runs.
 | `RELIC5_TOKENS` | `relic5 serve` | `~/.config/relic5/tokens` | a 0600 file of `<machine> <token>` lines |
 | `RELIC5_DOORS` | `relic5 serve` | `open` | `token` when other people use the machine or the tailnet: nobody comes in without a token or a passkey |
 
-Fleet-specific on purpose, and safe to ignore: `deploy/hub-switch/` (moving the owner's hub between two of his
-machines), `deploy/launchd/`, `embed/hindsight-*`, `bin/relic5-month-recap`,
+Fleet-specific on purpose, and safe to ignore: `attic/` (retired scripts, docs/RETIRED.md), `deploy/launchd/`, `embed/hindsight-*`, `bin/relic5-month-recap`,
 `bin/relic5-discord-export`, and `relic5 import relic3` (an older system's data).
 
 ## Who gets in without a token
@@ -86,7 +85,7 @@ just mirror-stop mini
   begins and sent last, so the mirror never points at a generation it does not hold, even when the hub builds a new
   one during the copy. A sync taken while a hub job is running says so; run it
   again when the job ends.
-- **Not copied:** `app/` (the mirror's code checkout, `~/relic5/app`), `logs/`, `switch/`, `backups/`. The mirror
+- **Not copied:** `app/` (the mirror's code checkout, `~/relic5/app`), `fetch/`, `logs/`, `switch/`, `backups/`. The mirror
   makes no backups and no offsite copies. It is rebuilt by running `mirror-sync` again.
 - **Code version.** `mirror-serve` reads the version the hub runs (`/api/status`), checks out that release tag (made by `.github/workflows/release.yml` when a bump lands; it never replaces a tag) on the
   mirror and runs `uv sync --no-dev --frozen`. Pass a commit as the second word (`just mirror-serve mini <commit>`) when the hub runs an unreleased commit.
