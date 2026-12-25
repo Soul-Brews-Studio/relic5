@@ -38,7 +38,31 @@ It needs four programs in `~/.local/bin`:
   `bin/relic5-push` is a script, copy it.
 - `relic5`: `just cli` in a relic5 checkout on the new machine (docs/CLI.md, "Install").
 
-Then, on the new machine:
+Two files decide what goes out. Write both before the first import, because nothing fails without them:
+
+```sh
+mkdir -p ~/.arra ~/.relic-scan
+cat > ~/.arra/relic.toml <<'EOF'
+[extract.streams.thinking]
+enabled = true
+
+[extract.streams.tools]
+enabled = true
+EOF
+echo '{"exclude": ["/from-old-laptop/"]}' > ~/.relic-scan/_config.json
+```
+
+- `~/.arra/relic.toml`: without it `relic-extract` cuts the text alone. The sync check still says OK, because what was not
+  cut is not missed. `relic-extract config` shows what is in effect. Turned on later, the next import sends the old months of
+  that stream too. Of the tools only the calls go out; `kinds = ["call", "result"]` below `[extract.streams.tools]` adds
+  the results.
+- `~/.relic-scan/_config.json`: `relic-scan` reads every agent home (`.claude`, `.codex`, ...) it finds below `~`, also in a
+  folder copied from another computer, and those sessions are filed under the new machine. `exclude` skips a path that holds
+  one of these texts. Write the folder's name between slashes, not `~/...`: a `~` is not expanded. `relic-scan scan` lists the
+  homes and reads none into the index; it does not read this file, so try a text with `relic-scan scan --exclude /from-old-laptop/`.
+  No such folder: leave the file out. What an index has already read stays in it, so this must be there before the first import.
+
+Then:
 
 ```sh
 mkdir -p ~/.config/relic5
@@ -55,6 +79,23 @@ Without `RELIC5_NEW_MACHINE=1` the push of a name the hub has never seen is refu
 hand took the computer's own name and opened a second folder beside the real one. From the second time on it is just
 `relic5 import`. Outside the owner's tailnet the machine also needs a token: `relic5 token new mini` on the hub makes it,
 and on the machine it is the line `http://your-hub:8795 <token>` in `~/.config/relic5/token` (mode 0600; docs/CLI.md).
+
+After the first import run `relic5 doctor` there. It warns when a stream is off in that machine's settings, and names the
+homes its history came from that are not directly below `~` (under "cannot tell": it may be a copy, or a project's own
+`.claude`). Without `relic-extract` on that machine it says nothing about streams. Run anywhere else, it warns of a machine that
+has text on the hub and no row of the other two; one that only has no thinking is no problem.
+
+A stream that is off on purpose is said once, on the hub, and then no doctor asks for it:
+
+```sh
+relic5 streams-off mini:thinking mini:tools
+relic5 streams-off
+relic5 streams-off --not mini:tools
+```
+
+The first marks two streams, the second lists the marks, and the third takes one away. Like the occasional machines below it
+is kept in the hub's `~/.config/relic5/hub.json` (`{"streams-off": ["mini:thinking", "mini:tools"]}`). It only quiets the
+doctor: what is sent is decided on the machine.
 
 ## One that comes and goes
 
@@ -114,8 +155,8 @@ The two `index` commands build the months and the vectors again without it (with
 meaning), and the last line says that nothing misses its parts.
 
 Before step 2, check that the successor holds its rows. Step 3 keeps its seals in `index/_seals/retired.json` and takes
-the occasional mark away; a machine that never sealed a month says "no seal records" there, then it is
-`relic5 occasional --not old`. Then add one row to the ledger in docs/RETIRED.md.
+the occasional mark and the streams-off marks away; a machine that never sealed a month says "no seal records" there, then
+it is `relic5 occasional --not old` (and `relic5 streams-off --not old:<stream>`). Then add one row to the ledger in docs/RETIRED.md.
 
 The way back: move the same files back, then both `relic5 index` commands. A push from a retired machine is refused like
 that of a new one.

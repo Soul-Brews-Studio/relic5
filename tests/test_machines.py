@@ -195,6 +195,28 @@ def test_the_command_marks_and_unmarks(root, cfg, capsys, monkeypatch):
     assert code == 0 and out.startswith("occasional: mba ") and "no machine mba (any more): relic5 occasional --not mba" in err
 
 
+def test_streams_off_on_purpose(root, cfg, capsys, monkeypatch):
+    """#467: said once on the hub, and /api/status hands it to every doctor."""
+    monkeypatch.setenv("RELIC5_ROOT", root)
+    machines.mark(["mba"])
+    assert "streams_off" not in status(root, now=NOW)["freshness"]["machines"]["mba"]
+    assert run(capsys, "streams-off", "mba:tools", "mba:thinking")[:2] == (0, f"streams-off: mba:thinking, mba:tools  ({cfg})")
+    assert json.loads(cfg.read_text()) == {"occasional": ["mba"], "streams-off": ["mba:thinking", "mba:tools"]}   # the other setting stays
+    f = status(root, now=NOW)["freshness"]["machines"]
+    assert f["mba"]["streams_off"] == ["thinking", "tools"] and "streams_off" not in f["m5"]
+    for wrong in ("mba", "mba:tool", "tools"):
+        assert run(capsys, "streams-off", wrong)[0] == 2
+    code, _, err = run(capsys, "streams-off", "mbaa:tools")
+    assert code == 2 and "no machine mbaa; it has m5, mba" in err
+    assert run(capsys, "streams-off", "--not", "mba:tools")[1].startswith("streams-off: mba:thinking ")
+    os.makedirs(os.path.join(root, "index/_seals"), exist_ok=True)   # and a retired machine takes its marks along
+    json.dump({"mba": {"2026-09": {"sealed_keys": "k", "sealed_rows": 1, "sealed_at": None, "resealed": 0, "held": {}, "recorded_at": "x"}}},
+              open(os.path.join(root, "index/_seals/seals.json"), "w"))
+    machines.mark(["m5:tools"], key="streams-off")
+    assert run(capsys, "seals", "--root", root, "--retire", "mba", "--succeeded-by", "m5")[0] == 0
+    assert (machines.streams_off(), machines.occasional()) == (["m5:tools"], [])
+
+
 def test_the_command_is_the_hubs(root, cfg, capsys, monkeypatch, tmp_path):
     """On a machine that asks another one's hub the setting would go into a file no hub reads."""
     url = tmp_path / "hub-url"
