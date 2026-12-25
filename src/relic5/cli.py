@@ -8,6 +8,8 @@
   relic5 seals --retire <machine> --succeeded-by S [--why W]   on the hub: a machine moved to the attic (docs/RETIRED.md)
   relic5 occasional [--not] [machine ...]    on the hub: the machines that come and go. One that has not pushed for a week is
                                   "away", never a problem; no name: list them (docs/MACHINES.md)
+  relic5 streams-off [--not] [machine:stream ...]   on the hub: a stream (text, thinking, tools) that a machine leaves out on
+                                  purpose, so `relic5 doctor` does not ask for it; none: list them (docs/MACHINES.md)
   relic5 seal-day [YYYY-MM]                  on the hub: reconcile closed months end to end (exit 1: one is blocked)
   relic5 archive [--dry-run | --apply] [YYYY-MM ...]   this machine: what of ~/.claude/projects a sealed, reconciled month
                                   would move to ~/.relic5-archive (dry run by default; --apply only once opted in, docs/ARCHIVE.md)
@@ -74,7 +76,7 @@ No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic
 the hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
 Hub settings: RELIC5_ROOT (default ~/relic5), RELIC5_TOKENS (default ~/.config/relic5/tokens: `<machine> <token>` lines).
 """
-import json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
+import http.client, json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
 from typing import overload
 
 from .types_ import Json
@@ -892,9 +894,13 @@ def _main(argv: list[str] | None = None) -> None:
                 sys.exit(print(f"{m}: no seal records", file=sys.stderr) or 1)
             print(f"{m}: {n} sealed months moved to index/_seals/retired.json")
             from . import local, machines
-            if m in machines.occasional() and os.path.realpath(root) == os.path.realpath(local.root()):   # this hub's own store
-                machines.mark([m], on=False)
-                print(f"{m}: no longer marked as occasional")
+            if os.path.realpath(root) == os.path.realpath(local.root()):   # this hub's own store
+                if m in machines.occasional():
+                    machines.mark([m], on=False)
+                    print(f"{m}: no longer marked as occasional")
+                if off_ := [x for x in machines.streams_off() if x.split(":")[0] == m]:
+                    machines.mark(off_, on=False, key="streams-off")
+                    print(f"{m}: its streams-off marks are gone")
             sys.exit(0)
         vf = seals.verify(root) if "--verify" in rest else None
         for m, x in seals.summary(root)["machines"].items():
@@ -904,33 +910,35 @@ def _main(argv: list[str] | None = None) -> None:
             for p_ in vf["problems"]:
                 print("  " + p_)
             sys.exit(1 if vf["problems"] else 0)
-    elif cmd == "occasional":   # the hub's own setting (hub.json, #405): nothing changes on the machine it names
+    elif cmd in ("occasional", "streams-off"):   # the hub's own settings (hub.json, #405, #467): nothing changes on the machine they name
         import shlex
         from . import hubmem, local, machines
         from .parts import Parts
         if (r_ := _opt(rest, "--root")) is not None:
             os.environ["RELIC5_ROOT"] = r_
         off, names = "--not" in rest, [a for a in rest if a != "--not"]
-        if off and not names or any(a.startswith("-") for a in names):
+        there = machines.streams_off() if off else []   # one written wrong by hand can still go
+        if off and not names or any(a.startswith("-") for a in names) or \
+                cmd == "streams-off" and any(a.partition(":")[2] not in machines.STREAMS and a not in there for a in names):
             sys.exit(print(f"usage: {USAGE[cmd]}", file=sys.stderr) or EXIT_USAGE)
         named = os.environ.get("RELIC5_URL")
         if (local.elsewhere(named) if named else local.hub_elsewhere()) or not local.has_store():
             but = f" (RELIC5_URL says {named}; if that is this machine, put RELIC5_URL= before the command)" if named else ""
-            sys.exit(print(f"relic5 occasional: this is a setting of the hub, and the hub is not this machine: run it there{but}", file=sys.stderr) or EXIT_USAGE)
+            sys.exit(print(f"relic5 {cmd}: this is a setting of the hub, and the hub is not this machine: run it there{but}", file=sys.stderr) or EXIT_USAGE)
         here = [m for m in Parts(local.root()).machines() if not m.endswith("-import")]
-        if not off and (strange := [m for m in names if m not in here]):
-            sys.exit(print(f"relic5 occasional: the hub has no machine {', '.join(strange)}; it has {', '.join(here)}", file=sys.stderr) or EXIT_USAGE)
+        if not off and (strange := [m for a in names if (m := a.split(":")[0]) not in here]):
+            sys.exit(print(f"relic5 {cmd}: the hub has no machine {', '.join(strange)}; it has {', '.join(here)}", file=sys.stderr) or EXIT_USAGE)
         try:
-            before = machines.occasional(strict=True)   # a file that cannot be read is not "none"
-            have = machines.mark(names, on=not off) if names else before
+            before = (machines.occasional if cmd == "occasional" else machines.streams_off)(strict=True)   # a file that cannot be read is not "none"
+            have = machines.mark(names, on=not off, key=cmd) if names else before
         except (OSError, ValueError) as ex:
-            sys.exit(print(f"relic5 occasional: {ex}", file=sys.stderr) or EXIT_ERROR)
-        print(json.dumps({"occasional": have, "config": hubmem.CONFIG}) if as_json else
-              f"occasional: {', '.join(have) or 'none'}  ({hubmem.CONFIG})")
+            sys.exit(print(f"relic5 {cmd}: {ex}", file=sys.stderr) or EXIT_ERROR)
+        print(json.dumps({cmd: have, "config": hubmem.CONFIG}) if as_json else
+              f"{cmd}: {', '.join(have) or 'none'}  ({hubmem.CONFIG})")
         if off and (never := [m for m in names if m not in before]):
             print(f"{', '.join(never)}: not marked before either", file=sys.stderr)
-        if gone := [m for m in have if m not in here]:
-            print(f"the hub has no machine {', '.join(gone)} (any more): relic5 occasional --not {shlex.join(gone)}", file=sys.stderr)
+        if gone := [m for m in have if m.split(":")[0] not in here]:
+            print(f"the hub has no machine {', '.join(dict.fromkeys(m.split(':')[0] for m in gone))} (any more): relic5 {cmd} --not {shlex.join(gone)}", file=sys.stderr)
     elif cmd in ("archive", "unarchive"):   # this machine only, no hub (archive.py, #367)
         from . import archive
         sys.exit(archive.cli(cmd, rest))
@@ -948,7 +956,18 @@ def _main(argv: list[str] | None = None) -> None:
             if MODE.get("used") != "hub" or not (local.hub_elsewhere() and local.has_store()):
                 return None
             return {"root": local.root(), "newest_ts": local.newest(machine=doctor.this_machine()), "newest_all": local.newest()}
-        sys.exit(doctor.main(rest, lambda: call("/api/status", {}), store))
+
+        def homes() -> list[Json]:   # #467: asked of the hub that gave the status, and only a hint: no answer is no problem
+            if MODE.get("used") != "hub":
+                return []
+            tok = _client.token_for(URL)
+            try:
+                with urllib.request.urlopen(urllib.request.Request(URL.rstrip("/") + "/api/homes", headers={"Authorization": "Bearer " + tok} if tok else {}),
+                                            timeout=20) as r:
+                    return json.load(r).get("homes") or []
+            except (OSError, ValueError, http.client.HTTPException):   # the last: the hub went away in the middle of it
+                return []
+        sys.exit(doctor.main(rest, lambda: call("/api/status", {}), store, doctor.sending, homes))
     elif cmd == "status":
         r = call("/api/status", {})
         print(json.dumps({"mode": dict(MODE) | {"engine": "py"}, **r}, ensure_ascii=False, indent=1))   # the Python CLI: py only

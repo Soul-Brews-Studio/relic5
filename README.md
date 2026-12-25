@@ -236,7 +236,7 @@ Every message carries the folder it was written in (relic-scan's `src_path`), so
 or `backups` in that path.
 
 - `relic_homes` / `GET /api/homes`: every home per machine, with relic-scan's `user@host`, sessions, messages, first
-  and last.
+  and last. A session that two machines hold counts for both.
 - `home=` on `relic_search` and `relic_sessions` (and the Search page's "from" picker): a substring of the home,
   case-blind (`beta/.claude`, `.claude1`, `.claude-hello`). A message copied into several homes (a mirror, an
   export) is found from any of them; a hit shows its home and how many others hold it.

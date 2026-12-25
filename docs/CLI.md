@@ -22,6 +22,7 @@ embedder and the MCP server stay in Python, unchanged.
 | `skills [--since D] [--contains S] [--top N]`, `skills --sessions`, `skills --session <S>`, `skills --ai`, `skills --drift` | any machine, over the tailnet | Python core (`src/relic5/skills.py`, #299, #302): the skills a human typed (`/name`, Codex `$name`) in main-session prompts, once per session, relays and scheduled runs left out, checked against every indexed SKILL.md. Per skill: prompts, sessions, first/last, machines, launched (Skill tool calls), launched by an AI on its own, and months; per session; or one session's prompts. `--drift` (#374): the skills whose SKILL.md differs between machines, from a hash of each file's current config-layer sections (`src/relic5/skills_drift.py`): per skill its versions and which machines hold each; read-only; drift is per machine (a machine with two `~/.claude*` homes, or old plugin cache versions, is not drift when the others match; only the newest plugin version counts), `--machine M` lists the drifted skills M holds, compared with all machines; limits: frontmatter other than name/description and a swap of titled sections are not in the config layer, so copies differing only there hash the same; the web Skills page shows the same. `--ai`: the skills an AI launched with no human `/name` typed before them in that session, by skill, model and project. Hub: `/api/skills`; MCP `relic_skills` |
 | `duck-mem [8GB] [--no-save]`, `serve --duck-mem 8GB` | the hub, or Nat's tailnet | Python core (`src/relic5/hubmem.py`, #306): the hub's DuckDB memory cap (default 6GB). Read it, or set it on the running hub (DuckDB `SET memory_limit`, no restart), saved in `~/.config/relic5/hub.json` for the next start. A change needs a tokenless door (the hub itself or Nat's tailnet); `duck-mem SIZE` sends no token on purpose. Start order: `--duck-mem`, `RELIC5_DUCK_MEM`, hub.json, 6GB. Hub: `GET`/`POST /api/duck-mem`; MCP `relic_hub_memory` |
 | `occasional [--not] [machine ...]` | the hub | Python core (`src/relic5/machines.py`, #405): the machines that come and go, kept in `~/.config/relic5/hub.json`. One that has not pushed for a week is "away", never a problem (docs/MACHINES.md) |
+| `streams-off [--not] [machine:stream ...]` | the hub | Python core (`src/relic5/machines.py`, #467): the streams a machine leaves out on purpose, kept beside them. `relic5 doctor` does not ask for these (docs/MACHINES.md, "Add one") |
 | `embed`, `mcp`, `tui`, `eval`, `--help`, no arguments, an unknown command | Mac clients / anywhere | Python core |
 
 A command for the core replaces the Rust process (`exec`), so its output, exit code and signals are the core's own.
@@ -124,6 +125,8 @@ and `just web-dev` use it; copy it along when you copy one of them out of `bin/`
   still get the JSON 401.
 - **Token box**: paste one of the hub's tokens (`relic5 token new <name>` on the hub). The browser keeps it as an
   HttpOnly, SameSite=Strict cookie for 90 days (Secure on the https address). `GET /login?t=<token>` still works.
+  The form must come from that page: with no `Origin`, with `null` or with another site's it is refused (403). A browser
+  then gets the page again with the reason, a script the JSON error.
 - **Passkey**: once signed in, open Settings, Passkeys, "Add a passkey on this device" (Touch ID, a phone). From then on
   the sign-in page's "Sign in with passkey" button does it. Passkeys work only on the hub's https:// tailnet address
   (`tailscale serve`), never on `http://` or an IP.
@@ -235,7 +238,9 @@ you do run both, the relic5 block starts with `relic5:` so the two lists are not
 ## What needs you: `relic5 doctor`
 
 The Home page's "N things need you" list, in a terminal: one `GET /api/status`, the same checks as the page plus
-the hub's own warnings, each with the command that fixes it and where that command runs.
+the hub's own warnings, each with the command that fixes it and where that command runs. It also says what the page does not
+know: a machine that sends only text, or whose `relic-extract` has a stream off (`relic5 streams-off` when that is on purpose),
+and, for this machine, the homes its history came from that are not directly below `~` (`GET /api/homes`; docs/MACHINES.md).
 
 ```sh
 relic5 doctor          # the list; exit 1 when something needs you
