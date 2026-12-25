@@ -109,6 +109,12 @@ One rule set, `src/relic5/client.py`, mirrored in `cli/src/hub.rs`.
 
 `bin/relic5-mcp-headers` follows the same file: the bare token, or the line for `RELIC5_MCP_ORIGIN`, or no header.
 
+The shell scripts and the justfile ask the hub through **`bin/relic5-hub-get`** (#465): curl with this machine's token, by
+the rule above. The header goes in on stdin, since every account of a machine can read a command line in `ps`.
+`relic5-rule-check`, `relic5-offsite`, `relic5-mirror`, `relic5-backup`, `relic5-hub-to`, `just status` and `just web-dev`
+use it; copy it along when you copy one of them out of `bin/`. By hand: `bin/relic5-hub-get -fsS /api/status`. The feeder
+(Swift) and `relic5 eval` keep the same rule.
+
 ### Signing in from a browser
 
 - Opening the hub in a browser without a door shows a **sign-in page** (not a JSON error). Scripts, `/api/*` and `/mcp`

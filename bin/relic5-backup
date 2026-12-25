@@ -20,6 +20,8 @@ DEST="${RELIC5_BACKUP_DIR:-$("$(dirname "$0")/relic5-backup-volume")/white}" || 
 KEEP="${RELIC5_BACKUP_KEEP:-14}"            # newest snapshots kept; older ones are removed after a good run
 PARTS="${RELIC5_BACKUP_PARTS:-parts vectors resolve logs attic}"
 STATUS_URL="${RELIC5_BACKUP_STATUS_URL:-${RELIC5_HUB_URL:-$( [ -s "$URLFILE" ] && head -1 "$URLFILE" | tr -d ' \n')}/api/status}"
+GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks with this machine's token
+[ -x "$GET" ] || GET=$(command -v relic5-hub-get) || { echo "relic5-backup: relic5-hub-get is missing: put it beside this script (both are in relic5's bin/)" >&2; exit 2; }
 RSYNC=$(command -v /opt/homebrew/bin/rsync || command -v rsync)   # GNU rsync: --link-dest and --stats as below
 DRY=""
 [ "${1:-}" = "-n" ] && DRY="-n"
@@ -70,12 +72,8 @@ mkdir -p "$SNAP.partial/config"
 # Privacy by the directories (700), not by file modes: a changed mode would defeat --link-dest (every file copied).
 chmod 700 "$SNAP.partial"
 # What the hub counted when this was taken: the restore test rebuilds from the snapshot and must match these.
-# The hub may want a token on every request (RELIC5_DOORS=token, or another tailnet's owner): this hub's line of the token
-# file (`<origin> <token>`), else a bare token, as client.token_for picks it; read from the file, never echoed.
-TOKFILE="${RELIC5_TOKEN_FILE:-$HOME/.config/relic5/token}"
-origin=$(printf '%s' "$STATUS_URL" | sed -E 's#^(https?://[^/]+).*#\1#')
-tok=$( [ -r "$TOKFILE" ] && awk -v o="$origin" '/^[[:space:]]*(#|$)/{next} NF>=2 && $1==o {print $2; f=1; exit} NF==1 && !b {b=$1} END{if(!f && b) print b}' "$TOKFILE")
-[ -z "$DRY" ] && { curl -fsS -m 30 ${tok:+-H "Authorization: Bearer $tok"} "$STATUS_URL" > "$SNAP.partial/hub-status.json" || { echo "no hub status saved" >&2; rc=1; }; }
+# The hub may want a token on every request (RELIC5_DOORS=token, or another tailnet's owner): relic5-hub-get sends this hub's.
+[ -z "$DRY" ] && { "$GET" -fsS -m 30 "$STATUS_URL" > "$SNAP.partial/hub-status.json" || { echo "no hub status saved" >&2; rc=1; }; }
 
 if [ -n "$DRY" ]; then rm -rf "$SNAP.partial"; echo "dry run: nothing kept"; exit $rc; fi
 if [ $rc -ne 0 ]; then

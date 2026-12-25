@@ -26,6 +26,9 @@ until the app has worked for a day, then that job is unloaded (asked first).
 
 ## What the panel shows (all from the hub, no local guesses)
 
+It asks with this Mac's token for that hub (`~/.config/relic5/token`, the rule of docs/CLI.md "Hub address and tokens"),
+so it works with closed doors too; a refusal names the line that is missing.
+
 - This machine's row of `relic_status` freshness: newest row, behind now, last push, and the last SYNC line (OK / MISMATCH).
 - The hub's warnings (none / disk / version / sync).
 - The last 5 jobs of this machine from `/api/log` (push, index, embed), with rc.

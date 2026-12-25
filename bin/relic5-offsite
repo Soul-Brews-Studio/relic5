@@ -19,6 +19,7 @@ EP="${RELIC5_S3_ENDPOINT:-http://black.follow-rankine.ts.net:9200}"
 REGION="${RELIC5_S3_REGION:-black-ssd-rustfs}"
 DIRS="${RELIC5_OFFSITE_DIRS:-parts vectors resolve logs attic}"
 STATUS_URL="${RELIC5_HUB_URL:-http://127.0.0.1:8795}/api/status"
+GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks with this machine's token
 DRY=""
 [ "${1:-}" = "-n" ] && DRY="--dryrun"
 [ -r "$KEY" ] || { echo "no key at $KEY" >&2; exit 2; }
@@ -36,13 +37,16 @@ for d in $DIRS; do
   out=$(aws --endpoint-url "$EP" --region "$REGION" s3 sync $DRY --only-show-errors --no-progress "$ROOT/$d/" "s3://$BUCKET/$d/" 2>&1) \
     || { echo "$d: $out" | tail -3 >&2; rc=1; }
 done
-curl -fsS -H "Host: 127.0.0.1" "$STATUS_URL" > "${TMPDIR:-/tmp}/relic5-hub-status.$$" 2>/dev/null \
-  && aws --endpoint-url "$EP" --region "$REGION" s3 cp $DRY --only-show-errors "${TMPDIR:-/tmp}/relic5-hub-status.$$" "s3://$BUCKET/hub-status.json" || true
+# The data is what counts: without the counts the copy is still a good one, but it says so, here and in the job.
+old=""
+"$GET" -fsS -m 60 -H "Host: 127.0.0.1" "$STATUS_URL" > "${TMPDIR:-/tmp}/relic5-hub-status.$$" \
+  && aws --endpoint-url "$EP" --region "$REGION" s3 cp $DRY --only-show-errors "${TMPDIR:-/tmp}/relic5-hub-status.$$" "s3://$BUCKET/hub-status.json" \
+  || { old=", hub-status.json NOT renewed"; echo "hub-status.json not renewed: the one in the bucket is older than this copy" >&2; }
 rm -f "${TMPDIR:-/tmp}/relic5-hub-status.$$"
 bytes=$(du -sb $(for d in $DIRS; do [ -d "$ROOT/$d" ] && printf '%s ' "$ROOT/$d"; done) 2>/dev/null | awk '{t+=$1} END {print t+0}')
 secs=$(( $(date +%s) - t0 ))
 if [ $rc -eq 0 ]; then
-  jobev done "\"rc\": 0, \"done\": $bytes, \"unit\": \"bytes\", \"message\": \"s3://$BUCKET on black: $(( bytes / 1000000 )) MB in sync, ${secs}s\""
+  jobev done "\"rc\": 0, \"done\": $bytes, \"unit\": \"bytes\", \"message\": \"s3://$BUCKET on black: $(( bytes / 1000000 )) MB in sync, ${secs}s$old\""
 else
   jobev error "\"rc\": $rc"
 fi

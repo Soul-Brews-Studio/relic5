@@ -37,9 +37,9 @@ logs:
 index:
     if [ "$(uname)" = Linux ]; then docker compose run --rm index; else uv run relic5 index; fi
 
-# what the hub says about itself, from this machine
+# what the hub says about itself, from this machine (bin/relic5-hub-get: which hub, and this machine's token for it)
 status:
-    curl -s "${RELIC5_URL:-http://m5.follow-rankine.ts.net:8795}/api/status" | python3 -m json.tool | head -60
+    s=$(bin/relic5-hub-get -fsS -m 60 /api/status) && printf '%s' "$s" | python3 -m json.tool | head -60
 
 # push this machine's parts (Mac native; white uses RELIC5_HUB=local)
 push:

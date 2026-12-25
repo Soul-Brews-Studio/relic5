@@ -60,7 +60,8 @@ Loopback does not say which account is calling, and the tailnet names the login 
 person at it. With the doors closed:
 
 - Every machine needs a token, the hub's own included. On the hub: `relic5 token new <name>`; on the machine: a line
-  `<hub url> <token>` in `~/.config/relic5/token` (0600).
+  `<hub url> <token>` in `~/.config/relic5/token` (0600). `bin/relic5-offsite` and `bin/relic5-mirror` ask the hub on its
+  own loopback, so the hub needs a line for `http://127.0.0.1:8795` too, and so does a mirror with closed doors.
 - A browser signs in once with a token, then adds a passkey (Settings, Passkeys).
 - Tokens, OAuth clients and the memory limit are changed on the hub's command line only (`relic5 token …`): their pages
   refuse a caller who came in with a token or a passkey.
@@ -92,7 +93,8 @@ just mirror-stop mini
 - **Who gets in.** The mirror opens loopback and its own tailnet address. The tokenless doors are the mirror's own:
   its loopback and the tailnet nodes of the mirror's own login. Every other machine needs a token made on the
   mirror, including the hub when it is shared in from another tailnet. `mirror-sync` copies no tokens (they live
-  outside the store), and `mirror-status` asks each hub on its own loopback, so it needs none.
+  outside the store). `mirror-status` asks each hub on its own loopback, with the token that machine's own token file has
+  for `http://127.0.0.1:8795`: none is needed while the doors are open, and none goes from one machine to the other.
   To let the hub's own tokens work on the mirror, start it with
   `RELIC5_MIRROR_TOKENS=<folder with the hub's tokens.json> just mirror-serve mini`: the token files are copied
   (0600, never shown) and the mirror reads them.
@@ -117,12 +119,12 @@ just hub-switch you@new-hub apply    # write both files; the old ones are kept a
 ```
 
 It refuses to apply while the new hub does not answer, holds no `parts/<this machine>`, or turns this machine away.
-The token file is not touched: when the new hub holds the old one's tokens, a bare token keeps working, and a line
-`<old hub url> <token>` needs a second line with the new address first. Run it on every machine that pushes; on the new
-hub itself `hub-ssh` becomes `local`.
+When the new hub holds the old one's tokens, a bare token keeps working, and a line `<old hub url> <token>` needs a second
+line with the new address first. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`.
 
-A session that is open keeps the old address until it reconnects (`/mcp`). A bare token goes to the hub in `hub-url` only,
-so after the switch such a session gets a 401 from the old hub: give the old address a line of its own too, before `apply`.
+A session that is open keeps the old address until it reconnects (`/mcp`), and a bare token goes to the hub in `hub-url`
+only. So `apply` also adds the line `<old hub url> <the bare token>` to the token file, unless the old address has one
+(2026-12-25: without it every open session got a 401 from the old hub). The dry run says when it would.
 
 ## Not done yet
 

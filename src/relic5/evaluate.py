@@ -12,12 +12,23 @@ class Row(TypedDict):
     rank: int | None
 
 
+def ask(url: str, body: Json | None = None) -> Json:
+    """The hub's answer, asked with this machine's token for that hub (client.py): one with closed doors wants it (#465).
+    The token is left out when an answer sends us on to another address."""
+    from . import client
+    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={"X-Relic5-Client": "eval"}
+                                 | ({"Content-Type": "application/json"} if body is not None else {}))
+    if tok := client.token_for(url):
+        req.add_unredirected_header("Authorization", "Bearer " + tok)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        res: Json = json.load(r)
+    return res
+
+
 def _post(url: str, q: str, vector: list[float], limit: int, hybrid: bool = False) -> list[Json]:
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "relic_search", "arguments": {
         "query": q, "semantic": True, "vector": vector, "limit": limit, **({"hybrid": True} if hybrid else {})}}}
-    req = urllib.request.Request(f"{url}/mcp", data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "X-Relic5-Client": "eval"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        res = json.load(r)["result"]
+    res = ask(f"{url}/mcp", body)["result"]
     if res.get("isError"):
         raise SystemExit(res["content"][0]["text"])
     hits: list[Json] = json.loads(res["content"][0]["text"])["hits"]
@@ -40,8 +51,7 @@ def run(path: str, semantic: bool = False, url: str | None = None, limit: int = 
             hits = _post(url, item["q"], vecs[item["q"]], limit, hybrid)
         else:
             p = {"q": item["q"], "limit": limit, "horizon": "archive"}
-            with urllib.request.urlopen(urllib.request.Request(f"{url}/api/search?{urllib.parse.urlencode(p)}", headers={"X-Relic5-Client": "eval"}), timeout=120) as r:
-                hits = json.load(r)["hits"]
+            hits = ask(f"{url}/api/search?{urllib.parse.urlencode(p)}")["hits"]
         got = [h["session_uuid"] for h in hits]
         want = {spec["sessions"][w] for w in item["want"]}
         rank = next((i + 1 for i, s in enumerate(got) if s in want), None)

@@ -122,6 +122,33 @@ final class FeederCoreTests: XCTestCase {
         XCTAssertEqual(s.othersLine("m5"), "attic no push for 30 d · box MISMATCH 02:26 · mba away 13 d · white check stale")
     }
 
+    /// A home folder with these two files in ~/.config/relic5.
+    private func files(token: String, hubURL: String?, env: [String: String] = [:]) throws -> HubFiles {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let conf = home.appendingPathComponent(".config/relic5")
+        try FileManager.default.createDirectory(at: conf, withIntermediateDirectories: true)
+        try token.write(to: conf.appendingPathComponent("token"), atomically: true, encoding: .utf8)
+        try hubURL?.write(to: conf.appendingPathComponent("hub-url"), atomically: true, encoding: .utf8)
+        addTeardownBlock { try? FileManager.default.removeItem(at: home) }
+        return HubFiles(env: env, home: home)
+    }
+
+    func testATokenGoesOnlyToItsOwnHub() throws {   // the same cases as tests/test_hub_get.py
+        let f = try files(token: "# c\n\nbare-1\nbare-2\nhttp://127.0.0.1:8799 local-2\nhttps://Relic5.example/ tunnel-3\n", hubURL: " http://Hub.example:8795/ \n")
+        XCTAssertEqual(f.token(for: "http://hub.example:8795/api/x?q=1"), "bare-1")
+        XCTAssertEqual(f.token(for: "http://127.0.0.1:8799"), "local-2")
+        XCTAssertEqual(f.token(for: "https://relic5.example:443/mcp"), "tunnel-3")
+        for other in ["https://hub.example:8795", "http://hub.example", "http://hub.example.evil:8795", "http://hub.example:8795@evil:1", "hub.example:8795", ""] {
+            XCTAssertNil(f.token(for: other), other)
+        }
+        XCTAssertNil(try files(token: "bare-1\n", hubURL: nil).token(for: "http://hub.example:8795"))   // no hub set: a bare token is nobody's
+    }
+
+    func testARefusalSaysWhichLineIsMissing() {
+        XCTAssertEqual(HubError.http(401, "put it there").localizedDescription, "it answered 401: put it there")
+        XCTAssertEqual(HubError.http(500, "").localizedDescription, "it answered 500")
+    }
+
     // relic-scan ops --json (relic4-scan src/ops.rs chain_view), a pass in its push stage
     static let running = #"{"at":"x","chain":{"state":"running","machine":"m5","started":"2026-10-24 15:18:15","ended":null,"stages":[{"name":"scan","state":"done","secs":147.3,"typical_s":140.0,"detail":"scan 98.6s"},{"name":"extract","state":"done","secs":14.2,"typical_s":14.2,"detail":null},{"name":"push to the hub","state":"running","secs":null,"typical_s":16.0,"detail":null},{"name":"hub index + embed","state":"waiting","secs":null,"typical_s":null,"detail":null},{"name":"sync check","state":"waiting","secs":null,"typical_s":null,"detail":null}],"sync":null,"elapsed_s":180,"typical_total_s":300.0,"eta_s":120.0}}"#
     static let idle = #"{"chain":{"state":"idle","machine":"m5","stages":[],"sync":"SYNC OK  text|1075420","elapsed_s":null,"typical_total_s":299.0,"eta_s":null,"took_s":285,"next_in_s":217}}"#

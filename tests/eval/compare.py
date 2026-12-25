@@ -3,30 +3,26 @@
 A query passes when a top-10 hit is from a wanted session; precision@10 = top-10 hits from wanted sessions / 10.
 relic5's semantic/hybrid time includes the client-side query encoding (MPS). One JSON line per run goes to
 tests/eval/runs/compare.jsonl (gitignored)."""
-import json, os, statistics, subprocess, sys, time, urllib.parse, urllib.request
+import json, os, statistics, subprocess, sys, time, urllib.parse
 
-R5 = os.environ.get("RELIC5_URL", "http://white.follow-rankine.ts.net:8795")
+from relic5.evaluate import ask
+
+R5 = os.environ.get("RELIC5_URL", "http://white.follow-rankine.ts.net:8795").rstrip("/")
 R4 = os.environ.get("RELIC4_URL", "http://127.0.0.1:8791")
 BUN, R3 = os.path.expanduser("~/.bun/bin/bun"), "/opt/Code/github.com/Soul-Brews-Studio/agent-relic-v3/src/cli.ts"
 
 
-def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"X-Relic5-Client": "eval"}), timeout=120) as r:
-        return json.load(r)
-
-
 def r5(q, mode, vec=None):
     if mode == "keyword":
-        return [h["session_uuid"] for h in get(f"{R5}/api/search?" + urllib.parse.urlencode({"q": q, "limit": 10, "horizon": "archive"}))["hits"]]
+        return [h["session_uuid"] for h in ask(f"{R5}/api/search?" + urllib.parse.urlencode({"q": q, "limit": 10, "horizon": "archive"}))["hits"]]
     args = {"query": q, "semantic": True, "vector": vec, "limit": 10, **({"hybrid": True} if mode == "hybrid" else {})}
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "relic_search", "arguments": args}}
-    req = urllib.request.Request(f"{R5}/mcp", data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "X-Relic5-Client": "eval"})
-    res = json.load(urllib.request.urlopen(req, timeout=120))["result"]
+    res = ask(f"{R5}/mcp", body)["result"]
     return [h["session_uuid"] for h in json.loads(res["content"][0]["text"])["hits"]]
 
 
 def r4(q, mode):
-    d = get(f"{R4}/api/search?" + urllib.parse.urlencode({"q": q, "n": 10, "mode": mode}))
+    d = ask(f"{R4}/api/search?" + urllib.parse.urlencode({"q": q, "n": 10, "mode": mode}))
     return [h.get("sid") for h in d.get(mode, [])]
 
 

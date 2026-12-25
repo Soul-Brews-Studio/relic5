@@ -136,3 +136,29 @@ def test_hub_to_refuses_without_the_right_token(hubto, monkeypatch):
         assert r.returncode == 2 and "http 401" in r.stdout and (conf / "hub-url").read_text() == "https://old.example:8796\n", tokens
     (conf / "token").write_text("right\n")   # a bare line belongs to whichever hub is in use
     assert run("apply").returncode == 0
+
+
+def test_hub_to_leaves_the_old_hub_its_token(hubto, monkeypatch):
+    """#465: sessions that are open keep asking the old address, and a bare token goes to the hub in hub-url only."""
+    run, conf, url = hubto
+    monkeypatch.setattr(Hub, "closed", True)
+    (conf / "token").write_text("# mine\nright")   # no newline at the end
+    r = run()
+    assert "a line for https://old.example:8796" in r.stdout and (conf / "token").read_text() == "# mine\nright"   # dry
+    r = run("apply")
+    assert r.returncode == 0 and (conf / "token").read_text() == "# mine\nright\nhttps://old.example:8796 right\n", r.stderr
+    assert "right" not in r.stdout + r.stderr
+    before = (conf / "token").read_text()
+    (conf / "hub-url").write_text("https://OLD.example:8796/\n")   # once: the old address has its line now
+    assert run("apply").returncode == 0 and run("apply").returncode == 0 and (conf / "token").read_text() == before
+    (conf / "hub-url").unlink()   # no hub before this one: nobody to leave it to
+    assert run("apply").returncode == 0 and (conf / "token").read_text() == before
+
+
+def test_hub_to_adds_no_line_when_the_old_hub_has_one(hubto, monkeypatch):
+    run, conf, url = hubto
+    monkeypatch.setattr(Hub, "closed", True)
+    for tokens in ("https://old.example:8796/ its-own\nright\n", f"{url} right\n"):   # its own line; no bare token at all
+        (conf / "token").write_text(tokens), (conf / "hub-url").write_text("https://old.example:8796\n")
+        r = run("apply")
+        assert r.returncode == 0 and "a line for" not in r.stdout and (conf / "token").read_text() == tokens
