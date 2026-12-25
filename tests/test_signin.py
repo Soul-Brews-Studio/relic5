@@ -76,6 +76,7 @@ def test_a_caller_without_a_token_of_its_own_gets_none(app, root, T):
     dev, p = Authenticator(), browser(app)
     register(p, dev)
     assert login(p, dev).status_code == 200 and ask(p).json() == none
+    assert ask(browser(app), p.cookies["relic5_t"]).json() == none   # nor when the passkey's session is sent as if it were a token
     r = ask(p, T.secret).json()   # but a token that is sent counts, and the code is for that one, whatever cookie is there too
     assert r["name"] == "mba" and enter(browser(app), r["code"]).cookies["relic5_t"] == T.secret
     assert ask(p, "").json() == none
@@ -162,6 +163,7 @@ def test_a_browser_that_is_let_in_keeps_its_session(app, root, T):
     assert r.status_code == 303 and r.headers["location"] == "/#tab=perf" and "set-cookie" not in r.headers
     assert c.get("/api/status").json()["you"] == "passkey:mac"
     assert enter(browser(app), code).status_code == 401   # spent all the same
+    assert enter(c, T.secret).cookies["relic5_t"] == T.secret   # a token that somebody pastes is meant, and does replace it
     c = browser(app)
     c.cookies.set("relic5_t", "r5s_ended", domain=HUB)
     assert "relic5_t" in enter(c, code_of(browser(app), T.secret)).headers["set-cookie"]   # a dead session is no session
