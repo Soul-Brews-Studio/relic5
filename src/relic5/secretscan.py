@@ -9,11 +9,17 @@ Default behaviour is conservative and non-blocking: `warn` reports and counts, t
 full of false alarms in `tools`: hashes, base64 blobs). `RELIC5_PUSH_SECRETS=refuse` makes the push stop, before
 anything is sent, when one row is flagged (or when this check cannot run). `off` skips it.
 
-Results are cached by size + mtime in `<src>/.secrets-cache.json`, so a sealed month is read once.
+Results are cached by size + mtime in `<src>/.secrets-cache.json`, so a sealed month is read once. The open month is a new
+file after every import (#522), and a row in it can be another one under the same msgkey: relic-extract cuts the whole month
+again, with another copy's session and path, or cleaned in another way. So nothing is taken from where a row stands or what it
+is called. Its text is read every time, and only the rules, which take nine tenths of the time, are left out for a text that passed
+them before: `<src>/.secrets-clean/<stream>-<month>.parquet` has a mark of each, a hash of the rules and the whole text. A mark says
+nothing about any other text or under any other rules, so one that is old, lost or damaged can only make this slower. A
+flagged text gets none: it is tested, and counted, every time.
 
   python3 -m relic5.secretscan <src> [streams...]   -> exit 0 clean, 1 flagged, 2 cannot run; JSON on stdout
 """
-import hashlib, json, os, sys
+import contextlib, hashlib, inspect, json, os, sys
 from collections import Counter
 from typing import Any
 
@@ -21,6 +27,7 @@ from . import config
 from .config import key_shaped
 
 MODES = ("warn", "refuse", "off")
+MARK = 16              # bytes of a mark: two texts with the same one do not happen
 
 
 # A superset of config.KEY_SHAPED and its high-entropy run, in RE2 syntax (no lookaheads): a row it does not match
@@ -45,8 +52,31 @@ def _rule(why: str) -> str:
     return why.rsplit(" line ", 1)[0]
 
 
-def scan_file(path: str) -> "dict[str, Any] | None":
-    """{rows, flagged, rules:{name: n}} for one parquet part; None when pyarrow is missing."""
+def _marks(path: str) -> "set[bytes]":
+    """The marks of an earlier scan. Whatever else is in the file matches no text."""
+    try:
+        with open(path, "rb") as f:
+            b = f.read()
+    except OSError:
+        return set()
+    return {b[i:i + MARK] for i in range(0, len(b), MARK)}
+
+
+def _put(path: str, data: bytes) -> None:
+    """Whole or not at all, and for this account only. A read-only source still gets its answer, just not the cache."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+
+
+def scan_file(path: str, marks: str = "") -> "dict[str, Any] | None":
+    """{rows, flagged, rules:{name: n}} for one parquet part; None when pyarrow is missing. `marks`: the file with the marks of
+    the texts that passed before; it is written anew, with those of this part and no others. Without it every text is tested."""
     try:
         import pyarrow.parquet as pq
     except ImportError:
@@ -57,17 +87,25 @@ def scan_file(path: str) -> "dict[str, Any] | None":
     if "text" not in pf.schema_arrow.names:
         return {"rows": pf.metadata.num_rows, "flagged": 0, "rules": {}}
     import pyarrow.compute as pc
+    under, before, clean = _rules_hash().encode(), _marks(marks) if marks else set(), set()
     for batch in pf.iter_batches(columns=["text"], batch_size=8192):
         col = batch.column(0)
         rows += len(col)
-        # RE2 in C++ over the whole batch first; only rows that could match go through key_shaped in Python. The open
-        # month is rewritten every cycle, so without this each push re-read all of it row by row (#356 review).
+        # RE2 in C++ over the whole batch first; only rows that could match go through key_shaped in Python (#356 review).
         hit = pc.fill_null(pc.match_substring_regex(col, PREFILTER), False)
         for t in col.filter(hit).to_pylist():
+            mark = hashlib.blake2b(t.encode(), digest_size=MARK, key=under).digest() if marks else b""
+            if mark and (mark in before or mark in clean):
+                clean.add(mark)
+                continue
             why = key_shaped(t) if t else None
             if why:
                 flagged += 1
                 rules[_rule(why)] += 1
+            elif mark:
+                clean.add(mark)
+    if marks:
+        _put(marks, b"".join(clean))      # only now: a part that could not be read to its end leaves the old ones
     return {"rows": rows, "flagged": flagged, "rules": dict(rules)}
 
 
@@ -82,14 +120,27 @@ def parts(src: str, streams: "list[str]") -> "list[str]":
 
 
 def _rules_hash() -> str:
-    """Names + patterns of the rules in force: a new or edited rule must re-read parts cached clean under the old ones."""
-    return hashlib.sha256(repr([(n, rx.pattern) for n, rx in config.KEY_SHAPED]).encode()).hexdigest()[:16]
+    """All that decides whether a text is flagged: a new or edited rule must re-read parts cached clean under the old ones, and so
+    must another way to judge a run of characters. Where nobody can read the source, no two runs have the same rules."""
+    try:
+        how = [inspect.getsource(f) for f in (key_shaped, config._entropy)]
+    except (OSError, TypeError):
+        how = [os.urandom(16).hex()]
+    return hashlib.sha256(repr([[(n, rx.pattern, rx.flags) for n, rx in config.KEY_SHAPED], config._RUN.pattern, PREFILTER, how]).encode()).hexdigest()[:32]
+
+
+def _fits(c: Any, st: os.stat_result) -> bool:
+    """Is this what an earlier scan said of this very file?"""
+    return (isinstance(c, list) and len(c) == 3 and c[:2] == [st.st_size, st.st_mtime_ns] and isinstance(c[2], dict)
+            and all(isinstance(c[2].get(k), int) for k in ("rows", "flagged"))
+            and isinstance(c[2].get("rules"), dict) and all(isinstance(n, int) for n in c[2]["rules"].values()))
 
 
 def scan(src: str, streams: "list[str]") -> dict[str, Any]:
-    cache_p = os.path.join(src, ".secrets-cache.json")
+    cache_p, clean = os.path.join(src, ".secrets-cache.json"), os.path.join(src, ".secrets-clean")
     try:
-        cache = json.load(open(cache_p))
+        with open(cache_p, encoding="utf-8") as f:
+            cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
     rules = _rules_hash()
@@ -99,26 +150,27 @@ def scan(src: str, streams: "list[str]") -> dict[str, Any]:
     seen = parts(src, streams)
     for k in [k for k in cache if k != "__rules__" and not os.path.exists(k)]:
         del cache[k]   # a part that no longer exists
+    with contextlib.suppress(OSError):
+        os.mkdir(clean, 0o700)
+    for name in os.listdir(clean) if os.path.isdir(clean) else []:
+        if not os.path.exists(os.path.join(src, *name.split("-", 1))):
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(clean, name))
     for p in seen:
         st = os.stat(p)
-        c = cache.get(p)
-        if not c or c[0] != st.st_size or c[1] != int(st.st_mtime):
-            r = scan_file(p)
+        if not _fits(cache.get(p), st):
+            r = scan_file(p, os.path.join(clean, os.path.relpath(p, src).replace(os.sep, "-", 1)))
             if r is None:
                 return {"ok": False, "why": "pyarrow is not installed"}
-            c = cache[p] = [st.st_size, int(st.st_mtime), r]
+            cache[p] = [st.st_size, st.st_mtime_ns, r]
         res["parts"] += 1
-        r = c[2]
+        r = cache[p][2]
         if r["flagged"]:
             res["flagged_rows"] += r["flagged"]
             res["flagged_parts"].append({"part": os.path.relpath(p, src), "rows": r["flagged"], "of": r["rows"], "rules": r["rules"]})
             for k, n in r["rules"].items():
                 res["rules"][k] = res["rules"].get(k, 0) + n
-    try:
-        json.dump(cache, open(cache_p + ".tmp", "w"))
-        os.replace(cache_p + ".tmp", cache_p)
-    except OSError:
-        pass   # a read-only source still gets its answer, just not the cache
+    _put(cache_p, json.dumps(cache).encode())
     return res
 
 

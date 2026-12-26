@@ -703,12 +703,13 @@ class View:
             if {"ts", "text"} <= set(cols):
                 key = "key" in cols and not con.execute(f"SELECT count(*) FROM {_pq(p)} WHERE key IS NULL").fetchone()[0]   # who never embeds needs none
                 what = f"concat_ws(chr(10), {'key' if key else 'md5(text)'}, ts)"
-                con.execute(f"CREATE OR REPLACE TEMP TABLE theirs AS SELECT h.id, {what} AS what, bool_or(sid IN (SELECT sid FROM whole)) AS read FROM {_pq(p)} JOIN held h USING (sid) GROUP BY ALL")
+                con.execute(f"CREATE OR REPLACE TEMP TABLE theirs AS SELECT h.id, ts, {what} AS what, bool_or(sid IN (SELECT sid FROM whole)) AS read FROM {_pq(p)} JOIN held h USING (sid) GROUP BY ALL")
                 for i in self.by_path(p):
-                    con.execute(f"INSERT INTO theirs SELECT DISTINCT '{i}', {what}, true FROM {_pq(p)} WHERE {_says(cols, [i])}")
+                    con.execute(f"INSERT INTO theirs SELECT DISTINCT '{i}', ts, {what}, true FROM {_pq(p)} WHERE {_says(cols, [i])}")
+                # (whoever has the same words at the same time has the time: asked first, it saves putting the other rows' words together, #522)
                 file = "lower(coalesce(src_path, ''))" if "src_path" in cols else "''"
-                con.execute(f"CREATE OR REPLACE TEMP TABLE same AS SELECT o.sid, o.ts, t.id, bool_or(t.read) AS read FROM (SELECT sid, coalesce(ts, '') AS ts, {what} AS what, {file} AS file, {answer_of(cols)} AS answer FROM {_pq(p)} "
-                            f"WHERE sid IS NOT NULL AND (NOT {own} OR {mine})) o JOIN theirs t USING (what) WHERE {another} AND NOT contains(o.file, t.id) "
+                con.execute(f"CREATE OR REPLACE TEMP TABLE same AS SELECT o.sid, o.ts, t.id, bool_or(t.read) AS read FROM (SELECT sid, coalesce(ts, '') AS ts, {what} AS what, {file} AS file, {answer_of(cols)} AS answer FROM {_pq(p)} r "
+                            f"WHERE sid IS NOT NULL AND (r.ts IS NULL OR r.ts IN (SELECT ts FROM theirs)) AND (NOT {own} OR {mine})) o JOIN theirs t USING (what) WHERE {another} AND NOT contains(o.file, t.id) "
                             "AND NOT (o.answer AND (o.sid, o.ts, t.id) IN (SELECT (sid, ts, id) FROM chance)) GROUP BY ALL")
                 con.execute("INSERT INTO copies SELECT sid, ts, id FROM same EXCEPT SELECT * FROM copies")
                 con.execute("INSERT INTO forks SELECT id, sid, bool_or(NOT read) FROM same WHERE sid <> '' GROUP BY ALL")
@@ -904,8 +905,20 @@ class View:
         if self.rules:
             own, copied, cols = rows_of(con, p, self.ids, True)
         title = "title" in cols and rel.startswith("meta/") and bool(self.copies)
-        total, n = con.execute(f"SELECT count(*), count(*) FILTER (WHERE {own}) FROM {src}").fetchone()
-        for sid, k in con.execute(f"SELECT sid, count(*) FROM {src} WHERE {copied} GROUP BY 1").fetchall() if self.copies and copied != "false" else []:
+        total, = con.execute(f"SELECT count(*) FROM {src}").fetchone()
+        # one question to the file, and all others to its answer (#522): whatever is counted below is of a row that stays here. What is
+        # written, though, asks the rule itself once more, and `check` reads all of that again with a plainer one
+        q = "NULL"
+        if "ts" in cols:
+            q = quarter("nullif(ts, '')")
+            if "ts_th" in cols:
+                q = f"coalesce(strftime(time_bucket(INTERVAL 15 MINUTE, try_cast(ts_th[:16] AS TIMESTAMP)), '%Y-%m-%d %H:%M'), {q})"
+        paths = self.by_path(p) if "ts" in cols else []
+        more = {"theirs": theirs if self.rules else "own", "nowhere": STAYS if self.rules else "false", **{f"path{k}": _says(cols, [i]) for k, i in enumerate(paths)}}
+        con.execute(f"CREATE OR REPLACE TEMP TABLE staying AS SELECT sid, {'msgkey' if 'msgkey' in cols else 'NULL'} AS msgkey, own, copied, {q} AS quart, {', '.join(f'{x} AS {name}' for name, x in more.items())} "
+                    f"FROM (SELECT *, {own} AS own, {copied} AS copied FROM {src}) WHERE own OR copied")
+        n, = con.execute("SELECT count(*) FROM staying WHERE own").fetchone()
+        for sid, k in con.execute("SELECT sid, count(*) FROM staying WHERE copied GROUP BY 1").fetchall() if self.copies else []:
             n += k
             if sid:
                 self.copies[str(sid)] += k
@@ -915,21 +928,17 @@ class View:
             bring(p, dst, copy=rel.startswith("meta/"))
             return
         self.rows[rel.split("/")[0]] += n
-        if "msgkey" in cols:
-            con.execute(f"INSERT INTO gone SELECT DISTINCT msgkey FROM {src} WHERE msgkey IS NOT NULL AND ({theirs} OR {copied})")
-        if "ts" in cols:
-            q = quarter("nullif(ts, '')")
-            if "ts_th" in cols:
-                q = f"coalesce(strftime(time_bucket(INTERVAL 15 MINUTE, try_cast(ts_th[:16] AS TIMESTAMP)), '%Y-%m-%d %H:%M'), {q})"
-            con.execute(f"INSERT INTO times SELECT DISTINCT h.id, {q} AS q FROM {src} JOIN held h USING (sid) WHERE q IS NOT NULL")     # a row without a time is in no stretch of time
-            for i in self.by_path(p):
-                con.execute(f"INSERT INTO times SELECT DISTINCT '{i}', {q} AS q FROM {src} WHERE {_says(cols, [i])} AND q IS NOT NULL")
-            if self.rules:       # and those that nobody can place
-                con.execute(f"INSERT INTO times SELECT DISTINCT '', {q} AS q FROM {src} WHERE {STAYS} AND q IS NOT NULL")
+        con.execute("INSERT INTO gone SELECT DISTINCT msgkey FROM staying WHERE msgkey IS NOT NULL AND (theirs OR copied)")
+        con.execute("INSERT INTO times SELECT DISTINCT h.id, quart FROM staying JOIN held h USING (sid) WHERE quart IS NOT NULL")     # a row without a time is in no stretch of time
+        for k, i in enumerate(paths):
+            con.execute(f"INSERT INTO times SELECT DISTINCT '{i}', quart FROM staying WHERE path{k} AND quart IS NOT NULL")
+        if self.rules:       # and those that nobody can place
+            con.execute("INSERT INTO times SELECT DISTINCT '', quart FROM staying WHERE nowhere AND quart IS NOT NULL")
         st = os.stat(p)
         sig: list[Any] = [st.st_size, st.st_mtime_ns]
         if self.rules:           # whose rows are left out: a new session elsewhere changes nothing here
-            sig += [con.execute(f"SELECT md5(string_agg(DISTINCT coalesce(sid, ''), ' ' ORDER BY coalesce(sid, ''))) FROM {src} WHERE {STAYS}").fetchone()[0]]
+            sig += [con.execute("SELECT md5(string_agg(DISTINCT coalesce(sid, ''), ' ' ORDER BY coalesce(sid, ''))) FROM staying WHERE nowhere").fetchone()[0]]
+        con.execute("DROP TABLE staying")      # its memory is needed for the writing
         if self.cache["files"].get(rel) != sig or not os.path.isfile(dst) or os.path.samefile(dst, p):
             what = "* REPLACE (CASE WHEN sid IN (SELECT sid FROM copies) THEN NULL ELSE title END AS title)" if title else "*"
             write_parquet(con, f"SELECT {what} FROM {src} WHERE NOT {own} AND NOT {copied}", dst)
