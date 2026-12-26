@@ -20,6 +20,10 @@ os.environ["RELIC5_SEEN_JSON"] = os.path.join(tempfile.mkdtemp(), "seen.json")  
 os.environ["RELIC5_LINKS_JSON"] = os.path.join(tempfile.mkdtemp(), "links.json")   # nor the machines that registered there (#473)
 os.environ["RELIC5_EMBEDDERS"] = os.path.join(tempfile.mkdtemp(), "embedders.json")   # nor whom the hub may ask for vectors (#444)
 os.environ["RELIC5_HUB_CONFIG"] = os.path.join(tempfile.mkdtemp(), "hub.json")    # a status reads it (#405)
+from relic5 import perf
+# No thread that writes the request log every 30 s: each app starts one, they share one queue, and the one of an earlier test took lines
+# that a later test had just made (test_signin, twice on CI on 2026-12-26)
+perf.keep = lambda root: None
 
 COLS = ["key", "msgkey", "chunk", "month", "sid", "ts", "ts_th", "engine", "role", "type", "kind", "name", "cat", "text"]
 
