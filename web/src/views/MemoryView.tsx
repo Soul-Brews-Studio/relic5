@@ -2,15 +2,16 @@
 // that combo with code and repo and real file"). After the old ARRA Oracle Studio's Feed and DocDetail
 // (ui-oracle apps/studio, 2026-04-19): a card per note with its kind and project; the note page renders the text, names
 // the repo with a link to it, shows the real file it lives in and opens that file raw with line numbers; J/K step notes.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { get, usePoll } from "../api";
 import { ago, bkk, num, repoColor } from "../format";
+import { later } from "../later";
 import { Drawer } from "../components/Drawer";
 import { Markdown, stripFrontmatter } from "../components/Markdown";
 import { Search } from "../components/Icons";
 import { Btn, inputCls, Kbd, Lbl, Loading, PageHead, Seg, State, Toggle } from "../components/ui";
 
-const Map3D = lazy(() => import("./Map3D"));
+const Map3D = later(() => import("./Map3D"), "default");
 import type { ShowResult } from "../types";
 
 interface Note { uid: string; link: string; ts: string; type: string; project: string; title: string; description: string; machines: string[]; home: string }
