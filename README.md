@@ -261,6 +261,7 @@ This is the one statement; PRODUCT.md and docs/PARTS.md point here.
   version and sync stamps. Never sent: `settings.json`, `.env*`, keys, `~/.ssh`, credentials, browser data, any
   database. Anything else under `~/.claude` is not read. A session named in `~/.config/relic5/skip-sessions` stays on the
   machine, with its subagents and its memory notes (docs/IMPORT.md, "Keep a session at home": what that covers, and what not).
+  Whole folders stay with `skip-folders` beside it, and with `only-folders` nothing else goes (there, "Whole folders").
   A machine that runs `relic5 link` also tells the hub its name, relic5 version and system, and how its imports go (docs/SYNC.md).
 - **Filtering.** Config files are refused whole when anything in them is key-shaped (`config.key_shaped`).
   Transcripts are **not redacted**: before a push, every part's text goes through the same check

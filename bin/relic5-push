@@ -7,6 +7,9 @@
 #   RELIC5_PUSH_LAZY=1 bin/relic5-push      # nobody waits for this one: the hub may index it later (the 5-minute send)
 #   bin/relic5-push -n                      # dry run: list what would move, send nothing
 #   ~/.config/relic5/skip-sessions          # sessions that stay on this machine, one id a line (docs/IMPORT.md)
+#   ~/.config/relic5/skip-folders           # whole folders that stay, with all below them, one a line
+#   ~/.config/relic5/only-folders           # only these folders go, and nothing else
+#   bin/relic5-push --folders               # what relic-scan has to read for only-folders (relic5 import asks); nothing when there is no such list
 #
 # Ported from agent-relic-v3 hub/push.sh (commit 6a6d9d8). Kept from it: rsync over ssh, -a so mtimes travel
 # (an unchanged month is skipped; only grown months move), never --delete on the hub (a part pruned here stays on
@@ -20,7 +23,7 @@ case "$0" in */*) ME=$0 ;; *) if [ -f "./$0" ]; then ME=./$0; else ME=$(command 
 HERE=$(dirname "$ME")
 # What this push sends, as a number: bumped only when the behaviour changes (streams, meta files, _sync.json, local
 # hub...). relic_status compares this, not the git hash, which differs after every commit (relic4-scan, 2026-10-23).
-PUSH_FORMAT=13
+PUSH_FORMAT=14
 # The hub, from ONE place: RELIC5_HUB_SSH, else RELIC5_HUB when it is a target (user@host, local, s3://...), else the
 # first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_FILE; beside hub-url). There is no built-in hub: a push
 # with no target stops (2026-12-18: an unset variable sent m5's parts to the old hub). RELIC5_HUB may be the hub's
@@ -61,32 +64,50 @@ DRY=""
 [ "${1:-}" = "-n" ] && DRY="-n"
 
 case "$MACHINE" in *[!a-z0-9-]*|"") echo "bad machine name: '$MACHINE'" >&2; exit 2;; esac
-[ -d "$SRC" ] || { echo "no $SRC" >&2; exit 2; }
+[ -d "$SRC" ] || [ "${1:-}" = --folders ] || { echo "no $SRC" >&2; exit 2; }
 # Sessions that stay on this machine (src/relic5/skiplist.py; docs/IMPORT.md, "Keep a session at home"): one id a line in
 # this file, none by default. A list that cannot be read or kept stops the push before anything is sent.
 SKIPLIST="${RELIC5_SKIP_FILE:-$HOME/.config/relic5/skip-sessions}"
+# Whole folders (src/relic5/folders.py; "Whole folders" there): these stay, or only those go. Of all that a push sends, not only of the sessions.
+SKIPDIRS="${RELIC5_SKIP_FOLDERS:-$HOME/.config/relic5/skip-folders}"
+ONLYDIRS="${RELIC5_ONLY_FOLDERS:-$HOME/.config/relic5/only-folders}"
 SKIP=""
 no() { echo "refuse: $1; nothing was sent" >&2; exit 2; }      # the reason is the last line: the import shows only that one
 said() { case $1 in 0) ;; 3) exit 2 ;; *) no "$2 (exit $1)" ;; esac; }      # 3: skiplist.py has said why
-# Only skiplist.py reads the list: a second reader here (grep) once took one with a stray byte in it for an empty one.
-if [ -e "$SKIPLIST" ] && [ ! -f "$SKIPLIST" ] && [ "$SKIPLIST" != /dev/null ]; then no "the skip list $SKIPLIST is no file"   # a pipe is empty the second time
-elif [ -s "$SKIPLIST" ] || [ -L "$SKIPLIST" ]; then SKIP=1
-elif [ ! -e "$SKIPLIST" ]; then
-  [ -z "${RELIC5_SKIP_FILE:-}" ] || no "RELIC5_SKIP_FILE names $SKIPLIST, and there is no such file"
-  d=$SKIPLIST      # is there none, or can nobody see it? A folder without permission, a link to a disk that is not there
+# Only skiplist.py and folders.py read the lists: a second reader here (grep) once took one with a stray byte in it for an empty one.
+look() {   # a list, the variable that can name it
+  if [ -e "$1" ] && [ ! -f "$1" ] && [ "$1" != /dev/null ]; then no "the list $1 is no file"   # a pipe is empty the second time
+  elif [ -e "$1" ] || [ -L "$1" ]; then return 0; fi
+  eval "[ -z \"\${$2:-}\" ]" || no "$2 names $1, and there is no such file"
+  d=$1      # is there none, or can nobody see it? A folder without permission, a link to a disk that is not there
   while d=$(dirname "$d"); do
-    if [ -e "$d" ] || [ -L "$d" ]; then [ -x "$d/." ] || no "cannot look into $d, where the skip list $SKIPLIST would be"; break; fi
+    if [ -e "$d" ] || [ -L "$d" ]; then [ -x "$d/." ] || no "cannot look into $d, where the list $1 would be"; break; fi
   done
-fi
-skiplist() { PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -m relic5.skiplist --list "$SKIPLIST" "$@"; }
+  return 1
+}
+! look "$SKIPLIST" RELIC5_SKIP_FILE || { [ ! -s "$SKIPLIST" ] && [ ! -L "$SKIPLIST" ]; } || SKIP=1
+! look "$SKIPDIRS" RELIC5_SKIP_FOLDERS || SKIP=1
+! look "$ONLYDIRS" RELIC5_ONLY_FOLDERS || SKIP=1       # also an empty one: then nothing may go
+py() { m=$1; shift; PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -m "relic5.$m" "$@"; }
+skiplist() { py skiplist --list "$SKIPLIST" "$@"; }
+folders() { py folders --only "$ONLYDIRS" --skip "$SKIPDIRS" "$@"; }
+IDS=0; DIRS=""
 if [ -n "$SKIP" ]; then
-  [ -z "$S3HUB" ] || no "an s3:// hub cannot keep the rows it already has of a skipped session, so a push with a skip list ($SKIPLIST) does not go to one"
+  [ -z "$S3HUB" ] || no "an s3:// hub cannot keep the rows it already has of what stays here, so a push with a list ($SKIPLIST, $SKIPDIRS, $ONLYDIRS) does not go to one"
   for SKIPPY in "${RELIC5_PYTHON:-}" "$HERE/../.venv/bin/python" "$HOME/.local/share/uv/tools/relic5/bin/python" "$HOME/relic5/app/.venv/bin/python" python3 ""; do
-    [ -n "$SKIPPY" ] && PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -c 'import duckdb, relic5.skiplist' >/dev/null 2>&1 && break
+    [ -n "$SKIPPY" ] && PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -c 'import duckdb, relic5.folders' >/dev/null 2>&1 && break
   done
-  [ -n "$SKIPPY" ] || no "$SKIPLIST names sessions, and no python here can keep them back (it needs duckdb and this relic5: 'just cli' in a checkout, or RELIC5_PYTHON)"
-  SKIP=$(skiplist); said $? "the skip list $SKIPLIST could not be read"
-  [ "$SKIP" != 0 ] || SKIP=""                  # blank lines and remarks only
+  [ -n "$SKIPPY" ] || no "a list says what stays here ($SKIPLIST, $SKIPDIRS, $ONLYDIRS), and no python here can keep it back (it needs duckdb and this relic5: 'just cli' in a checkout, or RELIC5_PYTHON)"
+  IDS=$(skiplist); said $? "the skip list $SKIPLIST could not be read"
+  DIRS=$(folders said); said $? "the lists of folders could not be read"
+  [ "$IDS" != 0 ] || [ -n "$DIRS" ] || SKIP=""                  # blank lines and remarks only
+fi
+if [ "${1:-}" = --folders ]; then
+  [ -n "$DIRS" ] || exit 0
+  set --
+  for H in "$HOME"/.claude "$HOME"/.claude-*; do set -- "$@" --home "$H"; done
+  folders "$@" scan; said $? "the lists of folders could not be read"
+  exit 0
 fi
 # relic-extract holds an flock on $SRC/.lock for its whole run (relic-extract src/run.rs). Hold a shared one for
 # the push: no push while it cuts, and it waits for a push in flight. Busy now = exit 75, try after the run.
@@ -132,16 +153,18 @@ fi
 real=$(on_hub "mkdir -p '$target' && realpath '$target'") || exit 1
 [ "$real" = "$target" ] || { echo "refuse: on $HUB $target resolves to $real" >&2; exit 1; }
 
-# With a skip list, all that follows reads from $SRC/.push: the parts, the session table and the readings without the listed
+# With a list, all that follows reads from $SRC/.push: the parts, the session table and the readings without the listed
 # sessions. The hub first puts aside what it has of them (parts/<machine>-kept-import, made there; nothing is sent for it),
 # because a month without them is about to replace one that has them, and a push takes nothing off a hub.
 if [ -n "$SKIP" ]; then
+  # first of all, which lists are in force: in the log of a push this says what it was allowed to send
+  echo "lists          skip-sessions: $([ "$IDS" = 0 ] && echo none || echo "$IDS id$([ "$IDS" = 1 ] || echo s)") · ${DIRS:-skip-folders: none · only-folders: none}"
   VIEW="$SRC/.push"
   set --
   for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do set -- "$@" --home "$H"; done
   (umask 077; mkdir -p "$VIEW") || no "cannot make $VIEW"
   skiplist --src "$SRC" --scan "${RELIC5_SCAN:-$HOME/.relic-scan}/meta" --readings "${RELIC5_READINGS:-$SRC/report}" \
-    --out "$VIEW" --target "$target" --hub-python "${RELIC5_HUB_PYTHON:-}" ${DRY:+--dry} "$@"; said $? "the listed sessions could not be kept back"
+    --only "$ONLYDIRS" --skip "$SKIPDIRS" --out "$VIEW" --target "$target" --hub-python "${RELIC5_HUB_PYTHON:-}" ${DRY:+--dry} "$@"; said $? "the listed sessions could not be kept back"
   on_hub "$(cat "$VIEW/.keep.sh")" < "$VIEW/.keep.in"; said $? "the hub could not put aside what it has of the listed sessions"
   SRC="$VIEW"; RELIC5_SCAN="$VIEW"; RELIC5_READINGS="$VIEW/report"
 else
@@ -225,6 +248,7 @@ fi
 # The fleet's lineage, when this machine holds mother-oracle: its newest frozen scan (registry/lineage/vN_<date>_scan.json,
 # /oracle-lineage-scan: who budded from whom, born when) as meta/lineage.json, for the hub's Family view.
 LIN=$(ls -t "$(ghq root 2>/dev/null || echo "$HOME/Code")"/github.com/laris-co/mother-oracle/registry/lineage/v*_scan.json 2>/dev/null | head -1)
+if [ -n "$LIN" ] && [ -n "$DIRS" ]; then folders goes "${LIN%/registry/lineage/*}" || LIN=""; fi     # it is of that repo
 if [ -n "$LIN" ] && on_hub "mkdir -p '$target/meta'"; then
   rsync -a $DRY --timeout=60 "$LIN" "$R$target/meta/lineage.json" >/dev/null 2>&1 || rc=1
 fi
@@ -302,6 +326,7 @@ if [ "${RELIC5_CONFIG:-1}" != 0 ] && command -v python3 >/dev/null 2>&1; then
   # GNU stat first (see the git block below). Re-collected at most every RELIC5_CONFIG_EVERY seconds (default 3600:
   # a full pass reads every repo's file list, 35 s on m5's 1,334 repos); between, the staged copy is sent as it is.
   cage=$(( $(date +%s) - $(stat -c %Y "$CSTAGE/_files.json" 2>/dev/null || stat -f %m "$CSTAGE/_files.json" 2>/dev/null || echo 0) ))
+  [ -z "$DIRS" ] || [ -f "$CSTAGE.folders.json" ] || cage=$(date +%s)      # an older push collected them, and did not say whose each one is
   if [ "$cage" -lt "${RELIC5_CONFIG_EVERY:-3600}" ] || python3 - "$CSTAGE" "$(ghq root 2>/dev/null || true)" "$HOME" <<'PY'; then
 import json, math, os, re, shutil, subprocess, sys, time
 stage, groot, home = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -347,7 +372,7 @@ def key_shaped(text: str) -> "str | None":
             return f"high-entropy line {text.count(chr(10), 0, m.start()) + 1}"
     return None
 # KEY_SHAPED end
-want = []   # (source, rel under the stage)
+want = []   # (source, rel under the stage, the folder that it belongs to)
 
 
 def walk(top, rel):   # every SKILL.md under top; follows symlinked skill folders once each
@@ -360,7 +385,7 @@ def walk(top, rel):   # every SKILL.md under top; follows symlinked skill folder
         seen.add(r)
         dirs[:] = [x for x in dirs if not x.startswith(".") and x != "node_modules"]
         if "SKILL.md" in fs:
-            want.append((os.path.join(d, "SKILL.md"), os.path.join(rel, os.path.relpath(d, top), "SKILL.md")))
+            want.append((os.path.join(d, "SKILL.md"), os.path.join(rel, os.path.relpath(d, top), "SKILL.md"), H))
 
 
 for h in sorted(os.listdir(home)):
@@ -370,7 +395,7 @@ for h in sorted(os.listdir(home)):
     base = os.path.join("home", h[1:])
     for n in ("CLAUDE.md", "AGENTS.md"):
         if os.path.isfile(os.path.join(H, n)):
-            want.append((os.path.join(H, n), os.path.join(base, n)))
+            want.append((os.path.join(H, n), os.path.join(base, n), H))
     if os.path.isdir(os.path.join(H, "skills")):
         walk(os.path.join(H, "skills"), os.path.join(base, "skills"))
     if os.path.isdir(os.path.join(H, "plugins", "cache")):
@@ -387,7 +412,7 @@ if groot and os.path.isdir(groot):
         for n in ("CLAUDE.md", "AGENTS.md"):
             src = os.path.join(groot, d, n)
             if os.path.isfile(src):
-                want.append((src, os.path.join("ghq", d, n)))
+                want.append((src, os.path.join("ghq", d, n), os.path.join(groot, d)))
     for r in repos:
         if r.split("/")[0].startswith(("_", ".")):
             continue
@@ -400,11 +425,13 @@ if groot and os.path.isdir(groot):
         for f in sorted(set(x for x in out.split("\0") if x)):
             if os.path.basename(f) in NAMES and not f.startswith(("wt/", "node_modules/")) and "/node_modules/" not in f:
                 if os.path.isfile(os.path.join(top, f)):
-                    want.append((os.path.join(top, f), os.path.join("ghq", r, f)))
+                    want.append((os.path.join(top, f), os.path.join("ghq", r, f), top))
 shutil.rmtree(stage, ignore_errors=True)   # our own staging copy: rebuilt every push, so a removed file goes too
 os.makedirs(stage)
 sent, refused = [], []
-for src, rel in want:
+with open(stage + ".folders.json", "w") as f:      # beside what is sent, for the lists of folders (folders.py)
+    json.dump({rel: [of, os.path.dirname(src)] for src, rel, of in want}, f)
+for src, rel, _ in want:
     try:
         if os.path.getsize(src) > 1 << 20:
             refused.append({"rel": rel, "why": "over 1 MB"})
@@ -425,6 +452,10 @@ json.dump({"files": sorted(set(sent)), "refused": refused, "at": time.strftime("
 for r in refused:
     print(f"config refused {r['rel']}: {r['why']}", file=sys.stderr)
 PY
+    if [ -n "$DIRS" ]; then
+      n=$(folders rules "$CSTAGE" "$VIEW/config/$CUSER"); said $? "nobody could say whose the rule files are"
+      CSTAGE="$VIEW/config/$CUSER"; [ -z "$DRY" ] || echo "goes           rule files: $n"
+    fi
     if [ -n "$DRY" ] || on_hub "mkdir -p '$target/config/$CUSER'"; then
       out=$(rsync -a $DRY --timeout=120 --stats "$CSTAGE/" "$R$target/config/$CUSER/" 2>&1) || { echo "$out" >&2; rc=1; }
       report "config:$CUSER" "$out"
@@ -461,6 +492,10 @@ if [ "${RELIC5_GIT:-1}" != 0 ] && command -v ghq >/dev/null 2>&1; then
     done
     touch "$GITC/.stamp"
   fi
+  if [ -n "$DIRS" ]; then
+    n=$(folders commits "$GITC" "$(ghq root)" "$VIEW/git"); said $? "nobody could say whose the commit lists are"
+    GITC="$VIEW/git"; [ -z "$DRY" ] || echo "goes           commit lists: $n"
+  fi
   if [ -n "$DRY" ] || on_hub "mkdir -p '$target/git'"; then
     out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*/' --include='*.log' --exclude='*' --prune-empty-dirs "$GITC/" "$R$target/git/" 2>&1) \
       || { echo "$out" >&2; rc=1; }
@@ -472,6 +507,7 @@ fi
 # (bin/relic5-discord-export, re-read only when a backup changed) -> parts/<machine>/discord/. Only on a machine that
 # holds maw atlas backups; RELIC5_DISCORD=0 turns it off.
 DISC="${RELIC5_DISCORD_CACHE:-$HOME/.cache/relic5/discord}"
+case "$DIRS" in ""|*"only-folders: none") ;; *) RELIC5_DISCORD=0; [ -z "$DRY" ] || echo "goes           Discord: nothing, it belongs to no folder";; esac
 if [ "${RELIC5_DISCORD:-1}" != 0 ] && [ -f "${ATLAS_BLOBS:-$HOME/.maw/atlas-blobs}/manifest.json" ]; then
   [ -n "$DRY" ] || RELIC5_DISCORD_CACHE="$DISC" "$HERE/relic5-discord-export" | tail -1 || rc=1
   if [ -d "$DISC" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$target/discord'"; }; then
