@@ -58,6 +58,9 @@ Every engine clears the parity gate (p05 > 0.99), so all of them write into the 
 
 ## Queries: one text at a time (measured 2026-12-08)
 
+Since 2026-12-26 (#538, #541) the first query engine is `running`: the embedder that is up on this Mac and has the model in
+memory. The helper loads a model of its own only when none answers. What follows is about the engines after it.
+
 A semantic `relic_search` embeds its query inside the `relic5-core mcp` process, one text per call, with the `query`
 engines of the policy in order. Before this change the first one was `ane`, the ANEEmbedBar app on 11435, which has not
 run since 2026-10-26, so every query ran on `mps`. The engine `ane2-ane` runs ANEEmbedBar's packages in that process

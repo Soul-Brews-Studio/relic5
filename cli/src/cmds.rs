@@ -157,7 +157,7 @@ pub fn search(mut a: Args, json: bool) -> Result<(), Fail> {
     if let Some(bad) = a.0.iter().find(|w| w.starts_with("--") && w.len() > 2) {   // #316: never search a flag as a word
         let known: Vec<String> = SEARCH_FLAGS.iter().map(|k| format!("--{k}")).collect();
         return Err(Fail::Other(
-            format!("relic5: unknown option {bad} for search (known: {} --json --local --hub --root; search a literal --word after --)", known.join(" ")),
+            format!("relic5: unknown option {bad} for search (known: {} --semantic --json --local --hub --root; search a literal --word after --)", known.join(" ")),
             2,
         ));
     }
@@ -165,7 +165,7 @@ pub fn search(mut a: Args, json: bool) -> Result<(), Fail> {
     words.extend(lit);
     if words.join(" ").trim().is_empty() {   // #319
         return Err(Fail::Other(
-            "usage: relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]".into(),
+            "usage: relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--semantic] [--json]".into(),
             2,
         ));
     }

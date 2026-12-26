@@ -39,6 +39,10 @@ fn main() {
         }
         return;
     }
+    // by meaning (#541): the core asks the embedder of this Mac, with the code that `relic5 mcp` uses. After a bare -- it is a word
+    if cmd == "search" && argv.iter().take_while(|a| *a != "--").any(|a| a == "--semantic") {
+        core::exec(&argv)
+    }
     let mut rest: Vec<String> = argv[1..].to_vec();
     let json = rest.iter().any(|a| a == "--json");
     rest.retain(|a| a != "--json");

@@ -57,6 +57,8 @@ CASES = [
     ["search", "hub", "--limit", "1", "--json"],
     ["search", "ภาษาไทย"],
     ["search", "hub", "--with", "tools", "--since", "30d"],
+    ["search", "hub", "--limit", "1", "--semantic", "--with", "raw"],      # by meaning: the core answers for both (#541)
+    ["search", "hub", "--limit", "1", "--", "--semantic"],                 # a word
     ["search", "x", "--with", "raw"],          # 400 from the hub: exit 2, the same message
     ["recap", "s1-aaaa"],
     ["recap", "s1-aaaa", "--limit", "2", "--json"],

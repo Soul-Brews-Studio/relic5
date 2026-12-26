@@ -44,11 +44,12 @@ class Probe(TypedDict):
 # backlog_gb300: measured 2026-10-29 end to end (PR #265), embeddinggemma-300m on real chunks: m5 ane2 150.7 texts/s at 2,252
 # and 146.2 at 20,268; gb300 through `--engine gb300` (ssh + model load each call) 151.4 at 2,252 and 620.0 at 20,268. They
 # tie near 2,250 chunks, so anything bigger than an increment goes to gb300 (was 50,000).
-# query: engines a semantic search tries in order (shim.add_vector); the first that answers makes the vector. ane2-ane =
-# ANEEmbedBar's packages on the Neural Engine in the MCP process itself (no app, no port); ane = the ANEEmbedBar app on
-# 11435 (not running since 2026-10-26); mps = sentence-transformers on the GPU. A machine without ANEEmbedBar's packages,
+# query: engines a semantic search tries in order (shim.add_vector); the first that answers makes the vector. running = the
+# embedder that is up on this Mac and has the model in memory already (encode_running, #538); ane2-ane = ANEEmbedBar's
+# packages on the Neural Engine in the MCP process itself (no app, no port); mps = sentence-transformers on the GPU, 1.8 GB
+# and 6 to 10 s for the first question. A machine without ANEEmbedBar's packages,
 # without the batch-1 query packages (ane2.QUERY) or without coremltools fails ane2-ane at once and goes on to the next.
-POLICY: Policy = {"backlog_gb300": 2500, "small": "ane", "big": "gb300", "query": ["ane2-ane", "ane", "mps"],
+POLICY: Policy = {"backlog_gb300": 2500, "small": "ane", "big": "gb300", "query": ["running", "ane2-ane", "mps"],
                   "ane_url": "http://127.0.0.1:11435"}   # ANEEmbedBar (ane-oracle/tools/ane-embed-app)
 
 

@@ -77,16 +77,50 @@ def encode_ane(texts: list[str], model: str, kind: str = "query", batch: int = 6
     return out
 
 
+# What an embedder's /health calls the space of its vectors, when they may be compared with the hub's (parity p05 0.997)
+ANE_SPACE = {"unsloth--embeddinggemma-300m@806f5f90": "embeddinggemma:coreml-w16-49b46b09799cb9f2530243ccf833799336790fedb034c32df5c5b09b361ea302"}
+
+
+def encode_running(texts: list[str], model: str) -> list[list[float]]:
+    """Queries, by the embedder that runs on this Mac already (#538, #541): it has the model in memory, and nothing is loaded
+    here. The address that is set comes first, then the two ports that ANEEmbedBar and ane-embed use. Only one whose /health
+    names the vector space of the stored vectors is asked; RuntimeError says why there was none."""
+    import json, math, urllib.request
+    open_ = urllib.request.build_opener(urllib.request.ProxyHandler({})).open   # the words of a search go through no proxy
+    why: list[str] = []
+    for url in dict.fromkeys((ane_url(), "http://127.0.0.1:11435", "http://127.0.0.1:11445")):
+        try:
+            with open_(f"{url}/health", timeout=3) as r:
+                space = json.load(r).get("vector_space_identity")
+            if space != ANE_SPACE.get(model):
+                why.append(f"{url} makes other vectors ({str(space)[:60]})")
+                continue
+            body = {"model": ANE_MODEL[model], "input": [PROMPT["query"] + t for t in texts]}
+            with open_(urllib.request.Request(f"{url}/api/embed", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=20) as r:
+                got = json.load(r)["embeddings"]
+            sizes = [math.sqrt(math.sumprod(v, v)) for v in got]
+            if len(got) != len(texts) or not all(0 < n < math.inf for n in sizes):
+                raise ValueError("no vector for each text")
+            return [[x / n for x in v] for v, n in zip(got, sizes)]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as ex:
+            why.append(f"{url}: {getattr(ex, 'reason', None) or ex}")
+    raise RuntimeError("no embedder on this Mac answers: " + "; ".join(why))
+
+
 def encode(texts: Iterable[str], model: str, kind: str = "query", engine: str | None = None) -> list[list[float]]:
     """-> list of unit vectors (lists of float). kind = query | document; engine = mps (sentence-transformers here,
     the default) | ane (ANEEmbedBar on this Mac) | ane2 (Neural Engine + GPU in-process, ane2.py; its mode from
     RELIC5_ANE2_MODE, split by default) | ane2-ane, ane2-gpu, ane2-split, ane2-queue (ane2 with that mode: ane2-ane =
     ANEEmbedBar's packages on the Neural Engine in this process, no app, no port, no GPU; ane2-queue = both engines take
-    the next batch from one shared counter). RELIC5_ENGINE sets the default."""
+    the next batch from one shared counter) | running (queries only: whichever embedder is up on this Mac). RELIC5_ENGINE sets the default."""
     engine = engine or os.environ.get("RELIC5_ENGINE", "mps")
     if engine == "ane2" or engine.startswith("ane2-"):
         from . import ane2
         return ane2.encode(list(texts), model, kind, mode=engine[5:] or None)
+    if engine == "running":
+        if kind != "query":
+            raise ValueError("engine running is for queries: `relic5 embed` compares an engine with the stored vectors first")
+        return encode_running(list(texts), model)
     if engine == "ane":
         return encode_ane(list(texts), model, kind)
     m = _model(model)
