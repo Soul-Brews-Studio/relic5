@@ -261,17 +261,17 @@ export function TopNav({ view, go, state, foot, theme, setTheme, badges, onPalet
 /** Phone: the five views people use there, as a bottom bar; the rest are one tap away in the palette. */
 export function TabBar({ view, go, onMore }: { view: View; go: (v: View) => void; onMore: () => void }) {
   return (
-    <nav aria-label="Views" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-[color-mix(in_srgb,var(--rail)_94%,transparent)] pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+    <nav aria-label="Views" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-[color-mix(in_srgb,var(--rail)_94%,transparent)] pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
       {VIEWS.filter(v => v.phone).map(v => {
         const I = v.icon, on = view === v.id;
         return (
           <button key={v.id} type="button" onClick={() => go(v.id)} aria-current={on ? "page" : undefined}
-            className={cx("flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold", on ? "text-accent" : "text-muted")}>
+            className={cx("flex min-h-14 min-w-11 flex-auto flex-col items-center justify-center gap-1 text-xs font-semibold", on ? "text-accent" : "text-muted")}>
             <I size={20} />{v.label}
           </button>
         );
       })}
-      <button type="button" onClick={onMore} aria-haspopup="dialog" className="flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold text-muted">
+      <button type="button" onClick={onMore} aria-haspopup="dialog" className="flex min-h-14 min-w-11 flex-auto flex-col items-center justify-center gap-1 text-xs font-semibold text-muted">
         <More size={20} />More
       </button>
     </nav>

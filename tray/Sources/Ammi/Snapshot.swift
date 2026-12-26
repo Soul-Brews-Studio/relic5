@@ -76,7 +76,7 @@ enum Snapshot {
         var a = Activity()
         (a.hours, a.firstHour, a.before) = ([102, 58, 138, 202, 166, 187, 97, 41, 12, 0, 37, 162, 280, 361, 232, 212, 269, 288, 313, 193, 159, 272, 354, 229], 22, 4_120)
         var s = Scene()
-        (s.mood, s.status, s.activity, s.machine, s.address, s.askedAt) = (.fine, h, a, "reef", "http://127.0.0.1:8795", now)
+        (s.mood, s.status, s.activity, s.machine, s.address, s.askedAt) = (.fine, h, a, "reef", "https://reef.example:8796", now)
         s.notes = ["relic-scan differs between machines: harbor 26.12.24, lagoon 26.10.26", "The oldest month was read with an older extract version."]
         return s
     }
@@ -111,7 +111,7 @@ enum Snapshot {
         var out = Scene()
         (out.mood, out.machine, out.address) = (.signedOut, "lagoon", "https://reef.example:8796")
         var first = Scene()
-        first.address = "http://127.0.0.1:8795"
+        first.address = "https://reef.example:8796"
         return [("fine", base), ("linked", linked), ("waits", waits), ("working", working), ("embedding", embedding), ("needs", needs), ("down", down), ("signed-out", out), ("first", first)]
     }
 

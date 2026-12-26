@@ -16,6 +16,9 @@ public enum WebAddress {
         return nil
     }
 
+    /// The hub's address as somebody reads it: by its name. On the hub itself the app asks 127.0.0.1, which no other machine can open.
+    public static func shown(_ hub: URL?, web: URL?) -> String { (hub.flatMap { isLoopback($0) ? web : nil } ?? hub)?.absoluteString ?? "" }
+
     public static func isLoopback(_ u: URL) -> Bool { ["127.0.0.1", "localhost", "::1", "[::1]"].contains(u.host()?.lowercased() ?? "") }
 
     // MARK: a page, signed in

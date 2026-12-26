@@ -43,13 +43,14 @@ struct Press: ButtonStyle {
     var kind: Kind = .plain
     var height = Size.button
     var wide = true
+    var tint: Color?   // of a quiet button that has to be seen
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Type.strong)
-            .foregroundStyle(!enabled ? Theme.faint : kind == .primary ? Theme.onAccent : kind == .quiet ? (over ? Theme.text : Theme.muted) : Theme.soft)
+            .foregroundStyle(!enabled ? Theme.faint : kind == .primary ? Theme.onAccent : kind == .quiet ? (tint ?? (over ? Theme.text : Theme.muted)) : Theme.soft)
             .padding(.horizontal, kind == .quiet ? 6 : 14)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: height)
             .background(face(configuration.isPressed), in: RoundedRectangle(cornerRadius: 10))

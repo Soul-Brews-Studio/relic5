@@ -1,5 +1,5 @@
 // Every open incident on its own page, the text in full (Nat, 2026-10-25: "22 open incidents, needs a look: should
-// click and open full page?"). The floating card hides on this page; the list is the same one.
+// click and open full page?"). The badge in the corner hides on this page; the list is the same one.
 import { IncidentRow, type Incident } from "../components/Incidents";
 import { usePoll } from "../api";
 import { ago, bkk, num } from "../format";
@@ -40,7 +40,7 @@ function PageErrors() {
 }
 
 export function IncidentsView({ items, s }: { items: Incident[]; s: Status | null }) {
-  const failed = items.filter(i => i.level === "failed"), notes = items.filter(i => i.note), warn = items.filter(i => i.level !== "failed" && !i.note);
+  const failed = items.filter(i => i.level === "failed"), warn = items.filter(i => i.level !== "failed");
   const group = (title: string, sub: string, xs: typeof items) => xs.length > 0 && (
     <section className="mb-8">
       <SectionHead sub={sub}>{title} · {xs.length}</SectionHead>
@@ -55,8 +55,7 @@ export function IncidentsView({ items, s }: { items: Incident[]; s: Status | nul
       {!items.length && <p className={"m-0 rounded-2xl border border-line bg-panel px-5 py-4 text-sm " + (s ? "text-ok" : "text-muted")}>
         {!s ? "Reading the hub…" : s.copy ? "Nothing open: this copy's index and disk are fine, and the hub has no warnings." : "Nothing open: every check passes and the hub has no warnings."}</p>}
       {group("Failing", "something stopped working", failed)}
-      {group("Needs a look", "late, stale or out of step, still serving", warn)}
-      {group("Notes", "what the hub noticed by itself; nothing here waits for you", notes)}
+      {group("Warnings", "late, stale or out of step, then what the hub noticed by itself; all of it still works", warn)}
       <PageErrors />
     </>
   );

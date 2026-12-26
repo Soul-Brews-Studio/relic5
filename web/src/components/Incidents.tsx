@@ -1,16 +1,17 @@
 // What is open at the hub: failing and late checks (the same checks as Home's), the hub's own notes that no check already
-// says, a failed poll. Each one with its severity and the command that fixes it. Only what FAILED floats, in one card on every
-// page: it held the warnings too (2026-10-25), covered what was being read for things nobody had to do, and came back
-// whenever the load in one of them changed (Nat, 2026-12-25: "the right yellow very annoying"). It folds to a small badge;
-// another failure opens it again. It sits bottom-right, above the phone's tab bar.
+// says, a failed poll. Each one with its severity and the command that fixes it. A badge in the corner of every page counts
+// them in their colour and stays closed until somebody clicks it (Nat, 2026-12-26: "make warning back to color, collapse by
+// default and can click"). Only what FAILED opens the card by itself, once: the warnings did too (2026-10-25), covered what
+// was being read for things nobody had to do, and came back whenever the load in one of them changed (Nat, 2026-12-25: "the
+// right yellow very annoying"). It sits bottom-right, above the phone's tab bar.
 import { copyText } from "../format";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePoll } from "../api";
 import { bkk } from "../format";
 import { checks, isNote, rank, untold } from "../views/GlancePage";
 import type { JobEvent, Status } from "../types";
-import { Badge, type Level } from "./HealthCard";
-import { Close } from "./Icons";
+import type { Level } from "./HealthCard";
+import { Alert, Chevron, Close, Cross } from "./Icons";
 import type { HubState } from "./Shell";
 import { allIn, apart, unclear } from "./sync";
 import { cx } from "./ui";
@@ -55,7 +56,7 @@ export function IncidentRow({ i, full }: { i: Incident; full?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <li className={cx("flex gap-3 border-b border-line last:border-b-0", full ? "px-5 py-4" : "px-4 py-3")}>
-      <span className={cx("mt-1.5 size-2.5 flex-none rounded-full", i.level === "failed" ? "bg-danger" : i.note ? "bg-muted" : "bg-warning")} aria-label={i.level === "failed" ? "failed" : i.note ? "note" : "warning"} />
+      <span className={cx("mt-1.5 size-2.5 flex-none rounded-full", i.level === "failed" ? "bg-danger" : "bg-warning")} role="img" aria-label={i.level === "failed" ? "failed" : "warning"} />
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold text-text">{i.title}</div>
         <p className={cx("m-0 mt-0.5 text-sm break-words text-soft", !full && "line-clamp-3")} title={full ? undefined : i.text}>{i.text}</p>
@@ -71,30 +72,57 @@ export function IncidentRow({ i, full }: { i: Incident; full?: boolean }) {
   );
 }
 
-export function Incidents({ items, open, hidden }: { items: Incident[]; open: () => void; hidden?: boolean }) {
-  const failed = items.filter(i => i.level === "failed"), n = failed.length, sig = failed.map(i => i.key).join("|");
-  const [folded, setFolded] = useState(() => localStorage.getItem("relic5-incidents") === sig && sig !== "");
-  useEffect(() => { setFolded(localStorage.getItem("relic5-incidents") === sig); }, [sig]);   // another failure opens it again
-  const fold = (v: boolean) => { localStorage.setItem("relic5-incidents", v ? sig : ""); setFolded(v); };
-  if (!n || hidden) return null;
-  const what = `${n} ${n === 1 ? "thing" : "things"} failed`;
-  if (folded) return (
-    <button type="button" onClick={() => fold(false)} aria-label={`${what}: show`}
-      className="fixed right-4 bottom-20 z-40 inline-flex min-h-11 items-center gap-2 rounded-full border border-danger bg-panel py-1.5 pr-4 pl-1.5 text-sm font-semibold text-text shadow-[var(--shadow-pop)] sm:bottom-4">
-      <Badge level="failed" /> {n} failed
-    </button>
-  );
+/** How many warnings there are, in the same words wherever they are named: all that is open and did not fail. */
+export const warnings = (n: number) => `${n} ${n === 1 ? "warning" : "warnings"}`;
+
+const CLOSED = "relic5-incidents";   // the failures that somebody closed; a warning is never remembered, for it never opens the card
+
+export function Incidents({ items, open: all, hidden }: { items: Incident[]; open: () => void; hidden?: boolean }) {
+  const failed = items.filter(i => i.level === "failed"), rest = items.filter(i => i.level !== "failed"), n = failed.length;
+  const sig = failed.map(i => i.key).join("|"), what = `${n} ${n === 1 ? "thing" : "things"} failed`;
+  const [closed, setClosed] = useState(() => localStorage.getItem(CLOSED) ?? "");
+  const [asked, setAsked] = useState(false);   // the card, by a click
+  const [more, setMore] = useState(false);     // the warnings below what failed
+  const badge = useRef<HTMLButtonElement>(null);
+  const open = asked || (n > 0 && closed !== sig);   // another failure opens it again
+  const show = (on: boolean) => { setAsked(on); setMore(on); };
+  const close = () => { if (n) { localStorage.setItem(CLOSED, sig); setClosed(sig); } show(false); badge.current?.focus(); };
+  const away = hidden || !items.length;
+  useEffect(() => { if (away) show(false); }, [away]);   // the next warning finds it closed
+  useEffect(() => {
+    if (!asked && !more) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) close(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  });
+  if (away) return null;
   return (
-    <aside aria-label="What failed" role="status"
-      className="fixed right-4 bottom-20 z-40 flex max-h-[min(70dvh,560px)] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-danger bg-panel shadow-[var(--shadow-pop)] sm:bottom-4">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <a href="#tab=incidents" onClick={e => { e.preventDefault(); open(); }} className="text-sm font-bold text-text hover:text-accent" title="Open it on its own page">{what}</a>
-        <a href="#tab=incidents" onClick={e => { e.preventDefault(); open(); }} className="ml-auto inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-accent hover:bg-raised">See all</a>
-        <button type="button" onClick={() => fold(true)} aria-label="Fold it" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-raised hover:text-text"><Close size={16} /></button>
-      </header>
-      <ol className="m-0 flex list-none flex-col overflow-y-auto p-0">
-        {failed.map(i => <IncidentRow key={i.key} i={i} />)}
-      </ol>
-    </aside>
+    <div className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2 sm:bottom-4">
+      {open && (
+        <aside id="incidents-card" aria-label={n ? what : warnings(rest.length)} role={asked ? undefined : "status"}
+          className={cx("flex max-h-[min(calc(100dvh-10rem),560px)] w-[380px] max-w-full flex-col overflow-hidden rounded-2xl border bg-panel shadow-[var(--shadow-pop)]", n ? "border-danger" : "border-warning")}>
+          <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+            <b className={cx("text-sm", n ? "text-danger" : "text-warning")}>{n ? what : warnings(rest.length)}</b>
+            <a href="#tab=incidents" onClick={e => { e.preventDefault(); all(); }} className="ml-auto inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-accent hover:bg-raised" title="Each of them in full, on its own page">See all</a>
+            <button type="button" onClick={close} aria-label="Close" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-raised hover:text-text"><Close size={16} /></button>
+          </header>
+          <div className="overflow-y-auto">
+            <ol className="m-0 list-none p-0">{failed.map(i => <IncidentRow key={i.key} i={i} />)}</ol>
+            {n > 0 && rest.length > 0 && (
+              <button type="button" aria-expanded={more} onClick={() => setMore(!more)}
+                className="flex min-h-11 w-full items-center gap-2 border-t border-line px-4 text-left text-sm font-semibold text-warning hover:bg-raised">
+                <Alert size={16} /> {warnings(rest.length)} <span className={cx("ml-auto text-muted transition-transform", more && "rotate-90")}><Chevron size={16} /></span>
+              </button>
+            )}
+            {(!n || more) && <ol className="m-0 list-none p-0">{rest.map(i => <IncidentRow key={i.key} i={i} />)}</ol>}
+          </div>
+        </aside>
+      )}
+      <button ref={badge} type="button" aria-expanded={open} aria-controls={open ? "incidents-card" : undefined} onClick={() => open ? close() : show(true)}
+        className={cx("inline-flex min-h-11 items-center gap-3 rounded-full border bg-panel px-4 text-sm font-semibold shadow-[var(--shadow-pop)] hover:bg-raised sm:min-h-10", n ? "border-danger" : "border-warning")}>
+        {n > 0 && <span className="inline-flex items-center gap-2 text-danger"><Cross size={16} /> {n} failed</span>}
+        {rest.length > 0 && <span className="inline-flex items-center gap-2 text-warning"><Alert size={16} /> {warnings(rest.length)}</span>}
+      </button>
+    </div>
   );
 }

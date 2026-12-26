@@ -144,7 +144,7 @@ export function App() {
           <span className={cx("flex items-center gap-1.5 truncate text-xs font-semibold", hub.state === "ok" ? "text-ok" : hub.state === "failed" ? "text-danger" : hub.state === "warning" ? "text-warning" : "text-muted")}><span className="size-2 rounded-full bg-current" />{hub.short} · {clock(status.at)}</span>
           <button type="button" onClick={() => setPalette(true)} aria-label="Search or jump" className="ml-auto grid size-11 place-items-center rounded-lg border border-line text-muted"><SearchIcon size={18} /></button>
         </header>
-        <main className="mx-auto max-w-[1600px] px-5 pt-6 pb-28 sm:px-10 sm:pt-10">
+        <main className="mx-auto max-w-[1600px] px-5 pt-6 pb-32 sm:px-10 sm:pt-10 sm:pb-28">
           {st.view !== "home" && s?.copy && (
             <p className="m-0 mb-6 rounded-xl border border-line bg-panel px-5 py-3 text-sm text-soft">
               A copy of {s.copy.of}'s hub, as of {bkk(s.copy.at)} Bangkok ({ago(s.copy.at)}, snapshot {s.copy.snapshot}). Search works; nothing new arrives here, so push, backup and seal checks are off.

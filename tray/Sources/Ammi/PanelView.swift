@@ -459,15 +459,28 @@ struct FooterView: View {
             }
             HStack {
                 if !s.notes.isEmpty {
-                    Button(model.showNotes ? "Hide the notes" : Num.count(s.notes.count, "note")) { model.showNotes.toggle() }
-                        .buttonStyle(Press(kind: .quiet, height: 30, wide: false))
+                    // as on the hub's pages (#495): counted in their colour, closed until somebody clicks
+                    Button { model.showNotes.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle").imageScale(.small)
+                            Text(Num.count(s.notes.count, "warning"))
+                            Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.muted).rotationEffect(.degrees(model.showNotes ? 90 : 0))
+                        }
+                    }
+                    .buttonStyle(Press(kind: .quiet, height: 30, wide: false, tint: Theme.warn))
+                    .accessibilityHint(model.showNotes ? "Hides them" : "Shows them")
                 }
                 Spacer()
                 if let v = s.status?.version { Text("relic5 \(v)").font(Type.small).foregroundStyle(Theme.faint).textSelection(.enabled) }
             }
             if model.showNotes {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(s.notes.prefix(8), id: \.self) { Text($0).font(Type.small).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                    ForEach(s.notes.prefix(8), id: \.self) { note in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Circle().fill(Theme.warn).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 2 }
+                            Text(note).font(Type.small).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                    }
                 }
                 .padding(.horizontal, 6)
             }
