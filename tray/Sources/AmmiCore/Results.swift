@@ -36,15 +36,18 @@ public enum Results {
         return .done("\(came), in \(took)." + (away.isEmpty ? " The hub does the rest." : " Not there: \(names(away))."))
     }
 
-    /// The reason in what an import printed: the first step with a ✗, else the scan (only the box at the end says that one), else its last words.
+    /// The reason in what an import printed: the scan, which has no ✗ but says why and ends, else the first step with one, else its last words.
+    /// The steps have the names that stand in the panel.
     static func why(_ lines: [String]) -> String? {
         let plain = lines.map(plain).filter { !$0.isEmpty }
+        if let scan = plain.first(where: { $0.contains(#/^scan rc=(?!0:)/#) }) {
+            return Needs.clip("\(ImportRun.Step(id: "scan").name) failed: \(plain.last { $0.hasPrefix("relic-scan: ") }.map { String($0.dropFirst(12)) } ?? scan)", 200)
+        }
         for l in plain {
             guard let m = l.firstMatch(of: #/^(\S+)\s+✗\s*(rc=\d+)?\s*(?:[\d.]+\s?m?s)?\s*(.*)$/#) else { continue }
-            let rest = String(m.3), step = Say.step(String(m.1))
+            let rest = String(m.3), step = ImportRun.Step(id: String(m.1)).name
             return Needs.clip("\(step) failed: \(rest.isEmpty ? m.2.map(String.init) ?? "it does not say why" : rest)", 200)
         }
-        if let scan = plain.first(where: { $0.contains("scan rc=") }) { return Needs.clip("reading failed: \(scan)", 200) }
         return plain.last { !$0.contains("RELIC5·IMPORT") }.map { Needs.clip($0, 200) }
     }
 

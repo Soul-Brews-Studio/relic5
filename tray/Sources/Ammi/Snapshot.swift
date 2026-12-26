@@ -115,7 +115,12 @@ enum Snapshot {
         (out.mood, out.machine, out.address) = (.signedOut, "lagoon", "https://reef.example:8796")
         var first = Scene()
         first.address = "https://reef.example:8796"
-        return [("fine", base), ("linked", linked), ("waits", waits), ("working", working), ("embedding", embedding), ("needs", needs), ("down", down), ("signed-out", out), ("first", first)]
+        var there = base                          // the hub is another Mac
+        there.machine = "harbor"
+        var long = linked                         // names that take all the room
+        (long.status!.machines[2].name, long.status!.machines[1].name) = ("reef-at-the-old-pier", "lagoon-workshop-mini")
+        (long.status!.hub, long.machine) = ("reef-at-the-old-pier", "reef-at-the-old-pier")
+        return [("fine", base), ("there", there), ("long", long), ("linked", linked), ("waits", waits), ("working", working), ("embedding", embedding), ("needs", needs), ("down", down), ("signed-out", out), ("first", first)]
     }
 
     /// What `relic5 import` prints, and after how many seconds.
@@ -123,14 +128,14 @@ enum Snapshot {
         (0, "2026-12-25 21:38:46 relic5 import (harbor -> https://reef.example:8796)"),
         (2, "\u{1b}[2K  scan ⠹ 14,920 entries walked · 61 homes · 0 .jsonl listed · 2s"), (6, "\u{1b}[2K  scan ⠼ 48,210 entries walked · 61 homes · 30,877 .jsonl listed · 6s"),
         (7, "run: 2 folders could not be read, e.g. ~/Desktop"), (7, "ledger: 31,204 versions of 30,877 files"),
-        (7, "run: scan 7.1s · new 14 · grown 6 · rewritten 0 · unchanged 30,857 · gone 0 · 212 MB to read"),
+        (7, "run: scan 7.1s · new 14 · grown 6 · rewritten 0 · unchanged 30,857 · gone 0 · 0.21 GB to read"),
         (11, "parse: 20 files · 212 MB · 61,480 rows in 3.6s"), (19, "  2026-12: 61,480 rows + 1,902,118 -> 2026-12.parquet"), (19, "merge: 1 months in 8.2s · total 8.4s"),
         (21, "vaults: 12 repos, 4,310 notes"), (22, "run: done in 22.4s · 61,480 rows · 1 month"),
         (23, "  extract ⠋ 0.3s"), (30, "  extract ✓ 8.1s"), (31, "  push    ⠙ 0.4s"), (44, "  push    ⠴ 13.6s"),
     ]
     static let rest: [(Double, String)] = [
         (69, "  push    ✓ 38.9s"), (69, "╭─ ▓▒░ RELIC5·IMPORT ░▒▓ ──────────────────╮"), (69, "│ harbor -> hub reef: text 1,449,107 · thinking 156,089     │"),
-        (69, "│ not read: ~/Desktop, ~/Documents                          │"), (69, "│ 3 part(s) cut in 8.0s · 61,480 chunks · pushed 3 month files, 1.9 MB │"),
+        (69, "│ not read: ~/Desktop, ~/Documents. macOS would first ask on the screen (docs/IMPORT.md) │"), (69, "│ 3 part(s) cut in 8.0s · 61,480 chunks · pushed 3 month files, 1.9 MB │"),
         (69, "│ the hub indexes it now                                    │"), (69, "│ sync queued · total 69.8s                                 │"), (69, "╰───────────────────────────────────────────╯"),
     ]
     static func run(_ lines: [(Double, String)], ago: Double, end: Outcome? = nil) -> ImportRun {

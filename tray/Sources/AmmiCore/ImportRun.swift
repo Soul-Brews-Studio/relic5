@@ -35,8 +35,12 @@ public struct ImportRun: Equatable, Sendable {
     public private(set) var end: Outcome?
     public private(set) var seconds: Double?     // in all
     private var counting = false                 // the last line only counts
-    private var fresh: Int?, longer: Int?, bytes: String?
-    private var said = Set<String>()             // what the box at the end says: "queued", "nothing", "indexed"
+    private var fresh: Int?, longer: Int?        // transcripts that the scan read
+    private var went: Went?                      // what the push itself says that it took along
+    private var queued = false                   // the hub indexes it
+    private var keeps = false                    // the skip list keeps sessions here
+    private var unread: String?                  // "~/Desktop, ~/Documents": left out, for macOS would first ask on the screen
+    private enum Went: Equatable, Sendable { case months, notes, nothing }
 
     /// The hub takes over after the push; one from before #442 has its index run by the import, and those steps come when they begin.
     public init(since: Date) {
@@ -67,7 +71,7 @@ public struct ImportRun: Equatable, Sendable {
         guard end == nil else { return }
         let line = Self.visible(raw), text = Results.plain(raw)
         guard !text.isEmpty else { return }
-        let counts = text.unicodeScalars.contains { (0x2800...0x28ff).contains($0.value) }
+        let counts = Self.onlyCounts(raw)
         if counting { lines.removeLast() }
         lines.append(line)
         counting = counts
@@ -88,22 +92,27 @@ public struct ImportRun: Equatable, Sendable {
             func n(_ key: String) -> Int? { text.firstMatch(of: try! Regex("\\b\(key) ([\\d,]+)")).flatMap { Int(String($0.output[1].substring ?? "").replacing(",", with: "")) } }
             guard let new = n("new"), let grown = n("grown") else { return }
             (fresh, longer) = (new, grown + (n("rewritten") ?? 0))
-            bytes = text.firstMatch(of: #/([\d.,]+ [KMGT]?i?B) to read/#).map { String($0.1) }
-            let parts = Self.count(new, longer!)
-            set("scan", parts.isEmpty ? "nothing new" : ([parts] + (bytes.map { [$0] } ?? [])).joined(separator: ", "))
+            let parts = Self.count(new, longer!), size = text.firstMatch(of: #/([\d.,]+ [KMGT]?i?B) to read/#).flatMap { Self.size($0.1) }
+            set("scan", parts.isEmpty ? "nothing new" : [parts, size].compactMap { $0 }.joined(separator: ", "))
         } else if text.hasPrefix("run: done in ") {
             finish("scan", .done, seconds: Self.seconds(String(text.dropFirst(13))), at: at)
-        } else if text.hasPrefix("scan rc=") {      // only the box at the end says that one
+        } else if text.hasPrefix("relic-scan: ") || text.contains(#/^scan rc=(?!0:)/#) {      // it says why and ends; the box at the end says the other one
             finish("scan", .failed, seconds: nil, at: at)
         } else if let m = text.firstMatch(of: #/\bpushed (\d+) month files?, ([\d.,]+ [KMGT]?i?B)/#) {
-            set("push", "\(Num.count(Int(m.1) ?? 0, "file")), \(m.2)")      // a month has one for each kind of row
+            set("push", [Num.count(Int(m.1) ?? 0, "file"), Self.size(m.2)].compactMap { $0 }.joined(separator: ", "))      // a month has one for each kind of row
+            went = .months
         } else if text.contains("nothing new to push") {
             set("push", "nothing to send")
-            said.insert("nothing")
-        } else if text.firstMatch(of: #/\bpushed (\d+) files? of notes/#) != nil {
+            went = .nothing
+        } else if text.contains(#/\bpushed (\d+) files? of notes/#) {
             set("push", "notes and settings")
+            went = .notes
         } else if text.contains("the hub indexes it now") {
-            said.insert("queued")
+            queued = true
+        } else if let m = text.firstMatch(of: #/^skip list: ([\d,]+) sessions/#) {
+            keeps = m.1 != "0"
+        } else if let m = text.firstMatch(of: #/^not read: (.+?)(?:\. .*)?$/#) {
+            unread = String(m.1)
         }
     }
 
@@ -142,17 +151,33 @@ public struct ImportRun: Equatable, Sendable {
             case .note: (steps[i].state, steps[i].seconds) = (.waiting, nil)     // stopped: it is not done, and nothing is wrong with it
             }
         }
-        guard case .done = outcome else { end = outcome; return }
-        let took = When.duration(seconds!)
-        if let fresh, let longer {
-            let what = Self.count(fresh, longer)
-            if what.isEmpty {
-                end = .done(said.contains("queued") ? "No new session on this Mac; notes or settings were sent, in \(took)." : "Nothing new on this Mac. It took \(took).")
-            } else {
-                let where_ = said.contains("queued") ? "The hub indexes them now." : steps.contains { $0.id == "index" && $0.state == .done } ? "They can be found now." : "The hub does the rest."
-                end = said.contains("nothing") ? .done("\(what), and nothing in them for the hub. It took \(took).") : .done("\(what) \(fresh + longer == 1 ? "transcript" : "transcripts") sent, in \(took). \(where_)")
-            }
-        } else { end = outcome }
+        guard case .done(let plain) = outcome else { end = outcome; return }
+        end = .done([sentence(When.duration(seconds!)) ?? plain, unread.map { "Not looked at: \($0)." }].compactMap { $0 }.joined(separator: " "))
+    }
+
+    /// What was read is one thing and what went to the hub another: what an import read whose push then failed goes with the next one, and what
+    /// the skip list names is read and stays here. So the push has the word, and the scan only says how many.
+    private func sentence(_ took: String) -> String? {
+        guard let fresh, let longer else { return nil }
+        let one = fresh + longer == 1, read = Self.count(fresh, longer), files = "\(read) \(one ? "transcript" : "transcripts")"
+        func then(_ it: String, _ can: String) -> String {
+            queued ? "The hub indexes \(it) now." : steps.contains { $0.id == "index" && $0.state == .done } ? "\(can) can be found now." : "The hub does the rest."
+        }
+        switch (went, read.isEmpty) {
+        case (.months, true): return "Sent what was still waiting here, in \(took). \(then("it", "It"))"
+        case (.months, false), (nil, false):
+            return "\(files) sent\(keeps ? ", without what the skip list keeps here," : ",") in \(took). \(one ? then("it", "It") : then("them", "They"))"
+        case (.notes, true): return "No new session on this Mac; notes or settings were sent, in \(took)."
+        case (.notes, false): return "\(files), and nothing in \(one ? "it" : "them") for the hub; notes or settings were sent, in \(took)."
+        case (.nothing, false): return "\(files), and nothing in \(one ? "it" : "them") for the hub. It took \(took)."
+        case (.nothing, true), (nil, true): return "Nothing new on this Mac. It took \(took)."
+        }
+    }
+
+    /// It failed, and the hub has got nothing from this Mac since, by whichever way.
+    public func isOut(pushedAt: Date?) -> Bool {
+        guard hasFailed, let seconds else { return false }
+        return pushedAt.map { $0 <= since.addingTimeInterval(seconds) } ?? true
     }
 
     // MARK: how far it is
@@ -181,6 +206,12 @@ public struct ImportRun: Equatable, Sendable {
 
     // MARK: words
 
+    /// A line that the next one replaces: the frame of a spinner, or relic-scan's bar ("parse ━━╸── 45%  …").
+    public static func onlyCounts(_ s: String) -> Bool {
+        s.unicodeScalars.contains { (0x2800...0x28ff).contains($0.value) } || Results.plain(s).contains(#/^parse\s+[━╸─╺]/#)
+    }
+    /// The programs give a size in one unit, however small it is: "0.00 GB" and "0.0 MB" say nothing.
+    private static func size(_ s: Substring) -> String? { s.contains(#/[1-9]/#) ? String(s) : nil }
     /// "82 new and 29 longer", "1 new", ""
     private static func count(_ new: Int, _ longer: Int) -> String {
         [new > 0 ? "\(Num.full(new)) new" : nil, longer > 0 ? "\(Num.full(longer)) longer" : nil].compactMap { $0 }.joined(separator: " and ")

@@ -20,6 +20,8 @@ struct Scene: Equatable {
     var ended: String?            // what it was: "Done in 1 min 56 s"
 
     var isHub: Bool { status.map { !$0.hub.isEmpty && $0.hub == machine } ?? false }
+    /// This Mac, as the hub knows it.
+    var here: HubStatus.Machine? { status?.machines.first { $0.name == machine } }
     /// The hub takes a call for another machine from its own Mac only (docs/SYNC.md).
     var canCall: Bool { isHub && !linked.isEmpty }
     /// What is counted below the rest. What needs somebody stands above and is no second time in it: together it is the number on the hub's page.
@@ -216,7 +218,7 @@ final class Model {
     /// `relic5 import` on this Mac: scan, extract, push; the hub does the rest by itself. It takes minutes, so the panel shows its steps
     /// and its words, some times a second and only while somebody looks.
     func importHere() {
-        guard !task.isRunning else { return }
+        guard !busy else { return }
         let start = Date(), inbox = Inbox()
         (live, showRun) = (ImportRun(since: start), true)
         importing = live
@@ -251,6 +253,11 @@ final class Model {
     }
     func closeImport() { if importing?.isRunning == false { (importing, showRun) = (nil, false); onChange() } }
     func copyRun() { if let r = importing { copy(r.output, as: "import") } }
+
+    /// Something of this Mac runs already: what somebody clicked, or an import that the hub asked for. Two at once are in each other's way.
+    var busy: Bool { task.isRunning || scene.linked.first { $0.name == scene.machine }?.call?.isOpen == true }
+    /// The last import from here did not go through, and none since.
+    var isOut: Bool { importing?.isOut(pushedAt: scene.here?.pushedAt) == true }
 
     /// Call every machine that registered; where nobody can be called it is only this one.
     func syncAll() { scene.canCall ? run(["sync", "--all", "--json"], "Calling the machines") : importHere() }

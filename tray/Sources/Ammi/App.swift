@@ -56,7 +56,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func changed() {
         let s = model.scene
-        let sign: MenuGlyph.Sign = s.mood == .down || s.mood == .signedOut ? .asleep : s.needs.isEmpty && model.importing?.hasFailed != true ? .plain : .dot
+        let sign: MenuGlyph.Sign = s.mood == .down || s.mood == .signedOut ? .asleep : s.needs.isEmpty && !model.isOut ? .plain : .dot
         // one short number at most: how far it is, how long it runs, or how many things wait
         var words = model.importWords ?? ""
         if !words.isEmpty {} else if let w = s.work {
@@ -94,7 +94,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             m.addItem(i)
         }
         add("Open relic5 in the browser", #selector(openWeb), enabled: model.web != nil)
-        add("Import this Mac", #selector(importHere), enabled: !model.task.isRunning)
+        add("Import this Mac", #selector(importHere), enabled: !model.busy)
         if model.scene.canCall { add("Sync all machines", #selector(syncAll), enabled: !model.task.isRunning) }
         m.addItem(.separator())
         add("Popup while the hub works", #selector(flipPopup), on: model.settings.popup)

@@ -341,6 +341,14 @@ final class CommandTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(t0), 6)
     }
 
+    /// Ten frames a second are no lines: the one with the reason is still there after minutes of them.
+    func testTheReasonStays() async throws {
+        let frames = "i=0; while [ $i -lt 400 ]; do printf '  push    ⠋ %ss\\r' $i; i=$((i+1)); done"
+        try relic5("\(frames); echo; echo '  extract ✗ rc=3 0.2s'; \(frames); echo; echo '│ ▸ relic5 search …   ▸ https://reef.example:8796 │'; exit 1")
+        let end = await Commands().run(["import"]) { _ in }
+        XCTAssertEqual(end, .failed("Sorting failed: rc=3"))
+    }
+
     func testStopEndsItAndWhatItStarted() async throws {
         try relic5("sleep 300 & echo $! > \(dir.path)/child; wait")
         let c = Commands(), t0 = Date()

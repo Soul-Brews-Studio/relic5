@@ -107,7 +107,7 @@ struct HeaderView: View {
     /// One plain sentence, and one more that says why.
     static func words(_ s: Scene, now: Date, run: ImportRun? = nil) -> (String, String) {
         if let run = leads(run, s) { return (run.doing, "You can close this panel; it goes on.") }
-        if run?.hasFailed == true, s.mood == .fine { return ("This Mac is not in yet.", "Its import did not go through.") }
+        if run?.isOut(pushedAt: s.here?.pushedAt) == true, s.mood == .fine { return ("This Mac is not in yet.", "Its import did not go through.") }
         switch s.mood {
         case .waiting: return ("Asking the hub…", s.address)
         case .down: return ("The hub does not answer.", [s.askedAt.map { "It did \(When.ago($0, now: now)). " } ?? "", s.problem].joined())
@@ -358,6 +358,10 @@ struct MachineRow: View {
     var link: LinkedMachine?
     var now: Date
 
+    private var isHere: Bool { machine.name == model.scene.machine }
+    /// Which one it is, in as many words as there is room for: the name comes first.
+    private var marks: [String] { isHub && isHere ? ["the hub, this Mac", "hub, this Mac", "this Mac"] : isHub ? ["the hub", "hub"] : isHere ? ["this Mac"] : [] }
+
     private var color: Color {
         switch Say.machine(machine) {
         case "ok": return Theme.ok
@@ -369,8 +373,14 @@ struct MachineRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Circle().fill(color).frame(width: 8, height: 8).padding(.trailing, 2)
-            Text(machine.name).font(Type.strong).foregroundStyle(Theme.text).lineLimit(1).layoutPriority(1)
-            if isHub { Text("the hub").font(Type.small).foregroundStyle(Theme.faint).fixedSize() }
+            Text(machine.name).font(Type.strong).foregroundStyle(Theme.text).lineLimit(1).layoutPriority(2)
+            if !marks.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    ForEach(marks, id: \.self) { Text($0).fixedSize() }
+                    Color.clear.frame(width: 0, height: 1)
+                }
+                .font(Type.small).foregroundStyle(Theme.faint).layoutPriority(1)
+            }
             if let c = link?.call, c.isOpen {
                 Text(c.state == "waiting" ? "called" : Say.step(c.step)).font(Type.small).foregroundStyle(Theme.accent).fixedSize()
             } else {
@@ -391,12 +401,12 @@ struct MachineRow: View {
 
     /// Asks this machine for what is new on it. One that never registered has no button; one that is away has a dim one.
     @ViewBuilder private var call: some View {
-        let mine = machine.name == model.scene.machine, busy = model.task.isRunning || link?.call?.isOpen == true
-        if mine || link != nil {
+        let busy = model.task.isRunning || link?.call?.isOpen == true
+        if isHere || link != nil {
             Button { model.sync(machine.name) } label: { Image(systemName: "arrow.down.circle").font(.system(size: 17)) }
                 .buttonStyle(Press(kind: .quiet, height: 32, wide: false))
-                .disabled(busy || !(mine || link?.online == true))
-                .help(mine ? "Read what is new on this Mac" : link?.online == true ? "Ask \(machine.name) for what is new. It reads and sends; the index and the embeddings are made on the hub."
+                .disabled(busy || !(isHere || link?.online == true))
+                .help(isHere ? "Read what is new on this Mac" : link?.online == true ? "Ask \(machine.name) for what is new. It reads and sends; the index and the embeddings are made on the hub."
                       : "\(machine.name) is not there now" + (link?.lastSeen.map { ", last seen \(When.ago($0, now: now))" } ?? "") + ".")
                 .accessibilityLabel("Sync \(machine.name)")
         } else {
@@ -461,7 +471,7 @@ struct FooterView: View {
                 Button { model.syncAll() } label: {
                     Label(s.canCall ? "Sync all machines" : "Import this Mac", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .buttonStyle(Press(kind: .primary)).disabled(model.task.isRunning || s.stale)
+                .buttonStyle(Press(kind: .primary)).disabled((s.canCall ? model.task.isRunning : model.busy) || s.stale)
                 Button { model.visit() } label: { Label("Open relic5", systemImage: "arrow.up.right.square") }
                     .buttonStyle(Press()).disabled(model.web == nil)
             }
