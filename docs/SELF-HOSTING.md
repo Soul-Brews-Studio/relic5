@@ -47,6 +47,34 @@ launchctl bootout gui/$(id -u)/<label>
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist   # "error 5": the old one is not gone yet, once more
 ```
 
+## A hub in an account of its own (macOS)
+
+On a Mac where people and agents work, a macOS account that does nothing but run the hub (`relic5` below, a Standard one) keeps the store
+away from everybody else's programs. Its home and its store have mode 700.
+
+- **Every `hub-ssh` names that account,** on the hub's own Mac too: `relic5@mini.example.ts.net`. `local` means this machine *and* this
+  account, so it is right in the hub's account only. A target without an account in it is the caller's own, as ssh takes it. (#500: before, any
+  target that named this machine was `local`, and an import went into the store that lay in the person's own home.)
+- **`hub-ssh` is also how a machine knows whose store it is.** A web address does not name an account. With the line above every read asks the
+  hub, although an old `~/relic5` lies in the person's home. That one still answers when the hub is away, and says so; move it aside when the
+  new hub has proven itself.
+- **An import that finds `local`,** while the hub's store belongs to another account, stops before it sends anything (exit 2) and names the
+  file to change.
+- **launchd starts it as a LaunchDaemon:** `/Library/LaunchDaemons/<label>.plist` with `UserName`. `ProcessType` as above, `HOME` in its
+  `EnvironmentVariables`, and as program `<checkout>/.venv/bin/relic5 serve`, so that no start needs `uv` or the network. Its label is in the
+  domain `system/`, not in `gui/<uid>/`.
+- **`tailscale` has to be in that `PATH`.** The hub asks it for its own name; without the answer it refuses every passkey (403), and tokens
+  still work. It asks again every 30 seconds, so it may start before Tailscale does.
+- **Tailscale's app and the embedder stay with the person who signs in at the Mac.** The app does not run before somebody has signed in
+  ([its table](https://tailscale.com/docs/concepts/macos-variants)), and until then only the Mac itself reaches the hub. For the Neural Engine
+  [Apple's engineers](https://developer.apple.com/forums/thread/820379) do not promise that it works for a daemon. The hub talks to the
+  embedder at its loopback address, whoever runs it, and takes up what waited when it comes back.
+- **Start it with `RELIC5_DOORS=token`** ([below](#who-gets-in-without-a-token)): loopback does not say which account is calling.
+- **Take the sign-in files along** from the folder of the old account's `tokens.json`: beside it lie `passkeys.json` with the browsers that are
+  signed in, `links.json`, `oauth.json` and `seen.json`. A passkey belongs to the host name: under a new one it has to be added again.
+- **A key that may push may do everything as that account,** for a push is rsync and a shell. One key for each machine, and only for
+  machines that are yours (#502).
+
 ## Settings whose default is the owner's
 
 Each is an environment variable; set the ones for the pieces you use. A default that names another host only matters
@@ -56,7 +84,7 @@ when that code path runs.
 |---|---|---|---|
 | `RELIC5_URL`, or the first line of `~/.config/relic5/hub-url` | every client command, `relic5 mcp`, `just status` | none: a store on this machine answers, else the command stops and says so | `http://127.0.0.1:8795` or your hub's URL |
 | `RELIC5_HOST` | `relic5 serve`, the Docker image, `compose.yaml`, the systemd unit | `127.0.0.1` (compose and the unit add the owner's tailnet address) | the addresses to listen on, comma-separated |
-| `RELIC5_HUB_SSH`, or the first line of `~/.config/relic5/hub-ssh` | `bin/relic5-push`, `relic5 import` (push and index), `bin/relic5-backup`, `bin/relic5-month-recap`, `relic5 embed` (shipping shards) | none: with neither set these stop and say so | `you@your-hub`; `local` on the hub itself (a target that names this machine is treated as `local`: no ssh, index here) |
+| `RELIC5_HUB_SSH`, or the first line of `~/.config/relic5/hub-ssh` | `bin/relic5-push`, `relic5 import` (push and index), `bin/relic5-backup`, `bin/relic5-month-recap`, `relic5 embed` (shipping shards) | none: with neither set these stop and say so | `you@your-hub`; `local` on the hub itself (a target that names this machine and this account is treated as `local`: no ssh, index here; another account of this machine is reached over ssh) |
 | `RELIC5_HUB_ROOT` | `relic5 import relic3` | the owner's store path | the store's path on the hub |
 | `RELIC5_S3_ENDPOINT`, `RELIC5_S3_REGION`, `RELIC5_S3_KEY` | S3 roots, `bin/relic5-offsite`, `bin/relic5-push` to an `s3://` hub | the owner's object store | your endpoint; unused on a disk-only hub |
 | `RELIC5_ROOT` | the hub and embedded reads | `~/relic5` | where your store is |
@@ -137,7 +165,8 @@ just hub-switch you@new-hub apply    # write both files; the old ones are kept a
 
 It refuses to apply while the new hub does not answer, holds no `parts/<this machine>`, or turns this machine away.
 When the new hub holds the old one's tokens, a bare token keeps working, and a line `<old hub url> <token>` needs a second
-line with the new address first. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`.
+line with the new address first. Run it on every machine that pushes; on the new hub itself `hub-ssh` becomes `local`, unless
+the hub has [an account of its own](#a-hub-in-an-account-of-its-own-macos) there.
 
 A session that has the hub's own address in its MCP entry keeps it until it reconnects (`/mcp`); `relic5 mcp` reads `hub-url`
 for every call and follows by itself (#484). A bare token goes to the hub in `hub-url` only. So `apply` also adds the line

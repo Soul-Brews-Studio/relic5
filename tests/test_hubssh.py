@@ -1,5 +1,5 @@
 """hubssh: one place names the hub; a target that names this machine is used without ssh."""
-import os, socket
+import os, socket, subprocess
 from pathlib import Path
 
 import pytest
@@ -21,11 +21,15 @@ def test_target_from_the_setting_then_the_file(tmp_path: Path, monkeypatch: pyte
 
 
 def test_is_local() -> None:
-    me = socket.gethostname().split(".")[0]
-    assert hubssh.is_local("local")
-    assert hubssh.is_local(f"x@{me}.example.ts.net")
-    assert hubssh.is_local("x@box9.example.ts.net", machine="box9")
-    assert not hubssh.is_local("x@elsewhere-zz.example.ts.net", machine="box9")
+    """This machine and this account (#500): the hub may run in an account of its own on this machine, and its store is there."""
+    host, me = socket.gethostname().split(".")[0], subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+    assert hubssh.account() == me   # as bin/relic5-push asks for it
+    assert hubssh.is_local("local") and hubssh.is_local("box9", machine="box9")   # no account in it: ssh takes this one
+    assert hubssh.is_local(f"{me}@{host}.example.ts.net")
+    assert hubssh.is_local(f"{me}@Box9.example.ts.net", machine="box9")
+    assert not hubssh.is_local(f"{me}@elsewhere-zz.example.ts.net", machine="box9")
+    assert not hubssh.is_local(f"not-{me}@{host}.example.ts.net") and not hubssh.is_local(f"not-{me}@box9.example.ts.net", machine="box9")
+    assert not hubssh.is_local("") and not hubssh.is_local(f"{me}@")
 
 
 def test_on_the_hub_itself_nothing_goes_over_ssh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

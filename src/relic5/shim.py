@@ -109,6 +109,8 @@ def _trouble(url: str, ex: BaseException, root: str) -> str:
     if local.elsewhere(url):   # not "start it here": that would be a second hub
         off = ". Its machine is off, asleep, or nobody has signed in there yet; no store here can answer instead"
         return f"hub unreachable ({url}): {ex}" + (off if _away(url, ex) else "")
+    if there := local.sent_away():   # on this machine, in an account of its own (#500): the same
+        return f"hub unreachable ({url}): {ex}. It does not run in this account: hub-ssh names {there}"
     return f"hub unreachable: {ex} (start it: relic5 serve --root {root}, or run relic5 mcp with RELIC5_LOCAL=1 and a store at --root/RELIC5_ROOT)"
 
 

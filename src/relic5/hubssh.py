@@ -4,7 +4,7 @@ RELIC5_HUB_SSH, else the first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_
 or `local` on the hub itself. There is no built-in hub: with neither, a command that needs the hub stops and says so
 (2026-12-18: an unset variable sent one machine's push to a hub that had been retired).
 """
-import os, shutil, socket, subprocess
+import os, pwd, shutil, socket, subprocess
 
 
 def file() -> str:
@@ -30,12 +30,23 @@ def need() -> str:
     return t
 
 
+def account() -> str:
+    """This account's name, by its number: USER is what somebody wrote there (sudo, a cron line)."""
+    try:
+        return pwd.getpwuid(os.geteuid()).pw_name
+    except KeyError:   # a number without a name, as in a container
+        return os.environ.get("USER", "")
+
+
 def is_local(t: str, machine: str = "") -> bool:
-    """Does the target name this machine: `local`, or a host whose short name is the machine name or the hostname."""
+    """Is the target this very place: `local`, or this machine (by its machine name or its hostname) and this account? A hub in an account
+    of its own on this machine is reached over ssh, as on any other one: its store is there, and what lies in ours is an old one, or
+    nobody's (#500)."""
     if t == "local":
         return True
-    short = t.rsplit("@", 1)[-1].split(".")[0].lower()
-    return bool(short) and short in {machine.lower(), socket.gethostname().split(".")[0].lower()} - {""}
+    user, at, host = t.rpartition("@")
+    short = host.split(".")[0].lower()
+    return (not at or user == account()) and bool(short) and short in {machine.lower(), socket.gethostname().split(".")[0].lower()} - {""}
 
 
 def _here() -> bool:

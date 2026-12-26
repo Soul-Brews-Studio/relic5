@@ -61,7 +61,8 @@ How the client picks:
   says `"reads": "local"` for the rest.
 - **`~/.config/relic5/hub-url` names a hub on another machine: the hub is asked** (#386), because a store here is
   then a copy at best (a former hub keeps its old store). "Another machine": not loopback, not this machine's name
-  (`RELIC5_MACHINE`, `~/.config/relic5/machine`), not its hostname. The store answers when the hub's port accepts no
+  (`RELIC5_MACHINE`, `~/.config/relic5/machine`), not its hostname. The same goes for a hub on this machine when
+  `~/.config/relic5/hub-ssh` names another account (#500): the store in there is the hub's, not the one here. The store answers when the hub's port accepts no
   connection in 3 s (`RELIC5_HUB_CONNECT_S`), or when the hub refuses that one request (401/403); `--local` still
   reads the store.
 - **Every read the store answers says so on stderr**: the store's path, its newest row and how old that is, and why

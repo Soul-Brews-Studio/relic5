@@ -268,8 +268,9 @@ def disk_low(disk: Json, pct: float = 20) -> bool:
 def spawn_type() -> str:
     """How launchd started this process: "daemon", "interactive", ...; "" when it did not. Asked once, it stays so until the process ends."""
     job = os.environ.get("XPC_SERVICE_NAME", "0")   # "0" in a terminal
-    for domain in ("gui", "user") if sys.platform == "darwin" and job != "0" else ():
-        r = subprocess.run(["launchctl", "print", f"{domain}/{os.getuid()}/{job}"], capture_output=True, text=True, timeout=10)
+    # a LaunchAgent, or a LaunchDaemon that runs in an account of its own (#500): anybody may ask about both
+    for domain in (f"gui/{os.getuid()}", f"user/{os.getuid()}", "system") if sys.platform == "darwin" and job != "0" else ():
+        r = subprocess.run(["launchctl", "print", f"{domain}/{job}"], capture_output=True, text=True, timeout=10)
         if r.returncode == 0:
             return m[1] if (m := re.search(r"^\s*spawn type = (\w+)", r.stdout, re.M)) else ""
     return ""
@@ -292,7 +293,7 @@ def warnings(st: Json, res: Json) -> list[str]:
                  "`relic5 gc` lists what else is big)")
     if res["load"][2] > (res["cpus"] or 1) * 0.8:
         w.append(f"load: {res['load'][2]:.1f} over 15 min on {res['cpus']} cpus"
-                 + ("; every other program goes before this hub, so it answers late: its LaunchAgent needs ProcessType Interactive "
+                 + ("; every other program goes before this hub, so it answers late: its entry in launchd needs ProcessType Interactive "
                     "(docs/SELF-HOSTING.md)" if behind() else ""))
     return w
 

@@ -98,9 +98,11 @@ if [ -z "${RELIC5_LOCKED:-}" ] && { [ -n "$SKIP" ] || [ -e "$SRC/.lock" ]; }; th
     exec @ARGV or die "exec: $!\n"' "$SKIP" "$SRC/.lock" "$ME" "$@"
 fi
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
-# A target that names this machine (its machine name or short hostname) is this machine: push without ssh.
-case "$HUB" in local|s3://*) ;; *) hh=${HUB#*@}; hh=$(printf %s "${hh%%.*}" | tr 'A-Z' 'a-z')
-  if [ "$hh" = "$MACHINE" ] || [ "$hh" = "$(hostname -s | tr 'A-Z' 'a-z')" ]; then HUB=local; fi;; esac
+# A target that names this machine (its machine name or short hostname) is this machine: push without ssh. Unless it names another
+# account: a hub in an account of its own has its store there, and what lies in ours is an old one, or nobody's (#500).
+case "$HUB" in local|s3://*) ;; *) hh=${HUB##*@}; hh=$(printf %s "${hh%%.*}" | tr 'A-Z' 'a-z'); hu=$(id -un)
+  case "$HUB" in "$hu@"*) ;; *@*) hh="";; esac
+  if [ -n "$hh" ] && { [ "$hh" = "$MACHINE" ] || [ "$hh" = "$(hostname -s | tr 'A-Z' 'a-z')" ]; }; then HUB=local; fi;; esac
 # RELIC5_HUB=local: this machine is the hub (white pushing its own parts): same rsync, no ssh to itself.
 if [ "$HUB" = local ]; then R=""; on_hub() { sh -c "$1"; }; else R="$HUB:"; on_hub() { $SSH "$HUB" "$1"; }; fi
 

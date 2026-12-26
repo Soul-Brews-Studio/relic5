@@ -938,7 +938,7 @@ def _main(argv: list[str] | None = None) -> None:
         named = os.environ.get("RELIC5_URL")
         if (local.elsewhere(named) if named else local.hub_elsewhere()) or not local.has_store():
             but = f" (RELIC5_URL says {named}; if that is this machine, put RELIC5_URL= before the command)" if named else ""
-            sys.exit(print(f"relic5 {cmd}: this is a setting of the hub, and the hub is not this machine: run it there{but}", file=sys.stderr) or EXIT_USAGE)
+            sys.exit(print(f"relic5 {cmd}: this is a setting of the hub, and the hub is not this machine, or in another account of it: run it there{but}", file=sys.stderr) or EXIT_USAGE)
         here = [m for m in Parts(local.root()).machines() if not m.endswith("-import")]
         if not off and (strange := [m for a in names if (m := a.split(":")[0]) not in here]):
             sys.exit(print(f"relic5 {cmd}: the hub has no machine {', '.join(strange)}; it has {', '.join(here)}", file=sys.stderr) or EXIT_USAGE)

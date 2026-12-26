@@ -14,6 +14,8 @@ os.environ["RELIC5_MACHINE_FILE"] = os.path.join(tempfile.mkdtemp(), "machine")
 os.environ["RELIC5_HUB_URL_FILE"] = os.path.join(tempfile.mkdtemp(), "hub-url")
 os.environ["RELIC5_TOKEN_FILE"] = os.path.join(tempfile.mkdtemp(), "token")   # nor the tokens: a test sends none of ours
 os.environ.pop("RELIC5_URL", None)
+os.environ["RELIC5_HUB_SSH_FILE"] = os.path.join(tempfile.mkdtemp(), "hub-ssh")   # nor where its parts go: that decides it too (#500)
+os.environ.pop("RELIC5_HUB_SSH", None)
 os.environ["RELIC5_SEEN_JSON"] = os.path.join(tempfile.mkdtemp(), "seen.json")   # never the real ~/.config/relic5
 os.environ["RELIC5_LINKS_JSON"] = os.path.join(tempfile.mkdtemp(), "links.json")   # nor the machines that registered there (#473)
 os.environ["RELIC5_EMBEDDERS"] = os.path.join(tempfile.mkdtemp(), "embedders.json")   # nor whom the hub may ask for vectors (#444)

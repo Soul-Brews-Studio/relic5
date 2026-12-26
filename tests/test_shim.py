@@ -173,3 +173,8 @@ def test_a_hub_that_says_no_is_told_with_the_line_that_fixes_it(monkeypatch, tmp
         shim.serve(url, [ask], out, fake_encode)
         said = json.loads(out.getvalue())["error"]["message"]
         assert said.startswith("hub unreachable") and words in said and ("relic5 serve" in said) == ("127" in url)
+    monkeypatch.setenv("RELIC5_HUB_SSH", "another-account@localhost")   # on this machine, in an account of its own (#500): nothing to start here
+    out = io.StringIO()
+    shim.serve("http://127.0.0.1:9", [ask], out, fake_encode)
+    said = json.loads(out.getvalue())["error"]["message"]
+    assert said.startswith("hub unreachable (http://127.0.0.1:9): ") and "another-account@localhost" in said and "relic5 serve" not in said

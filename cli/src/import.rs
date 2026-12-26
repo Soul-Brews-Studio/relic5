@@ -260,14 +260,14 @@ fn rest(before: Option<&Value>, after: Option<&Value>, same_hub: bool, push_rc: 
 /// must not be left to the queue of another. Not sure = no: then the import does all steps itself.
 fn same_hub(url: &str, target: &str, here: bool, machine: &str, hostname: &str, hub_machine: &str) -> bool {
     if here {
-        return !hub::names_another(url, machine, hostname) || hub::ssh_is_here(hub_machine, machine, hostname);
+        return !hub::names_another(url, machine, hostname) || hub::ssh_names(hub_machine, machine, hostname);
     }
     let origin = hub::origin(url);
     let asked = origin.split("://").nth(1).and_then(|h| h.rsplit_once(':')).map_or("", |(h, _)| h);
     let sent = target.rsplit('@').next().unwrap_or("").to_lowercase();
     // of two addresses the first number says nothing
     let address = |h: &str| h.contains(':') || h.chars().all(|c| c.is_ascii_digit() || c == '.');
-    !sent.is_empty() && (sent == asked || !address(&sent) && hub::ssh_is_here(target, hub_machine, if address(asked) { "" } else { asked }))
+    !sent.is_empty() && (sent == asked || !address(&sent) && hub::ssh_names(target, hub_machine, if address(asked) { "" } else { asked }))
 }
 
 /// What a push sends beside the month files that the hub makes tables of. Its "meta" is read as it is.
@@ -544,7 +544,7 @@ pub fn main(args: &[String]) -> i32 {
         return 2;
     }
     let hostname = run({ let mut x = Command::new("hostname"); x.arg("-s"); x }).1.trim().to_string();
-    let hub_here = hub::ssh_is_here(&hub_ssh, &machine, &hostname);
+    let hub_here = hub::ssh_is_here(&hub_ssh, &machine, &hostname, &hub::account());
     c.hub_ssh = if hub_here { "local".into() } else { hub_ssh.clone() };
     let named = std::env::var("RELIC5_SKIP_FILE").ok().filter(|f| !f.is_empty());
     let list = named.clone().unwrap_or_else(|| format!("{home}/.config/relic5/skip-sessions"));
@@ -605,6 +605,14 @@ pub fn main(args: &[String]) -> i32 {
     // is a remembered answer: the first question makes the hub renew it, so the second gets one that is hardly older than the
     // push. The memory goes with the server, so one that came back without its loop does not say `auto` from before.
     let before = hub::peek("/api/status", 20);
+    // `local` was right until the hub moved into an account of its own on this machine: it does not read our store (#500)
+    if let Some(theirs) = before.as_ref().filter(|_| hub_here && hub::is_here()).and_then(|s| s["home"].as_str()).filter(|r| hub::of_another(r)) {
+        let why = format!("the hub at {hub_url} runs in another account of this machine (its store is {theirs}), and hub-ssh says {hub_ssh}. Write <that account>@{hostname} \
+                           into {}; nothing was sent", hub::hub_ssh_file());
+        c.log(&format!("{} push FAILED: {why}\n{} chain end", stamp(), stamp()));
+        eprintln!("relic5 import: {why}");
+        return 2;
+    }
     // an import is started by a person: never the lazy push of the 5-minute send, which the hub may leave for an hour
     let (push_rc, push_out) = c.stage("push", |c| run({ let mut x = c.cmd(&push); x.env_remove("RELIC5_PUSH_LAZY"); x }));
     let sk = skipped(&push_out);
@@ -612,15 +620,15 @@ pub fn main(args: &[String]) -> i32 {
     // the hub's index command. RELIC5_HUB_INDEX wins (run over ssh, as before). Without it: when this machine IS the
     // hub (hub-ssh names it, or the hub's /api/status names it as hub_machine), index here with the core, no ssh
     // (root: RELIC5_ROOT, else the hub's own answer, else ~/relic5); otherwise the
-    // hub's own checkout over ssh. (2026-12-18: the hub on m5 imported itself and the ssh default ran
-    // /Users/nat/relic5/app/.venv/bin/relic5 on m5: rc=127.)
+    // hub's own checkout over ssh. (2026-12-18: the hub on m5 imported itself, and the ssh default ran the path of
+    // another Mac's checkout there: rc=127.) A store of another account here is not ours to index (#500).
     let st = hub::peek("/api/status", 20);
     let local_root = format!("{home}/relic5");
     let plan = index_plan(
         std::env::var("RELIC5_HUB_INDEX").ok(),
         if hub_here { Some(machine.as_str()) } else { st.as_ref().and_then(|s| s["hub_machine"].as_str()) },
         &machine,
-        std::env::var("RELIC5_ROOT").ok().as_deref().or(st.as_ref().and_then(|s| s["home"].as_str())).or(if hub_here { Some(local_root.as_str()) } else { None }),
+        std::env::var("RELIC5_ROOT").ok().as_deref().or(st.as_ref().and_then(|s| s["home"].as_str()).filter(|r| !hub::of_another(r))).or(if hub_here { Some(local_root.as_str()) } else { None }),
         crate::core::find().as_deref().and_then(|p| p.to_str()),
     );
     let index_where = match &plan { IndexPlan::Local(..) => "here".to_string(), IndexPlan::Ssh(_) => hub_ssh.clone() };
@@ -796,6 +804,7 @@ mod tests {
         assert_eq!(index_plan(None, None, "m5", None, Some("/x/core")), ssh);                                // hub did not answer
         assert_eq!(index_plan(None, Some("m5"), "m5", Some("/r"), None), ssh);                               // no core here
         assert_eq!(index_plan(None, Some("m5"), "m5", Some("s3://bucket/relic5"), Some("/x/core")), ssh);    // a store this path cannot name
+        assert_eq!(index_plan(None, Some("m5"), "m5", None, Some("/x/core")), ssh);                          // a store of another account (of_another)
     }
 
     #[test]
@@ -810,12 +819,38 @@ mod tests {
     }
 
     #[test]
-    fn a_target_that_names_this_machine_is_here() {
-        assert!(hub::ssh_is_here("local", "m5", "m5"));
-        assert!(hub::ssh_is_here("beta@m5.example.ts.net", "m5", "Nats-Mac"));     // by machine name
-        assert!(hub::ssh_is_here("beta@Nats-Mac", "m5", "nats-mac.local"));        // by hostname
-        assert!(!hub::ssh_is_here("nat@white.example.ts.net", "m5", "m5"));
-        assert!(!hub::ssh_is_here("", "m5", "m5"));
+    fn a_target_that_names_this_machine_and_this_account_is_here() {
+        for (target, want) in [
+            ("local", true),
+            ("me@mini.example.ts.net", true),       // by machine name
+            ("me@Big-Mac", true),                   // by hostname
+            ("mini", true),                         // no account in it: ssh takes this one
+            ("relic5@mini.example.ts.net", false),  // a hub in an account of its own (#500)
+            ("relic5@big-mac", false),
+            ("me@other.example.ts.net", false),
+            ("", false),
+        ] {
+            assert_eq!(hub::ssh_is_here(target, "mini", "big-mac.local", "me"), want, "{target}");
+        }
+        assert!(hub::ssh_names("relic5@mini.example.ts.net", "mini", "big-mac") && !hub::ssh_names("", "mini", "big-mac"));
+        let me = run({ let mut x = Command::new("id"); x.arg("-un"); x }).1;   // as relic5-push asks it
+        assert_eq!(hub::account(), me.trim());
+    }
+
+    #[test]
+    fn a_store_of_another_account() {
+        let mine = std::env::temp_dir().join(format!("relic5-mine-{}", std::process::id()));
+        std::fs::create_dir_all(mine.join("parts")).unwrap();
+        assert!(!hub::of_another(&mine.to_string_lossy()));
+        std::fs::remove_dir(mine.join("parts")).unwrap();
+        // no store there says nothing: not in our folder, not in one of root's (a container's `/data` is often that here), not in a bucket
+        for nobody in [&*mine.to_string_lossy(), "/", "/data-of-a-container", "s3://bucket/relic5", ""] {
+            assert!(!hub::of_another(nobody), "{nobody}");
+        }
+        std::fs::remove_dir(&mine).unwrap();
+        let me = run({ let mut x = Command::new("id"); x.arg("-u"); x }).1;
+        let closed = if cfg!(target_os = "macos") { "/var/root" } else { "/root" };   // nobody but root may look into it
+        assert_eq!(hub::of_another(closed), me.trim() != "0");
     }
 
     #[test]
@@ -948,6 +983,10 @@ mod tests {
         assert!(same_hub("http://127.0.0.1:8795", "local", true, "m6", "box", "mini"));
         assert!(same_hub("http://mini.example.ts.net:8795", "local", true, "m6", "mini", "mini"));
         assert!(!same_hub("http://m5.example.ts.net:8795", "local", true, "m6", "mini", "m5"));
+        // the hub in an account of its own, on the very machine that pushes: by its name, and by the address of the machine itself
+        assert!(from_m5("https://m5.example.ts.net:8796", "relic5@m5.example.ts.net", "m5"));
+        assert!(from_m5("http://127.0.0.1:8795", "relic5@m5.example.ts.net", "m5"));
+        assert!(!from_m5("https://m5.example.ts.net:8796", "relic5@other.example.ts.net", "m5"));
     }
 
     #[test]
