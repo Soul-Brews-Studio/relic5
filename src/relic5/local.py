@@ -212,7 +212,16 @@ def no_store_text(r: str | None = None) -> str:
 
 
 def fix_hint(url: str) -> str:
-    """The commands that fix "no hub" (fleet rule: every error prints the fixing command)."""
+    """The commands that fix "no hub" (fleet rule: every error prints the fixing command). A hub that runs on another machine,
+    or in another account, is not started here: that would be a second one, and the two would answer different things (#519)."""
+    if elsewhere(url) or sent_away():
+        from . import client
+        used, now, f = os.environ.get("RELIC5_URL"), client.default_url(), client.hub_url_file()
+        came = (f"RELIC5_URL, and {f} names another hub now:\n    {now}   (start this session again, or unset RELIC5_URL)"
+                if used and now and client.origin(now) != client.origin(used) else "RELIC5_URL" if used else f)
+        return (f"  the hub does not run here: is its machine on, and in the tailnet? Do not start another one\n"
+                f"  the address comes from {came}\n"
+                f"  or read a store directly:  export RELIC5_LOCAL=1   (with --root DIR or RELIC5_ROOT if it is not {root()})")
     return (f"  start the hub here:        relic5 serve --root {root()}\n"
             f"  or read a store directly:  export RELIC5_LOCAL=1   (with --root DIR or RELIC5_ROOT if it is not {root()})\n"
             f"  or use another hub:        export RELIC5_URL=http://<host>:8795   (now {url})")

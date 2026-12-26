@@ -105,6 +105,9 @@ ends when its stdin closes, so it never outlives the program that started it.
 | `old-hub` | it is older than `link`: asked again every 10 minutes |
 | `call`, `step`, `done`, `failed` | an import on a call: who called, where it is, and its end in one line |
 
+A new address in `~/.config/relic5/hub-url`, or a token file that was written anew, ends each of these pauses within 3 seconds: a
+machine follows a hub that has moved by itself (#520).
+
 It ends with 0 on SIGTERM, 130 on Ctrl-C, 75 when another link of this account or of this machine runs, and 2 on wrong use.
 
 `relic5 sync … --json` writes `{"machine", "state", "step"?, "line"?}` with the state `called`, `importing`, `fetching`, `done`,

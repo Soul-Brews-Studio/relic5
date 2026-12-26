@@ -330,6 +330,27 @@ fn trouble(e: Fail, misses: usize) -> (&'static str, String, u64) {
     }
 }
 
+/// Where this machine asks, and since when its token file is as it is
+fn place() -> (String, Option<std::time::SystemTime>) {
+    (hub::url(), std::fs::metadata(hub::token_file()).and_then(|m| m.modified()).ok())
+}
+
+/// Waits for `pause`, and looks every so often whether that place has `changed`: a hub that moved is not left waiting for the end of a
+/// pause that its old address earned (#520). Did it?
+fn rest(pause: Duration, every: Duration, mut changed: impl FnMut() -> bool) -> bool {
+    let t = Instant::now();
+    loop {
+        let left = pause.saturating_sub(t.elapsed());
+        if left.is_zero() {
+            return false;
+        }
+        std::thread::sleep(left.min(every));
+        if changed() {
+            return true;
+        }
+    }
+}
+
 /// Did an answer come later than any hub gives it? Then this machine slept and woke up to it (the clock of a timeout stands still while it
 /// sleeps, this one does not), and nobody expects that import any more. A call that still stands is given again.
 fn overslept(asked: Duration, read: Duration, wait: u64) -> bool {
@@ -383,7 +404,7 @@ pub fn link(args: &[String], json: bool) -> i32 {
     let (mut now, mut last) = (None, Value::Null);   // a word that the hub has not heard yet; the last call and what became of it
     let (mut wait, mut misses, mut denied) = (0, 0, false);   // the first question is not held: so it is known at once whether the hub is there
     loop {
-        let (asked, at) = (Instant::now(), clock());
+        let (asked, at, here) = (Instant::now(), clock(), place());
         let pause = match me.ask(wait, now.as_ref()) {
             Ok(_) if overslept(at, clock(), wait) => Duration::ZERO,
             Ok(a) => {
@@ -412,7 +433,9 @@ pub fn link(args: &[String], json: bool) -> i32 {
                 Duration::from_millis(s * (800 + u64::from(clock().subsec_millis()) * 2 / 5))   // not all machines in the same moment
             }
         };
-        std::thread::sleep(pause);
+        if rest(pause, Duration::from_secs(3), || place() != here) {
+            (wait, misses, denied) = (0, 0, false);
+        }
     }
 }
 
@@ -771,6 +794,16 @@ mod tests {
         assert_eq!(after(Fail::Http(404, "{\"detail\":\"Not Found\"}".into()), 0), ("old-hub", 600));
         assert_eq!(trouble(Fail::Http(403, "{\"error\": \"only m5 itself\\n registers\"}".into()), 0).1, "only m5 itself registers");
         assert_eq!(trouble(Fail::Http(403, "<html>".into()), 0).1, "the hub answers 403");
+    }
+
+    #[test]
+    fn a_new_address_ends_the_wait() {
+        let (ms, long, mut looks) = (Duration::from_millis, Duration::from_secs(600), 0);
+        let t = Instant::now();
+        assert!(rest(long, ms(1), || { looks += 1; looks == 3 }));
+        assert!(t.elapsed() < Duration::from_secs(60));
+        assert!(!rest(ms(5), ms(1), || false));
+        assert!(!rest(Duration::ZERO, ms(1), || true));   // nothing to wait for, so nothing to look at
     }
 
     #[test]
