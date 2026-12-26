@@ -509,7 +509,15 @@ pub fn script(name: &str) -> String {
     .unwrap_or_else(|| name.into())
 }
 
+/// The first word that this command does not know. It is refused before anything is done: `--dry-run` was once passed over in
+/// silence, and the import it began was a real one (#518).
+fn unknown(args: &[String]) -> Option<&String> { args.iter().find(|a| !["--wait", "-h", "--help"].contains(&a.as_str())) }
+
 pub fn main(args: &[String]) -> i32 {
+    if let Some(word) = unknown(args) {
+        eprintln!("relic5 import: unknown option {word} (known: --wait). Nothing was read and nothing was sent");
+        return 2;
+    }
     let home = std::env::var("HOME").unwrap_or_default();
     let machine = match machine() {
         Ok(m) => m,
@@ -783,6 +791,18 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_it_does_not_know_is_refused() {   // before anything is read or sent
+        let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        for known in ["", "--wait", "-h", "--help"] {
+            assert_eq!(unknown(&args(known)), None, "{known}");
+        }
+        for (typed, bad) in [("--dry-run", "--dry-run"), ("--wait -n", "-n"), ("--waits", "--waits"), ("--wait=5", "--wait=5"), ("--wait now", "now")] {
+            assert_eq!(unknown(&args(typed)).map(String::as_str), Some(bad), "{typed}");
+            assert_eq!(main(&args(typed)), 2, "{typed}");
+        }
+    }
 
     #[test]
     fn a_failed_embed_is_not_nothing_new() {
