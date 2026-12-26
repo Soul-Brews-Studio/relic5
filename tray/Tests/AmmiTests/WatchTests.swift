@@ -9,6 +9,7 @@ final class FakeHub {
     var now = When.parse("2026-12-25T15:00:00Z")!
     var knowsSince = true                                             // false: a hub from before #472
     var months: [String] = [], pending = 0, indexRuns = false, embedRuns = false, answers = true
+    var warnings: [String]?                                           // nil: those of the sample
     var said: Int?                                                    // messages in the hour that runs; nil: a hub without the count
     private var lines: [[String: Any]] = [], kept: (Date, String)?, counted: (Date, String)?
     private(set) var asked: [String: Int] = [:]
@@ -25,6 +26,7 @@ final class FakeHub {
     private func status() -> String {
         var j = try! JSONSerialization.jsonObject(with: Data(StatusTests.answer.utf8)) as! [String: Any]
         j["jobs"] = ["running": jobs.filter { ["start", "progress"].contains($0["state"] as! String) }, "recent": Array(jobs.prefix(10))]
+        if let warnings { j["warnings"] = warnings }
         j["queue"] = ["auto": true, "index": ["months": months, "also": [], "running": indexRuns, "last": ["at": "2026-12-25T14:00:00Z", "seconds": 240]],
                       "embed": ["pending": pending, "running": embedRuns, "embedder": "reef-ane"]]
         return text(j)
@@ -227,6 +229,58 @@ final class WatchTests: XCTestCase {
 
     private func press(_ code: UInt16, _ characters: String = "", _ plain: String = "", _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: plain, isARepeat: false, keyCode: code)!
+    }
+
+    func testTheListOfWarningsIsClosedUntilSomebodyClicks() async {
+        var s = Scene()
+        s.notes = ["load: 11 over 15 min on 12 cpus", "readings: x"]
+        XCTAssertEqual(s.warnings, "2 warnings")
+        s.needs = [Need(id: "x", title: "atoll sends nothing", detail: "", ask: "")]
+        XCTAssertEqual(s.warnings, "2 more warnings")      // that one stands above, so the hub's page says 3
+        s.notes = ["load: 11 over 15 min on 12 cpus"]
+        XCTAssertEqual(s.warnings, "1 more warning")
+        // open in one panel is not open in the next one (#498)
+        defer { m = nil }
+        m.panelOpen = true
+        m.showNotes = true
+        m.panelOpen = false
+        XCTAssertFalse(m.showNotes)
+        // and a list that got empty while somebody read it does not open for the next warning
+        m.showNotes = true
+        hub.warnings = []
+        await look(after: 1)
+        XCTAssertEqual(m.scene.notes, [])
+        XCTAssertFalse(m.showNotes)
+    }
+
+    func testTheHubsNameIsFoundWhenTailscaleStartsLater() async throws {
+        let bin = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), places = Commands.places
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        defer { Commands.places = places; m = nil; try? FileManager.default.removeItem(at: bin) }   // without the model its loop ends
+        Commands.places = [bin.path, "/usr/bin", "/bin"]
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), conf = base.appendingPathComponent(".config/relic5")
+        try FileManager.default.createDirectory(at: conf, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        for (name, text) in [("hub-url", "http://127.0.0.1:8795\n"), ("token", "secret-1\n")] { try text.write(to: conf.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        m = Model(client: HubClient(files: HubFiles(env: [:], home: base.path), protocols: [Stub.self]))
+        m.start()
+        try await until { !self.m.scene.address.isEmpty }
+        XCTAssertEqual(m.scene.address, "http://127.0.0.1:8795")
+        let f = bin.appendingPathComponent("tailscale")
+        try "#!/bin/sh\necho '{\"Web\":{\"reef.example.ts.net:8796\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:8797\"}}}}}'\n".write(to: f, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.path)
+        m.panelOpen = true                                  // nobody has to start the app again
+        try await until { self.m.scene.address == "https://reef.example.ts.net:8796" }
+        // an address that a person wrote down goes first
+        UserDefaults.standard.setVolatileDomain(["web": "https://atoll.example"], forName: UserDefaults.argumentDomain)
+        defer { UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain) }
+        await m.refresh()
+        XCTAssertEqual(m.scene.address, "https://atoll.example")
+    }
+    /// Looks every 20 ms, for ten seconds at most.
+    private func until(_ done: @escaping () -> Bool, line: UInt = #line) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(done(), line: line)
     }
 
     func testPasteOnAThaiKeyboard() {

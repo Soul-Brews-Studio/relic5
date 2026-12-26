@@ -4,10 +4,10 @@
 // default and can click"). Only what FAILED opens the card by itself, once: the warnings did too (2026-10-25), covered what
 // was being read for things nobody had to do, and came back whenever the load in one of them changed (Nat, 2026-12-25: "the
 // right yellow very annoying"). It sits bottom-right, above the phone's tab bar.
-import { copyText } from "../format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePoll } from "../api";
-import { bkk } from "../format";
+import { read, settle, write, type Closed } from "../closed";
+import { bkk, copyText } from "../format";
 import { checks, isNote, rank, untold } from "../views/GlancePage";
 import type { JobEvent, Status } from "../types";
 import type { Level } from "./HealthCard";
@@ -16,25 +16,29 @@ import type { HubState } from "./Shell";
 import { allIn, apart, unclear } from "./sync";
 import { cx } from "./ui";
 
-export interface Incident { key: string; title: string; level: Level; text: string; command?: string; note?: boolean }
+export interface Incident { key: string; title: string; level: Level; text: string; command?: string; what?: string[]; note?: boolean }
+
+/** What an incident is called when somebody closes it: two failed jobs are two things, though one check tells of both. */
+export const names = (i: Incident) => i.what?.length ? i.what.map(w => `${i.key} ${w}`) : [i.key];
 
 /** The open incidents, each once: a poll without an answer, the failing and late checks, then the hub's warnings that none of
  *  them says. Of a copy only its index and its disk count: its other checks speak of the live hub. */
 export function openItems(s: Status | null, evs: JobEvent[], error: string | null): Incident[] {
   const out: Incident[] = [];
-  if (error) out.push({ key: "poll", title: "The hub did not answer", level: "failed", text: error });
+  if (error) out.push(error.startsWith("signed out") ? { key: "signed out", title: "You are signed out", level: "failed", text: error } :
+    { key: "poll", title: "The hub did not answer", level: "failed", text: error });
   if (!s) return out;
   const bad = checks(s, evs).filter(c => (c.level === "failed" || c.level === "warning") && (!s.copy || c.key === "index" || c.key === "disk"))
     .sort((a, b) => rank[a.level] - rank[b.level]);
-  for (const c of bad) out.push({ key: c.key, title: c.title, level: c.level, text: c.text, command: c.command });
+  for (const c of bad) out.push({ key: c.key, title: c.title, level: c.level, text: c.text, command: c.command, what: c.what });
   for (const w of untold(s.warnings, bad)) out.push({ key: "w:" + w, title: isNote(w) ? "The hub noticed" : "The hub warns", level: "warning", text: w, note: isNote(w) });
   return out;
 }
 
-/** The one list that Home's sentence, the shell, the floating card and the Incidents page read. */
-export function useIncidents(s: Status | null, error: string | null): Incident[] {
+/** The one list that Home's sentence, the shell, the floating card and the Incidents page read; `whole` when the hub has told all that is in it. */
+export function useIncidents(s: Status | null, error: string | null): { items: Incident[]; whole: boolean } {
   const log = usePoll<JobEvent[]>("/api/log?n=300", 30000);
-  return useMemo(() => openItems(s, log.data ?? [], error), [s, error, log.data]);
+  return useMemo(() => ({ items: openItems(s, log.data ?? [], error), whole: !!s && !!log.data && !error }), [s, error, log.data]);
 }
 
 /** What the shell says of the hub on every page: its dot, `short` in the phone's top bar, `long` in the menus. From the open
@@ -75,31 +79,53 @@ export function IncidentRow({ i, full }: { i: Incident; full?: boolean }) {
 /** How many warnings there are, in the same words wherever they are named: all that is open and did not fail. */
 export const warnings = (n: number) => `${n} ${n === 1 ? "warning" : "warnings"}`;
 
-const CLOSED = "relic5-incidents";   // the failures that somebody closed; a warning is never remembered, for it never opens the card
-
-export function Incidents({ items, open: all, hidden }: { items: Incident[]; open: () => void; hidden?: boolean }) {
+export function Incidents({ items, whole, open: all, hidden }: { items: Incident[]; whole: boolean; open: () => void; hidden?: boolean }) {
   const failed = items.filter(i => i.level === "failed"), rest = items.filter(i => i.level !== "failed"), n = failed.length;
-  const sig = failed.map(i => i.key).join("|"), what = `${n} ${n === 1 ? "thing" : "things"} failed`;
-  const [closed, setClosed] = useState(() => localStorage.getItem(CLOSED) ?? "");
-  const [asked, setAsked] = useState(false);   // the card, by a click
-  const [more, setMore] = useState(false);     // the warnings below what failed
-  const badge = useRef<HTMLButtonElement>(null);
-  const open = asked || (n > 0 && closed !== sig);   // another failure opens it again
-  const show = (on: boolean) => { setAsked(on); setMore(on); };
-  const close = () => { if (n) { localStorage.setItem(CLOSED, sig); setClosed(sig); } show(false); badge.current?.focus(); };
+  const failing = failed.flatMap(names), what = `${n} ${n === 1 ? "thing" : "things"} failed`;
+  const [turn, setTurn] = useState(0);
+  const closed = useMemo(read, [items, turn]);   // read again with every answer of the hub: another tab may have closed it
+  const [asked, setAsked] = useState(false);     // somebody clicked, so the card is theirs: it stays until they close it
+  const [more, setMore] = useState(false);       // the warnings below what failed
+  const card = useRef<HTMLElement>(null), badge = useRef<HTMLButtonElement>(null);
+  const open = asked || failing.some(f => !(f in closed));
   const away = hidden || !items.length;
+  const show = (on: boolean) => { setAsked(on); setMore(on); };
+  const keep = (c: Closed) => { write(c); setTurn(t => t + 1); };
+  const seen = () => keep({ ...read(), ...Object.fromEntries(failing.map(f => [f, 0])) });
+  const close = () => {
+    const inside = card.current?.contains(document.activeElement);
+    if (n) seen();
+    show(false);
+    if (inside) badge.current?.focus();   // else the field in use keeps the keyboard
+  };
+  useEffect(() => {
+    const was = read(), c = settle(was, failing, whole);
+    if (JSON.stringify(c) !== JSON.stringify(was)) keep(c);
+    if (hidden && failing.some(f => !(f in c))) seen();   // the Incidents page has it in full
+  }, [items, whole, hidden]);
   useEffect(() => { if (away) show(false); }, [away]);   // the next warning finds it closed
   useEffect(() => {
-    if (!asked && !more) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) close(); };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
+    if (away || !open) return;
+    const esc = (e: KeyboardEvent) => {
+      const at = e.target as Element, mine = card.current?.contains(at) || badge.current === at;
+      // the key belongs to what has the keyboard: a field, a menu, a dialog over the page. And a card that nobody asked for takes none
+      if (e.key !== "Escape" || !mine && (!asked || document.querySelector("dialog:modal, [role=menu]") || at.closest?.("input, textarea, select, [contenteditable]"))) return;
+      e.stopPropagation();   // and before the page: this Escape must not leave a note as well
+      close();
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
   });
   if (away) return null;
-  return (
-    <div className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2 sm:bottom-4">
+  return (   // the badge comes first for the keyboard and stands below: from there Tab goes into the card
+    <div className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 flex max-w-[calc(100vw-2rem)] flex-col-reverse items-end gap-2 sm:bottom-4">
+      <button ref={badge} type="button" aria-expanded={open} aria-controls={open ? "incidents-card" : undefined} onClick={() => open ? close() : show(true)}
+        className={cx("inline-flex min-h-11 items-center gap-3 rounded-full border bg-panel px-4 text-sm font-semibold shadow-[var(--shadow-pop)] hover:bg-raised sm:min-h-10", n ? "border-danger" : "border-warning")}>
+        {n > 0 && <span className="inline-flex items-center gap-2 text-danger"><Cross size={16} /> {n} failed</span>}
+        {rest.length > 0 && <span className="inline-flex items-center gap-2 text-warning"><Alert size={16} /> {warnings(rest.length)}</span>}
+      </button>
       {open && (
-        <aside id="incidents-card" aria-label={n ? what : warnings(rest.length)} role={asked ? undefined : "status"}
+        <aside ref={card} id="incidents-card" aria-label={n ? what : warnings(rest.length)} role={asked ? undefined : "status"}
           className={cx("flex max-h-[min(calc(100dvh-10rem),560px)] w-[380px] max-w-full flex-col overflow-hidden rounded-2xl border bg-panel shadow-[var(--shadow-pop)]", n ? "border-danger" : "border-warning")}>
           <header className="flex items-center gap-3 border-b border-line px-4 py-3">
             <b className={cx("text-sm", n ? "text-danger" : "text-warning")}>{n ? what : warnings(rest.length)}</b>
@@ -109,7 +135,7 @@ export function Incidents({ items, open: all, hidden }: { items: Incident[]; ope
           <div className="overflow-y-auto">
             <ol className="m-0 list-none p-0">{failed.map(i => <IncidentRow key={i.key} i={i} />)}</ol>
             {n > 0 && rest.length > 0 && (
-              <button type="button" aria-expanded={more} onClick={() => setMore(!more)}
+              <button type="button" aria-expanded={more} onClick={() => { setAsked(true); setMore(!more); }}
                 className="flex min-h-11 w-full items-center gap-2 border-t border-line px-4 text-left text-sm font-semibold text-warning hover:bg-raised">
                 <Alert size={16} /> {warnings(rest.length)} <span className={cx("ml-auto text-muted transition-transform", more && "rotate-90")}><Chevron size={16} /></span>
               </button>
@@ -118,11 +144,6 @@ export function Incidents({ items, open: all, hidden }: { items: Incident[]; ope
           </div>
         </aside>
       )}
-      <button ref={badge} type="button" aria-expanded={open} aria-controls={open ? "incidents-card" : undefined} onClick={() => open ? close() : show(true)}
-        className={cx("inline-flex min-h-11 items-center gap-3 rounded-full border bg-panel px-4 text-sm font-semibold shadow-[var(--shadow-pop)] hover:bg-raised sm:min-h-10", n ? "border-danger" : "border-warning")}>
-        {n > 0 && <span className="inline-flex items-center gap-2 text-danger"><Cross size={16} /> {n} failed</span>}
-        {rest.length > 0 && <span className="inline-flex items-center gap-2 text-warning"><Alert size={16} /> {warnings(rest.length)}</span>}
-      </button>
     </div>
   );
 }

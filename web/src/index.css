@@ -31,7 +31,7 @@
   --accent:#1a5f92; --on-accent:#ffffff; --accent-dim:#cfe1f1; --accent-wash:rgb(31 111 168 / .07); --accent-ink:#0d3554;
   --ok:#156b45; --ok-wash:rgb(21 107 69 / .10);
   --user:#1a5f92; --assistant:#8a5810; --tool:#6d47b0;
-  --warning:#a35a07; --warning-wash:rgb(163 90 7 / .08); --danger:#b42f25; --danger-wash:rgb(180 47 37 / .07); --focus:#7d8bb5; --code:#2f47a6;
+  --warning:#935106; --warning-wash:rgb(147 81 6 / .05); --danger:#b42f25; --danger-wash:rgb(180 47 37 / .07); --focus:#7d8bb5; --code:#2f47a6;
 }
 
 @theme {

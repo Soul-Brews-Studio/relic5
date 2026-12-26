@@ -12,6 +12,9 @@ const HUBWIDE = new Set(["embed", "index", "index-vectors", "backup"]);
 const subject = (e: JobEvent) => HUBWIDE.has(e.verb) ? "" :
   e.message?.match(/\b\d{4}-\d{2}\b(?!-\d)/)?.[0] ?? e.message?.match(/^machine (\S+)/)?.[1] ?? e.host ?? "";
 
+/** The job in words that stay the same when it fails again: "index", "push mba". */
+export const about = (e: JobEvent) => [e.verb, subject(e)].filter(Boolean).join(" ");
+
 /** Whether the same thing ran fine after this failure. A sync is an import on its machine, so a push of that machine counts too. */
 export const over = (f: JobEvent, evs: JobEvent[]) => evs.some(e => e.state === "done" && Date.parse(e.at) > Date.parse(f.at) &&
   subject(e) === subject(f) && (e.verb === f.verb || (f.verb === "sync" && e.verb === "push")));

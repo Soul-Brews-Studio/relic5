@@ -342,7 +342,7 @@ export function SearchView({ st, setSt, machine, setMachine, machines, recent, t
       if (drawer || ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement).tagName) || e.metaKey || e.ctrlKey) return;
       if (e.key === "j") setActive(a => Math.min(a + 1, rows.length - 1));
       if (e.key === "k") setActive(a => Math.max(a - 1, 0));
-      if (e.key === "Enter" && rows[active] && !wide()) setDrawer(true);
+      if (e.key === "Enter" && rows[active] && !wide() && !(e.target as HTMLElement).closest("button, a, summary")) setDrawer(true);   // there it presses that
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
