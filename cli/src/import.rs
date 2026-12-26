@@ -620,8 +620,8 @@ pub fn main(args: &[String]) -> i32 {
     // the hub's index command. RELIC5_HUB_INDEX wins (run over ssh, as before). Without it: when this machine IS the
     // hub (hub-ssh names it, or the hub's /api/status names it as hub_machine), index here with the core, no ssh
     // (root: RELIC5_ROOT, else the hub's own answer, else ~/relic5); otherwise the
-    // hub's own checkout over ssh. (2026-12-18: the hub on m5 imported itself and the ssh default ran
-    // /Users/nat/relic5/app/.venv/bin/relic5 on m5: rc=127.) A store of another account here is not ours to index (#500).
+    // hub's own checkout over ssh. (2026-12-18: the hub on m5 imported itself, and the ssh default ran the path of
+    // another Mac's checkout there: rc=127.) A store of another account here is not ours to index (#500).
     let st = hub::peek("/api/status", 20);
     let local_root = format!("{home}/relic5");
     let plan = index_plan(
