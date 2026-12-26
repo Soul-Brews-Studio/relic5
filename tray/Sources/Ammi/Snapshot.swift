@@ -18,16 +18,19 @@ enum Snapshot {
         let named = Dictionary(uniqueKeysWithValues: scenes)
         save(still(Model(sample: named["fine"]!, finder: Finder(query: "coral budget", hits: hits))), "\(folder)/panel-search.png")
         save(still(Model(sample: named["fine"]!, finder: Finder(query: "xylophone", hits: []))), "\(folder)/panel-nothing.png")
-        let busy = Model(sample: named["fine"]!)
-        busy.task = .running("Reading and sending what is new on this Mac", since: now.addingTimeInterval(-7))
-        busy.showNotes = true
-        save(still(busy), "\(folder)/panel-import.png")
-        let failed = Model(sample: named["fine"]!)
-        failed.task = .failed("Sending failed: ssh: connect to host reef port 22: Operation timed out")
+        for (name, run, open, last) in imports {
+            let m = Model(sample: named["fine"]!)
+            (m.importing, m.showRun, m.lastTimes) = (run, open, last)
+            if run.isRunning { m.task = .running("Importing this Mac", since: run.since) }
+            save(still(m), "\(folder)/panel-import-\(name).png")
+        }
+        let calling = Model(sample: named["linked"]!)
+        calling.task = .running("Calling tide", since: now.addingTimeInterval(-7))
+        calling.showNotes = true
+        save(still(calling), "\(folder)/panel-calling.png")
+        let failed = Model(sample: named["linked"]!)
+        failed.task = .failed("tide failed: push failed: rc=255.")
         save(still(failed), "\(folder)/panel-failed.png")
-        let stopped = Model(sample: named["fine"]!)
-        stopped.task = .note("Stopped. The next import goes on from there.")
-        save(still(stopped), "\(folder)/panel-stopped.png")
         save(PopupView(model: Model(sample: named["working"]!), still: true, now: now).background(Color(hex: 0x33415a)), "\(folder)/popup.png")
         var done = named["fine"]!
         (done.happyUntil, done.ended) = (now.addingTimeInterval(4), "Done in 1 min 56 s")
@@ -113,6 +116,38 @@ enum Snapshot {
         var first = Scene()
         first.address = "https://reef.example:8796"
         return [("fine", base), ("linked", linked), ("waits", waits), ("working", working), ("embedding", embedding), ("needs", needs), ("down", down), ("signed-out", out), ("first", first)]
+    }
+
+    /// What `relic5 import` prints, and after how many seconds.
+    static let printed: [(Double, String)] = [
+        (0, "2026-12-25 21:38:46 relic5 import (harbor -> https://reef.example:8796)"),
+        (2, "\u{1b}[2K  scan ⠹ 14,920 entries walked · 61 homes · 0 .jsonl listed · 2s"), (6, "\u{1b}[2K  scan ⠼ 48,210 entries walked · 61 homes · 30,877 .jsonl listed · 6s"),
+        (7, "run: 2 folders could not be read, e.g. ~/Desktop"), (7, "ledger: 31,204 versions of 30,877 files"),
+        (7, "run: scan 7.1s · new 14 · grown 6 · rewritten 0 · unchanged 30,857 · gone 0 · 212 MB to read"),
+        (11, "parse: 20 files · 212 MB · 61,480 rows in 3.6s"), (19, "  2026-12: 61,480 rows + 1,902,118 -> 2026-12.parquet"), (19, "merge: 1 months in 8.2s · total 8.4s"),
+        (21, "vaults: 12 repos, 4,310 notes"), (22, "run: done in 22.4s · 61,480 rows · 1 month"),
+        (23, "  extract ⠋ 0.3s"), (30, "  extract ✓ 8.1s"), (31, "  push    ⠙ 0.4s"), (44, "  push    ⠴ 13.6s"),
+    ]
+    static let rest: [(Double, String)] = [
+        (69, "  push    ✓ 38.9s"), (69, "╭─ ▓▒░ RELIC5·IMPORT ░▒▓ ──────────────────╮"), (69, "│ harbor -> hub reef: text 1,449,107 · thinking 156,089     │"),
+        (69, "│ not read: ~/Desktop, ~/Documents                          │"), (69, "│ 3 part(s) cut in 8.0s · 61,480 chunks · pushed 3 month files, 1.9 MB │"),
+        (69, "│ the hub indexes it now                                    │"), (69, "│ sync queued · total 69.8s                                 │"), (69, "╰───────────────────────────────────────────╯"),
+    ]
+    static func run(_ lines: [(Double, String)], ago: Double, end: Outcome? = nil) -> ImportRun {
+        let since = now.addingTimeInterval(-ago)
+        var r = ImportRun(since: since)
+        for (s, line) in lines { r.hear(line, at: since.addingTimeInterval(s)) }
+        if let end { r.finish(end, at: since.addingTimeInterval((lines.last?.0 ?? 0) + 1)) }
+        return r
+    }
+    /// name, the import, open, how long the last one took
+    static var imports: [(String, ImportRun, Bool, [String: Double])] {
+        let last = ["scan": 24.0, "extract": 9, "push": 47], done = run(printed + rest, ago: 95, end: .done(""))
+        let no = printed.dropLast() + [(64, "  push    ✗ rc=255 32.4s  ssh: connect to host reef port 22: Operation timed out"), (64, "│ push FAILED rc=255 · sync not checked │")]
+        return [("begins", run(Array(printed.prefix(2)), ago: 3), true, last), ("first", run(Array(printed.prefix(12)), ago: 25), true, [:]), ("sends", run(printed, ago: 45), true, last),
+                ("done", done, false, last), ("open", done, true, last),
+                ("failed", run(Array(no), ago: 95, end: .failed("Sending failed: ssh: connect to host reef port 22: Operation timed out")), true, last),
+                ("stopped", run(Array(printed.prefix(12)), ago: 60, end: .note("Stopped. The next import goes on from there.")), false, last)]
     }
 
     static var hits: [SearchHit] {
