@@ -46,6 +46,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { panel.open(); return false }
     /// ammi://open?next=...: "Sign in with this Mac" on the hub's sign-in page.
     func application(_ application: NSApplication, open urls: [URL]) { urls.first.flatMap(WebAddress.asked).map { model.visit($0) } }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Quit.asks(startedByAPerson: model.importsForAPerson, reason: Quit.reason()) else { return .terminateNow }
+        // asked when this call is over: AppKit hears no logout inside it. Not from the main queue, which would stand still meanwhile
+        if sender.modalWindow == nil { perform(#selector(askAndQuit), with: nil, afterDelay: 0) }
+        return .terminateCancel
+    }
+    @objc private func askAndQuit() {
+        panel.close()
+        NSApp.activate()
+        guard Quit.question().runModal() == .alertSecondButtonReturn else { return }
+        // the import has a moment to end by itself: its push tells the hub that it was stopped (#534)
+        Task { await model.stopAndWait(); NSApp.terminate(nil) }
+    }
     func applicationWillTerminate(_ n: Notification) { link.stop() }
 
     @objc private func clicked() {
@@ -115,7 +128,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Glow when the hub is asked", #selector(flipGlow), on: model.settings.glow)
         add(hotkeyFree ? "Open with ⌥⌘K from anywhere" : "Open with ⌥⌘K (the system does not allow it)", #selector(flipHotkey), on: model.settings.hotkey && hotkeyFree)
         if model.scene.isHub { add("Sync all when nobody is at this Mac", #selector(flipIdle), on: model.settings.idle, tip: "After 45 seconds without the mouse and the keyboard, and then once an hour.") }
-        if !model.scene.isHub { add("The hub may ask this Mac to import", #selector(flipLink), on: model.settings.link, tip: linkState) }
+        if !model.scene.isHub { add("The hub may ask this Mac to import", #selector(flipLink), on: model.settings.link, tip: link.state.words(machine: model.scene.machine)) }
         add("Open at login", #selector(flipLogin), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())
         add("Quit Ammi", #selector(NSApplication.terminate(_:)))
@@ -123,16 +136,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = m
         item.button?.performClick(nil)
         item.menu = nil
-    }
-
-    private var linkState: String {
-        switch link.state {
-        case .online: return "The hub can reach this Mac."
-        case .offline: return "The hub is away; it goes on by itself."
-        case .refused: return "The hub does not take this Mac's token for \(model.scene.machine)."
-        case .unknown: return "This relic5, or the hub's, is too old for it."
-        case .off, .starting: return "Off."
-        }
     }
 
     @objc private func openWeb() { model.visit() }

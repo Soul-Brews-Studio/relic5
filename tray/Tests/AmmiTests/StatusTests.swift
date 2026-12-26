@@ -211,7 +211,18 @@ final class StatusTests: XCTestCase {
     }
 
     func testMachinesInWords() throws {
-        XCTAssertEqual(try status().machines.map(Say.machine), ["ok", "away", "nothing yet"])
+        XCTAssertEqual(try status().machines.map(Say.machine), ["ok", "occasional", "nothing yet"])
+        func says(_ state: HubStatus.Machine.State, occasional: Bool = false, pushed: Date? = Date()) -> String { Say.machine(.init(name: "tide", state: state, pushedAt: pushed, occasional: occasional)) }
+        XCTAssertEqual(says(.ok), "ok")
+        XCTAssertEqual(says(.ok, occasional: true), "ok")
+        XCTAssertEqual(says(.away, occasional: true), "occasional")                      // the setting; "not there" is the line
+        XCTAssertEqual(says(.late, occasional: true), "occasional")
+        XCTAssertEqual(says(.late), "silent")
+        XCTAssertEqual(says(.stale), "ok")
+        XCTAssertEqual(says(.mismatch), "differs")
+        XCTAssertEqual(says(.unknown), "ok")
+        XCTAssertEqual(says(.unknown, pushed: nil), "nothing yet")
+        XCTAssertEqual(SyncLine.words(#"{"machine": "tide", "state": "away"}"#), "tide is not there")
         XCTAssertEqual(Say.newest(try status(), now: now), "harbor, 5 min ago")
     }
 

@@ -14,6 +14,9 @@ public struct HubFiles: Sendable {
     public var tokenFile: String { path("RELIC5_TOKEN_FILE", "token") }
     public var hubURLFile: String { path("RELIC5_HUB_URL_FILE", "hub-url") }
 
+    /// A path of this Mac for the screen: "~/.config/relic5/hub-url"
+    func shown(_ path: String) -> String { path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path }
+
     private func lines(_ path: String) -> [String] { ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").components(separatedBy: .newlines) }
     private func firstLine(_ path: String) -> String? {
         let l = lines(path)[0].trimmingCharacters(in: .whitespaces)
