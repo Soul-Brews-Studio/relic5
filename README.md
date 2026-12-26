@@ -2,17 +2,17 @@
 
 One hub for every machine's extracted history: push, month store, MCP. Semantic and hybrid search run over the
 `vec_*` tables once vectors are built. See
-[BRIEF.md](BRIEF.md) for the why. The main hub is **m6** (Mac mini M6, user nat) since 2026-12-25:
-`https://m6.follow-rankine.ts.net:8796`. Everybody signs in there with a token or a passkey, machines of the owner's own
+[BRIEF.md](BRIEF.md) for the why. The main hub is **m5** (M5 Max) since 2026-12-26, in a macOS account of its own, `relic5`:
+`https://m5.follow-rankine.ts.net:8796`. Everybody signs in there with a token or a passkey, machines of the owner's own
 tailnet too (`RELIC5_DOORS=token`, [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md#who-gets-in-without-a-token)).
-It ran on white until 2026-11-13, then on m5, and from 2026-12-18 on ARRA's Mac mini (`mac-mini--arra.tail29c2c7.ts.net`).
-**In notes from before 2026-12-25 "m6" is ARRA's Mac**; its sessions are the machine `arram6`. m5 still answers with a
-copy that ends on 2026-12-18. A machine finds the hub in `~/.config/relic5/hub-url` (reads) and `~/.config/relic5/hub-ssh`
-(push, index): `just hub-switch nat@m6.follow-rankine.ts.net apply` writes both. No hub is built in (#466): with no
+It ran on white until 2026-11-13, then on m5, from 2026-12-18 on ARRA's Mac mini (`mac-mini--arra.tail29c2c7.ts.net`), and from
+2026-12-25 on Nat's Mac mini M6 (`m6.follow-rankine.ts.net`). **In notes from before 2026-12-25 "m6" is ARRA's Mac**; its
+sessions are the machine `arram6`. A machine finds the hub in `~/.config/relic5/hub-url` (reads) and `~/.config/relic5/hub-ssh`
+(push, index): `just hub-switch relic5@m5.follow-rankine.ts.net apply` writes both, on m5 itself too. No hub is built in (#466): with no
 hub-url file a store on the machine answers, or the command stops and says what to write.
 
 ```
- m5 / mba / …                                         m6 (m6.follow-rankine.ts.net, tailscale)
+ m5 / m6 / black / …                                  relic5@m5 (m5.follow-rankine.ts.net, tailscale)
  relic-scan ─► relic-extract ─► bin/relic5-push ─ssh─►  ~/relic5/parts/<machine>/{text,thinking,tools,vault,meta}
                                                         relic5 index ─► ~/relic5/index/YYYY-MM/manifest.json
  any machine ◄──── MCP POST /mcp · GET /api/* (token) ── relic5 serve :8795
@@ -101,7 +101,7 @@ MCP is the easy way: an agent calls `relic_search`, `relic_show`, `relic_session
 never sits in `~/.claude.json`:
 
 ```sh
-claude mcp add-json -s user relic5 '{"type":"http","url":"https://m6.follow-rankine.ts.net:8796/mcp",
+claude mcp add-json -s user relic5 '{"type":"http","url":"https://m5.follow-rankine.ts.net:8796/mcp",
   "headersHelper":"'"$PWD"'/bin/relic5-mcp-headers"}'
 claude mcp get relic5        # Status: ✔ Connected (m5, 2026-10-23)
 ```

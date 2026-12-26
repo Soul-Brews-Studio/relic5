@@ -158,6 +158,14 @@ First the store. Copy it while the old hub runs, stop the pushes, copy once more
 - The search index can stay behind. `relic5-core index --root <root> --wait` and then
   `relic5-core index --root <root> --vectors --wait` build it from the parts, both before the hub starts (four minutes
   for 1.6 million messages on an M6). Texts without a vector are embedded by the hub after its start.
+- Three things are nowhere else and come along (2026-12-26): the [sign-in files](#a-hub-in-an-account-of-its-own-macos), so that
+  every machine keeps its token; `index/_seals/days/` and `index/_seals/retired.json`, the history of the sealed months, in
+  place before that index run; and `logs/*.jsonl`, joined by time with what the new hub has written meanwhile.
+- A passkey belongs to the old address: `relic5 open` signs a browser in at the new hub with the machine's token, and there, under
+  Settings, Passkeys, a new one is added.
+- Keep what a file replaces: `rsync --backup --backup-dir=<root>/fetch/before/<day>`, never `--delete`.
+- One machine may send to the new hub already before the last copy. Leave its `parts/<machine>` out of that copy then, for the
+  newer one is there. Everything else stands still until the old hub is off.
 
 Then the machines. Two files on each machine say where the hub is: `~/.config/relic5/hub-url` (reading) and `~/.config/relic5/hub-ssh`
 (pushing, importing, indexing). To move a machine to another hub, on that machine:
