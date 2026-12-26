@@ -29,8 +29,8 @@ cur() { [ -s "$CONF/$1" ] && head -1 "$CONF/$1" | tr -d ' \n' || echo "(not set)
 remote true || die "cannot ssh to $target"
 name=$(remote "tailscale status --json 2>/dev/null" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
 [ -n "$url" ] || { [ -n "$name" ] || die "the new hub's tailnet name is unknown: give the url"; url="https://$name:$((PORT+1))"; }
-here=$(remote "hostname -s" | tr 'A-Z' 'a-z')
-ssh_new=$target; [ "$here" = "$(hostname -s | tr 'A-Z' 'a-z')" ] && ssh_new=local
+here=$(remote 'echo "$(id -un)@$(hostname -s)"' | tr 'A-Z' 'a-z')   # another account of this machine is another place (#500)
+ssh_new=$target; [ "$here" = "$(echo "$(id -un)@$(hostname -s)" | tr 'A-Z' 'a-z')" ] && ssh_new=local
 
 ok=1
 # this machine's token for that hub, as it will be picked once hub-url names it

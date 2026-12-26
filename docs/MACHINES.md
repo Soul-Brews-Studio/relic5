@@ -76,7 +76,7 @@ RELIC5_NEW_MACHINE=1 relic5 import
 ```
 
 `machine` is its name: a-z, 0-9 and `-`; the hub files its rows under it. `hub-ssh` is where it pushes to (`local` on the
-hub itself), and `hub-url` where it reads.
+hub itself; `relic5@this-machine` when the hub has an account of its own there, docs/SELF-HOSTING.md), and `hub-url` where it reads.
 
 Without `RELIC5_NEW_MACHINE=1` the push of a name the hub has never seen is refused. That is on purpose: once a push by
 hand took the computer's own name and opened a second folder beside the real one. From the second time on it is just

@@ -103,17 +103,26 @@ def elsewhere(url: str) -> bool:
     return host.split(".")[0] not in {this_machine(), os.uname().nodename.split(".")[0].lower()}
 
 
+def sent_away() -> str:
+    """Where this machine's parts go, when that is not this account's own store: the ssh target, else ""."""
+    from . import hubssh
+    t = hubssh.target()
+    return "" if not t or hubssh.is_local(t, this_machine()) else t
+
+
 def hub_elsewhere() -> bool:
     """#386: the hub-url file names a hub on another machine (and RELIC5_URL does not overrule it). Then a store on this
-    machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub."""
+    machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub. So they do when the
+    hub is on this machine and hub-ssh names another account, or another place: a web address says nothing of that (#500)."""
     from . import client
     if os.environ.get("RELIC5_URL"):
         return False
     try:
         with open(client.hub_url_file()) as f:
-            return elsewhere(f.readline().strip())
+            url = f.readline().strip()
     except OSError:
         return False
+    return bool(url) and (elsewhere(url) or bool(sent_away()))
 
 
 def hub_connects(url: str, timeout: float | None = None) -> str | None:

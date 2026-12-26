@@ -143,11 +143,26 @@ def test_a_target_that_names_this_machine_is_local(env, tmp_path):
     home = tmp_path / "selfhome"
     home.mkdir()
     f = tmp_path / "hub-ssh"
-    f.write_text("someone@m5.example.ts.net\n")           # RELIC5_MACHINE is m5
+    me = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
     e = {k: v for k, v in e.items() if k != "RELIC5_HUB"}
-    r = push(dict(e, RELIC5_HUB_SSH_FILE=str(f), HOME=str(home), PATH="/usr/bin:/bin:/opt/homebrew/bin"))   # no fake ssh
+    for target in (f"{me}@m5.example.ts.net", "M5"):      # RELIC5_MACHINE is m5; without an account in it, ssh takes this one
+        f.write_text(target + "\n")
+        r = push(dict(e, RELIC5_HUB_SSH_FILE=str(f), HOME=str(home), PATH="/usr/bin:/bin:/opt/homebrew/bin"))   # no fake ssh
+        assert r.returncode == 0, r.stderr
+        assert (home / "relic5/parts/m5/text/2026-10.parquet").exists()
+        shutil.rmtree(home / "relic5")
+
+
+def test_a_hub_in_another_account_of_this_machine_is_reached_over_ssh(env, tmp_path):
+    """#500: the store is in that account's home. What lies in ours is an old one: nothing may be written there."""
+    src, hub, e = env
+    old = tmp_path / "home/relic5/parts/m5/text"
+    old.mkdir(parents=True)
+    me = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+    r = push(dict(e, RELIC5_HUB=f"not-{me}@m5.example.ts.net"))
     assert r.returncode == 0, r.stderr
-    assert (home / "relic5/parts/m5/text/2026-10.parquet").exists()
+    assert f"-> not-{me}@m5.example.ts.net:" in r.stdout and (hub / "relic5/parts/m5/text/2026-10.parquet").exists()
+    assert not list(old.iterdir()) and not (tmp_path / "home/relic5/logs").exists()
 
 
 def test_a_push_that_lost_part_files_is_no_new_push_time(env, tmp_path):

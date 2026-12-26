@@ -5,6 +5,8 @@ import json, os, re, socket, subprocess, sys, threading, time
 
 import pytest
 
+from conftest import COLS, row, write_parquet
+
 # RELIC5_RUST_BIN: another build to compare (a debug build, a shared CARGO_TARGET_DIR)
 RUST = os.environ.get("RELIC5_RUST_BIN") or os.path.join(os.path.dirname(__file__), "..", "cli", "target", "release", "relic5")
 pytestmark = pytest.mark.skipif(not os.path.exists(RUST), reason="Rust CLI not built (cd cli && cargo build --release)")
@@ -286,6 +288,53 @@ def test_no_hub_is_built_in(hub, tmp_path):
     # a store, but no core that reads it: said once, and no hub is promised that is not there
     r = subprocess.run([RUST, "tail"], env=env | {"RELIC5_CORE": str(tmp_path / "none"), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
     assert r.returncode == 1 and r.stderr.count("relic5-core is not installed here") == 1 and "asking the hub" not in r.stderr, r
+
+
+def test_a_hub_in_an_account_of_its_own_on_this_machine(hub, tmp_path):
+    """#500: its address is this machine's, and only hub-ssh says that the store is not ours. Then every read asks the hub, although an old
+    store lies here; it answers, and says so, when the hub is away. Both CLIs, the same bytes."""
+    old, url, me = tmp_path / "old", tmp_path / "hub-url", subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+    write_parquet(str(old / "parts/box/text/2026-10.parquet"), COLS, [row("the hub as it was", "2026-10-01T09:00:00.000Z", sid="old-1111")])
+    assert subprocess.run([sys.executable, "-m", "relic5.cli", "index", "--root", str(old)], env=hub, capture_output=True).returncode == 0
+    url.write_text(hub["RELIC5_URL"] + "\n")
+    env = {k: v for k, v in hub.items() if k != "RELIC5_URL"} | {"RELIC5_HUB_URL_FILE": str(url), "RELIC5_ROOT": str(old), "RELIC5_MACHINE": "box"}
+    ids = lambda r: {h["session_uuid"] for h in json.loads(r[1])["hits"]}
+    for target, ours in (("local", True), (f"{me}@box.example.ts.net", True), (f"not-{me}@box.example.ts.net", False)):
+        py, rs = both(env | {"RELIC5_HUB_SSH": target}, "search", "hub", "--json")
+        assert py == rs and py[0] == 0, (target, py, rs)
+        assert (ids(py) == {"old-1111"}) is ours and ids(py), (target, py)
+    url.write_text("http://127.0.0.1:9\n")
+    py, rs = both(env | {"RELIC5_HUB_SSH": f"not-{me}@box.example.ts.net"}, "search", "hub", "--json")
+    assert py == rs and ids(py) == {"old-1111"} and f"answered from this machine's store {old}, newest row 2026-10-01" in py[2], py
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may look into every account's store")
+def test_an_import_stops_when_the_hub_here_has_left_this_account(hub, tmp_path):
+    """#500: hub-ssh still says `local`, and the hub names a store of another account. A push would go into ours, which nobody reads."""
+    closed = "/var/root" if sys.platform == "darwin" else "/root"   # nobody but root may look into it
+    b, repo, said, target = tmp_path / "home/.local/bin", tmp_path / "repo/bin", tmp_path / "pushed", tmp_path / "hub-ssh"
+    b.mkdir(parents=True), repo.mkdir(parents=True)
+    for f, text in ((b / "relic-scan", ""), (b / "relic-extract", "echo '{}'"), (repo / "relic5-push", f"touch {said}"), (b / "relic5-push", f"touch {said}")):
+        f.write_text(f"#!/bin/sh\n{text}\n")
+        f.chmod(0o755)
+
+    def imp(store, line):
+        srv, url, _ = stub(200, json.dumps({"home": store, "hub_machine": "box", "rows": {}, "queue": {"auto": True}}), "application/json")
+        target.write_text(line + "\n")
+        said.unlink(missing_ok=True)
+        env = {k: v for k, v in hub.items() if k != "RELIC5_ROOT"} | {
+            "HOME": str(tmp_path / "home"), "RELIC5_URL": url, "RELIC5_MACHINE": "box", "RELIC5_PUSH_BIN": str(repo / "relic5-push"),
+            "RELIC_CHAIN_LOG": str(tmp_path / "chain.log"), "RELIC5_HUB_SSH_FILE": str(target)}
+        try:
+            return subprocess.run([RUST, "import"], env=env, capture_output=True, text=True, timeout=100)
+        finally:
+            srv.shutdown()
+    r = imp(closed, "local")
+    assert r.returncode == 2 and f"runs in another account of this machine (its store is {closed}), and hub-ssh says local" in r.stderr and str(target) in r.stderr, r
+    assert not said.exists() and "push FAILED" in (tmp_path / "chain.log").read_text()
+    for store, line in ((closed, "relic5-of-its-own@box"), ("/", "local")):   # the account is named; a container's store, which is no store here
+        imp(store, line)
+        assert said.exists(), (store, line)
 
 
 def test_no_store_tui_and_tail_follow(hub, tmp_path):

@@ -421,6 +421,9 @@ def test_usage(serve, store, reg, tmp_path, monkeypatch, capsys):
     hub.write_text("http://100.64.0.9:8795\n")
     monkeypatch.setenv("RELIC5_HUB_URL_FILE", str(hub))
     assert run("add", "a", s.url, "--model", "m") == 2 and "the hub is not this machine" in capsys.readouterr().err
+    hub.write_text("http://127.0.0.1:8795\n")
+    monkeypatch.setenv("RELIC5_HUB_SSH", "another-account@" + os.uname().nodename)   # on this machine, and its list is there (#500)
+    assert run("add", "a", s.url, "--model", "m") == 2 and "in another account of it" in capsys.readouterr().err
     assert s.seen == [] and not reg.exists()
 
 

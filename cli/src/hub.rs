@@ -39,13 +39,47 @@ pub fn hub_ssh() -> Option<String> {
     })
 }
 
-/// Does an ssh target name this machine: `local`, or a host whose short name is the machine name or the hostname.
-pub fn ssh_is_here(target: &str, machine: &str, hostname: &str) -> bool {
-    if target == "local" {
-        return true;
-    }
+/// Does an ssh target name this machine: a host whose short name is the machine name or the hostname. In whichever account.
+pub fn ssh_names(target: &str, machine: &str, hostname: &str) -> bool {
     let short = target.rsplit('@').next().unwrap_or("").split('.').next().unwrap_or("").to_lowercase();
     !short.is_empty() && (short == machine.to_lowercase() || short == hostname.split('.').next().unwrap_or("").to_lowercase())
+}
+
+/// Is an ssh target this very place: `local`, or this machine and this account (`me`)? A hub in an account of its own on this machine is
+/// reached over ssh, as on any other one: its store is there, and what lies in ours is an old one, or nobody's (#500).
+pub fn ssh_is_here(target: &str, machine: &str, hostname: &str, me: &str) -> bool {
+    target == "local" || target.rsplit_once('@').is_none_or(|(user, _)| user == me) && ssh_names(target, machine, hostname)
+}
+
+/// This account's name, by its number: USER is what somebody wrote there (sudo, a cron line)
+pub fn account() -> String {
+    let mut buf = vec![0 as libc::c_char; 16384];
+    let mut found = std::ptr::null_mut();
+    // SAFETY: getpwuid_r writes into entry, buf and found, which are ours and outlive the name read from them
+    unsafe {
+        let mut entry: libc::passwd = std::mem::zeroed();
+        if libc::getpwuid_r(libc::geteuid(), &mut entry, buf.as_mut_ptr(), buf.len(), &mut found) == 0 && !found.is_null() {
+            return std::ffi::CStr::from_ptr(entry.pw_name).to_string_lossy().into_owned();
+        }
+    }
+    std::env::var("USER").unwrap_or_default()   // a number without a name, as in a container
+}
+
+/// Do this machine's parts go into another place than this account's own store? `hub-ssh` says so
+fn sent_away() -> bool {
+    hub_ssh().is_some_and(|t| !ssh_is_here(&t, &this_machine(), &hostname(), &account()))
+}
+
+/// Is the store that a hub names another account's of this machine? No store at that place says nothing: a hub in a container names a
+/// folder in there (`/data`), and here that may be anything, or not be there
+pub fn of_another(store: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: geteuid has no arguments and cannot fail
+    let me = unsafe { libc::geteuid() };
+    match std::fs::metadata(format!("{}/parts", expand(store))) {
+        Ok(m) => me != 0 && m.uid() != me,
+        Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied,
+    }
 }
 
 /// The hub this machine reads, or "" when none is set
@@ -234,11 +268,12 @@ pub fn is_here() -> bool {
 
 /// Does this machine's import go to a store of its own, while the hub it asks is another machine? Then that hub has to fetch it (#473)
 pub fn own_store() -> bool {
-    !is_here() && hub_ssh().is_some_and(|t| ssh_is_here(&t, &this_machine(), &hostname()))
+    !is_here() && hub_ssh().is_some() && !sent_away()
 }
 
 /// #386: the hub-url file names a hub on another machine (and RELIC5_URL does not overrule it). Then a store on this
-/// machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub.
+/// machine is a copy at best (m5 kept the old hub's store after the hub moved), so reads ask the hub. So they do when the
+/// hub is on this machine and hub-ssh names another account, or another place: a web address says nothing of that (#500).
 pub fn hub_elsewhere() -> bool {
     if std::env::var("RELIC5_URL").is_ok_and(|u| !u.is_empty()) {
         return false;
@@ -246,7 +281,7 @@ pub fn hub_elsewhere() -> bool {
     let Some(line) = std::fs::read_to_string(hub_url_file()).ok().and_then(|t| t.lines().next().map(|l| l.trim().to_string())) else {
         return false;
     };
-    !line.is_empty() && names_another(&line, &this_machine(), &hostname())
+    !line.is_empty() && (names_another(&line, &this_machine(), &hostname()) || sent_away())
 }
 
 /// None when the hub's port accepts a connection within RELIC5_HUB_CONNECT_S (3 s), else why not

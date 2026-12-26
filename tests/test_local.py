@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import COLS, row, write_parquet
-from relic5 import fts, local, shim
+from relic5 import fts, hubssh, local, shim
 from relic5.api import make_app
 from relic5.doors import Doors
 from relic5.parts import Parts
@@ -303,6 +303,16 @@ def test_hub_elsewhere_rule(tmp_path, monkeypatch):
                        (f"http://{os.uname().nodename}:8795", False)]:
         f.write_text(line + "\n")
         assert local.hub_elsewhere() is want, line
+    # a hub on this machine, in an account of its own (#500): the address is this machine's, only hub-ssh says whose store it is
+    for line in ("http://127.0.0.1:8795", "https://m5.example.ts.net:8796"):
+        f.write_text(line + "\n")
+        for target, want in [("local", False), (f"{hubssh.account()}@m5.example.ts.net", False), ("m5", False), ("", False),
+                             (f"not-{hubssh.account()}@m5.example.ts.net", True), ("me@hub-box.example.ts.net", True), ("a-name-in-ssh-config", True)]:
+            monkeypatch.setenv("RELIC5_HUB_SSH", target)
+            assert local.hub_elsewhere() is want, (line, target)
+            assert local.sent_away() == (target if want else "")
+    f.write_text("\n")
+    assert not local.hub_elsewhere()   # no hub at all: a store here answers
     f.write_text(HUB + "\n")
     monkeypatch.setenv("RELIC5_URL", HUB)
     assert not local.hub_elsewhere()

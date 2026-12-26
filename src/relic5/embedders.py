@@ -467,7 +467,7 @@ def main(args: list[str], as_json: bool = False) -> int:
         print(f"usage: {USAGE['embedders']}", file=sys.stderr)
         return EXIT_USAGE
     if own is None and local.hub_elsewhere():   # a list on another machine would be read by nobody
-        print("relic5 embedders: this is a list of the hub, and the hub is not this machine: run it there", file=sys.stderr)
+        print("relic5 embedders: this is a list of the hub, and the hub is not this machine, or in another account of it: run it there", file=sys.stderr)
         return EXIT_USAGE
     root = own or local.root()
     try:

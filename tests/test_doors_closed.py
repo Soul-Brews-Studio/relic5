@@ -127,6 +127,20 @@ def test_hub_to_takes_the_token_line_of_that_hub(hubto, monkeypatch, closed):
     assert "right" not in r.stdout + r.stderr
 
 
+def test_hub_to_an_account_of_its_own_on_this_machine(hubto, tmp_path):
+    """#500: `local` would send every push into the store of whoever runs this, and none to the hub."""
+    run, conf, _ = hubto
+    (conf / "token").write_text("right\n")
+    r = run("apply")
+    assert r.returncode == 0 and (conf / "hub-ssh").read_text() == "local\n", r.stderr   # this machine and this account
+    there = tmp_path / ".local/bin/id"   # first in the PATH of what runs over ssh, and only there
+    there.parent.mkdir(parents=True)
+    there.write_text("#!/bin/sh\necho relic5\n")
+    there.chmod(0o755)
+    r = run("apply")
+    assert r.returncode == 0 and (conf / "hub-ssh").read_text() == "me@new\n", r.stderr
+
+
 def test_hub_to_refuses_without_the_right_token(hubto, monkeypatch):
     run, conf, url = hubto
     monkeypatch.setattr(Hub, "closed", True)

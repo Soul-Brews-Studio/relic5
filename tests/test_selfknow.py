@@ -42,10 +42,10 @@ def test_the_note_about_the_load_says_when_the_hub_goes_last(monkeypatch, tmp_pa
     fake, asked = tmp_path / "launchctl", tmp_path / "asked"
     st, busy, idle = {"disk": {"free_pct": 50, "free": 1e12}}, {"load": [60, 60, 60], "cpus": 12}, {"load": [1, 1, 1], "cpus": 12}
 
-    def note(kind, job="laris.hub", platform="darwin"):
+    def note(kind, job="laris.hub", platform="darwin", where="user/*"):
         fake.write_text(f"""#!/bin/sh
 echo "$2" >> {asked}
-case "$2" in user/*/laris.hub) printf 'x = {{\\n\\tspawn type = {kind} (3)\\n}}\\n';; *) exit 113;; esac
+case "$2" in {where}/laris.hub) printf 'x = {{\\n\\tspawn type = {kind} (3)\\n}}\\n';; *) exit 113;; esac
 """)
         fake.chmod(0o755)
         monkeypatch.setattr(selfknow.sys, "platform", platform)
@@ -58,6 +58,7 @@ case "$2" in user/*/laris.hub) printf 'x = {{\\n\\tspawn type = {kind} (3)\\n}}\
     assert late.startswith(plain + "; every other program goes before this hub") and "ProcessType Interactive" in late
     assert selfknow.warnings(st, busy) == [late] and len(asked.read_text().splitlines()) == 2   # gui/, then user/: asked once and kept
     assert selfknow.warnings(st, idle) == []
+    assert note("daemon", where="system") == [late] and note("interactive", where="system") == [plain]   # a LaunchDaemon in its own account (#500)
     asked.write_text("")
     assert note("interactive") == [plain] and asked.read_text()
     asked.write_text("")
