@@ -67,6 +67,9 @@ public enum Say {
         return open.first.map { work($0, "\(noun($0)) runs", then: "Searching goes on as always.") }
     }
 
+    /// Whether the push that ran last has an end, and a good one. A log without any push has none that broke off.
+    public static func lastPushArrived(_ log: [HubJob]) -> Bool { log.first { $0.verb == "push" }.map { $0.state == "done" } ?? true }
+
     /// Whether the hub is about to go on by itself. Between a push and its index, and between that and the embedding, nothing runs for a
     /// few seconds.
     public static func goesOn(_ s: HubStatus, now: Date) -> Bool {
@@ -107,11 +110,26 @@ public enum Say {
         if m.partial, m.state != .mismatch { return "incomplete" }
         switch m.state {
         case .ok: return "ok"
-        case .away: return "away"
-        case .late: return m.occasional ? "away" : "silent"
+        case .away: return "occasional"    // its own setting on the hub (docs/MACHINES.md). "Not there" is said of the line, of what does not answer now
+        case .late: return m.occasional ? "occasional" : "silent"
         case .stale: return "ok"          // its check is older than its push: nothing is wrong, the next import compares again
         case .mismatch: return "differs"
         case .unknown: return m.pushedAt == nil ? "nothing yet" : "ok"
+        }
+    }
+
+    // MARK: no answer, and what to do about it
+
+    /// No address is set, or what stands there is none.
+    public static func noHub(_ f: HubFiles) -> String { "Write its address into \(f.shown(f.hubURLFile)), one line, for example http://hub.example:8795" }
+    public static func wantsToken(_ machine: String, in file: String = "~/.config/relic5/token") -> String { "It wants a token for \(machine) in \(file)." }
+
+    /// Why a search came back with nothing.
+    public static func noAnswer(_ e: Error, _ f: HubFiles) -> String {
+        switch e as? HubError {
+        case .noHub: return "This Mac has no hub yet. \(noHub(f))"
+        case .refused: return "The hub does not know this Mac. \(wantsToken(f.machine(), in: f.shown(f.tokenFile)))"
+        default: return "The hub gave no answer. Return tries again."
         }
     }
 }

@@ -18,6 +18,12 @@ enum Snapshot {
         let named = Dictionary(uniqueKeysWithValues: scenes)
         save(still(Model(sample: named["fine"]!, finder: Finder(query: "coral budget", hits: hits))), "\(folder)/panel-search.png")
         save(still(Model(sample: named["fine"]!, finder: Finder(query: "xylophone", hits: []))), "\(folder)/panel-nothing.png")
+        let files = HubFiles(env: ["RELIC5_MACHINE": "lagoon"], home: "/nowhere")
+        for (name, why) in [("no-hub", HubError.noHub), ("refused", .refused(401)), ("no-answer", .away(""))] {
+            let f = Finder(query: "coral budget", hits: [])
+            f.trouble = Say.noAnswer(why, files)
+            save(still(Model(sample: named[why == .noHub ? "no-hub" : why == .refused(401) ? "signed-out" : "down"]!, finder: f)), "\(folder)/panel-search-\(name).png")
+        }
         for (name, run, open, last) in imports {
             let m = Model(sample: named["fine"]!)
             (m.importing, m.showRun, m.lastTimes) = (run, open, last)
@@ -41,6 +47,13 @@ enum Snapshot {
         let failed = Model(sample: named["linked"]!)
         failed.task = .failed("tide failed: push failed: rc=255.")
         save(still(failed), "\(folder)/panel-failed.png")
+        let missing = Model(sample: named["there"]!)
+        missing.task = .failed(Commands.missing)
+        save(still(missing), "\(folder)/panel-missing.png")
+        let q = Quit.question()
+        q.window.appearance = NSAppearance(named: .aqua)
+        q.layout()
+        q.window.contentView.map { write($0, "\(folder)/quit.png", on: .white) }
         save(PopupView(model: Model(sample: named["working"]!), still: true, now: now).background(Color(hex: 0x33415a)), "\(folder)/popup.png")
         var done = named["fine"]!
         (done.happyUntil, done.ended) = (now.addingTimeInterval(4), "Done in 1 min 56 s")
@@ -59,10 +72,21 @@ enum Snapshot {
         w.setContentSize(h.fittingSize)
         h.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        write(h, to)
+    }
+
+    private static func write(_ h: NSView, _ to: String, on background: NSColor? = nil) {
         let b = h.bounds, scale: CGFloat = 2
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * scale), pixelsHigh: Int(b.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         rep.size = b.size
+        if let background, let g = NSGraphicsContext(bitmapImageRep: rep) {      // a system window's own ground is not in its view
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = g
+            background.setFill()
+            b.fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
         h.cacheDisplay(in: b, to: rep)
         do { try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: to)) } catch { fail(error) }
         print("\(to)  \(Int(b.width))x\(Int(b.height))")
@@ -123,6 +147,8 @@ enum Snapshot {
         (down.mood, down.problem, down.askedAt) = (.down, "Could not connect to the server.", now.addingTimeInterval(-420))
         var out = Scene()
         (out.mood, out.machine, out.address) = (.signedOut, "lagoon", "https://reef.example:8796")
+        var none = Scene()
+        (none.mood, none.machine, none.problem) = (.signedOut, "lagoon", Say.noHub(HubFiles(env: [:], home: "/nowhere")))
         var first = Scene()
         first.address = "https://reef.example:8796"
         var there = base                          // the hub is another Mac
@@ -130,7 +156,7 @@ enum Snapshot {
         var long = linked                         // names that take all the room
         (long.status!.machines[2].name, long.status!.machines[1].name) = ("reef-at-the-old-pier", "lagoon-workshop-mini")
         (long.status!.hub, long.machine) = ("reef-at-the-old-pier", "reef-at-the-old-pier")
-        return [("fine", base), ("there", there), ("long", long), ("linked", linked), ("waits", waits), ("working", working), ("embedding", embedding), ("needs", needs), ("down", down), ("signed-out", out), ("first", first)]
+        return [("fine", base), ("there", there), ("long", long), ("linked", linked), ("waits", waits), ("working", working), ("embedding", embedding), ("needs", needs), ("down", down), ("signed-out", out), ("no-hub", none), ("first", first)]
     }
 
     /// What `relic5 import` prints, and after how many seconds.

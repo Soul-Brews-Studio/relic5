@@ -13,7 +13,7 @@ struct PopupView: View {
             VStack(spacing: 6) {
                 AmmiView(mood: s.work == nil ? .fine : .working, months: s.status?.months ?? 12, size: 108, work: s.work, happy: happy, visible: model.popupOpen, still: still)
                 VStack(spacing: 2) {
-                    Text(s.work?.title ?? "Everything is in.").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.center)
+                    Text(s.work?.title ?? (s.ended == nil ? "Nothing runs now." : "Everything is in.")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.center)
                     Text(s.work.map { w in w.since.map { When.duration(now.timeIntervalSince($0)) } ?? "" } ?? s.ended ?? "").font(Type.small).monospacedDigit().foregroundStyle(Theme.muted)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 7)

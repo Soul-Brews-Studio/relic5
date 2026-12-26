@@ -12,6 +12,7 @@ final class FakeHub {
     var warnings: [String]?                                           // nil: those of the sample
     var said: Int?                                                    // messages in the hour that runs; nil: a hub without the count
     private var lines: [[String: Any]] = [], kept: (Date, String)?, counted: (Date, String)?
+    var gone = Set<String>()                                          // jobs that are over without a last line
     private(set) var asked: [String: Int] = [:]
 
     func say(_ job: String, _ state: String, _ message: String = "", done: Int? = nil, total: Int? = nil) {
@@ -25,7 +26,7 @@ final class FakeHub {
     private func text(_ v: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: v), as: UTF8.self) }
     private func status() -> String {
         var j = try! JSONSerialization.jsonObject(with: Data(StatusTests.answer.utf8)) as! [String: Any]
-        j["jobs"] = ["running": jobs.filter { ["start", "progress"].contains($0["state"] as! String) }, "recent": Array(jobs.prefix(10))]
+        j["jobs"] = ["running": jobs.filter { ["start", "progress"].contains($0["state"] as! String) && !gone.contains($0["job"] as! String) }, "recent": Array(jobs.prefix(10))]
         if let warnings { j["warnings"] = warnings }
         j["queue"] = ["auto": true, "index": ["months": months, "also": [], "running": indexRuns, "last": ["at": "2026-12-25T14:00:00Z", "seconds": 240]],
                       "embed": ["pending": pending, "running": embedRuns, "embedder": "reef-ane"]]
@@ -133,6 +134,30 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(HeaderView.words(m.scene, now: hub.now).0, "Everything can be found by its words.")
     }
 
+    /// A push that breaks off leaves no work, and what needs somebody may be the same as before: that is no "Everything is in" (#536).
+    func testOnlyAPushThatArrivedIsCelebrated() async throws {
+        await look(after: 60)
+        hub.say("push-1", "start", "machine tide")
+        await look(after: 10)
+        m.popupOpen = true
+        hub.gone = ["push-1"]                                          // its process is gone, and the log has no end of it
+        hub.say("backup-1", "done")                                    // something else in the log, so that the status is asked for at once
+        await look(after: 20)
+        XCTAssertNil(m.scene.work)
+        XCTAssertNil(m.scene.happyUntil, "it never ended")
+        XCTAssertNil(m.scene.ended)
+        for (id, end, well) in [("push-2", "error", false), ("push-3", "error", false), ("push-4", "done", true)] {       // the second failure is no new need
+            hub.say(id, "start", "machine tide")
+            await look(after: 10)
+            XCTAssertEqual(m.scene.work?.title, "tide is sending")
+            hub.say(id, end, "machine tide")
+            await look(after: 5)
+            XCTAssertNil(m.scene.work)
+            XCTAssertEqual(m.scene.happyUntil != nil, well, id)
+            XCTAssertEqual(m.scene.ended != nil, well, id)
+        }
+    }
+
     func testAtRestOnlyTheEndOfTheLogIsRead() async throws {
         hub.say("push-1", "done", "machine harbor")
         for _ in 0..<20 { await look(after: 15) }
@@ -210,6 +235,31 @@ final class WatchTests: XCTestCase {
         XCTAssertFalse(f.busy)
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual([f.asked, "\(f.busy)", "\(f.hits.count)"], ["coral", "false", "1"])
+    }
+
+    func testASearchWithoutAnAnswerSaysWhatToDo() async throws {
+        let f = Finder()
+        f.client = m.client
+        func says(_ word: String) async throws -> String {
+            f.query = word
+            f.now()
+            try await until { !f.busy && f.trouble != nil }
+            defer { f.clear() }
+            return f.trouble ?? ""
+        }
+        Stub.answer = { _ in (0, [:], "") }
+        let away = try await says("coral")
+        XCTAssertEqual(away, "The hub gave no answer. Return tries again.")
+        for code in [401, 403] {
+            Stub.answer = { _ in (code, [:], "{}") }
+            let refused = try await says("coral")
+            XCTAssertEqual(refused, "The hub does not know this Mac. It wants a token for reef in ~/.config/relic5/token.")
+        }
+        try FileManager.default.removeItem(atPath: m.client.files.hubURLFile)
+        let none = try await says("coral")
+        XCTAssertEqual(none, "This Mac has no hub yet. Write its address into ~/.config/relic5/hub-url, one line, for example http://hub.example:8795")
+        await m.refresh(); await m.refresh()                            // and the panel says the same without a search
+        XCTAssertEqual(HeaderView.words(m.scene, now: hub.now).0 + " " + HeaderView.words(m.scene, now: hub.now).1, none)
     }
 
     // MARK: the address of the page
@@ -373,11 +423,69 @@ final class CommandTests: XCTestCase {
         for _ in 0..<6 { link.set(true); try await Task.sleep(for: .milliseconds(120)) }
         XCTAssertEqual(calls, ["link --json --stdin-alive"])
         XCTAssertEqual(link.state, .unknown)
+        XCTAssertTrue(link.state.words(machine: "tide").contains("too old"))
         link.set(false)
         link.set(true)                                                   // switched off and on: at once
         for _ in 0..<100 where calls.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(calls.count, 2)
         link.stop()
+    }
+
+    func testWhyThereIsNoLine() async throws {
+        let link = Link()
+        link.set(true)
+        XCTAssertEqual(link.state, .missing)
+        XCTAssertTrue(link.state.words(machine: "tide").contains("just cli"))
+        link.stop()
+        try relic5("echo 'relic5 link: another one of this account runs already' >&2; exit 75")
+        link.set(true)
+        for _ in 0..<100 where link.state == .starting { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(link.state, .another)                             // as it should be: nothing is too old
+        XCTAssertFalse(link.state.words(machine: "tide").contains("too old"))
+        link.stop()
+    }
+
+    // MARK: quitting (#536)
+
+    func testOnlyAnImportThatAPersonStartedIsAskedAbout() async throws {
+        try relic5("sleep 300 & echo $! > \(dir.path)/child; wait")
+        let m = Model(client: HubClient(files: HubFiles(env: [:], home: dir.path), protocols: [Stub.self]))
+        Stub.answer = { _ in (404, [:], "{}") }
+        XCTAssertFalse(m.importsForAPerson)
+        for quietly in [true, false] {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent("child"))
+            m.importHere(quietly: quietly)
+            XCTAssertEqual(m.importsForAPerson, !quietly)
+            for _ in 0..<300 where child == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let below = try XCTUnwrap(child)
+            await m.stopAndWait()
+            XCTAssertFalse(m.importsForAPerson)
+            XCTAssertFalse(m.task.isRunning, "it has ended before the app does")
+            for _ in 0..<100 where lives(below) { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertFalse(lives(below))
+        }
+        m.sync("tide")                                                   // a call: the machine goes on by itself
+        XCTAssertTrue(m.task.isRunning)
+        XCTAssertFalse(m.importsForAPerson)
+        await m.stopAndWait()
+    }
+
+    func testALogoutIsNeverHeldUp() {
+        XCTAssertTrue(Quit.asks(startedByAPerson: true, reason: nil))
+        XCTAssertFalse(Quit.asks(startedByAPerson: false, reason: nil))
+        func event(_ id: Int, why: Int? = nil) -> NSAppleEventDescriptor {
+            let e = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(id), targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+            if let why { e.setParam(NSAppleEventDescriptor(enumCode: OSType(why)), forKeyword: AEKeyword(kAEQuitReason)) }
+            return e
+        }
+        for why in [kAEReallyLogOut, kAELogOut, kAERestart, kAEShutDown] {
+            let r = Quit.reason(event(Int(kAEQuitApplication), why: Int(why)))
+            XCTAssertEqual(r, OSType(why))
+            XCTAssertFalse(Quit.asks(startedByAPerson: true, reason: r))
+        }
+        XCTAssertNil(Quit.reason(nil))                                   // the menu, or ⌘Q
+        XCTAssertNil(Quit.reason(event(Int(kAEQuitApplication))))        // a script
+        XCTAssertNil(Quit.reason(event(Int(kAEReopenApplication), why: Int(kAEShutDown))))
     }
 
     func testTheEndOfTheOldLinkLeavesTheNewOneAlone() async throws {

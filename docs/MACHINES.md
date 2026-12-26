@@ -118,6 +118,7 @@ mirror hub (docs/SELF-HOSTING.md) has settings of its own: mark them there too.
 
 An occasional machine that has neither pushed nor checked for a week is `away`. While it is away:
 
+- Ammi, the menu bar app, calls it "occasional" (docs/TRAY.md);
 - it is no problem on Home and in `relic5 doctor`, whatever its last check said, and the hub warns about nothing that only
   an import there could put right. Damage to what the hub itself holds of it is still said: an unreadable file, a sealed
   month that lost rows;

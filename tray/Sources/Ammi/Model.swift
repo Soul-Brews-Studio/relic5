@@ -69,6 +69,7 @@ final class Model {
     @ObservationIgnored private var linksAt = Date.distantPast      // a hub without the route is asked again after ten minutes
     @ObservationIgnored private var webOf: URL?                     // the hub that `web` was found for
     @ObservationIgnored private var live: ImportRun?                // the import that runs, up to its last line
+    @ObservationIgnored private var clicked = false                 // a person started it, not the app by itself
     @ObservationIgnored private var told: String?                   // what the menu bar says of it
     @ObservationIgnored var lastTimes: [String: Double] = [:]       // how long each step of the last import took
 
@@ -167,7 +168,7 @@ final class Model {
             (next.work, next.busySince, next.happyUntil) = (nil, nil, nil)
             switch e {
             case .refused: next.mood = .signedOut
-            case .noHub: (next.mood, next.problem) = (.signedOut, "No hub is set in \(client.files.hubURLFile).")
+            case .noHub: (next.mood, next.problem) = (.signedOut, Say.noHub(client.files))
             case .away(let why): (next.mood, next.problem) = (.down, why)
             case .http(let code, let why): (next.mood, next.problem) = (.down, "It answered \(code)\(why.isEmpty ? "" : ": \(why)").")
             default: (next.mood, next.problem) = (.down, "Something answers there, but it is not relic5.")
@@ -235,10 +236,11 @@ final class Model {
         next.mood = next.work != nil ? .working : next.needs.isEmpty ? .fine : .needsYou
         if let w = next.work {
             next.busySince = min(scene.busySince ?? now, w.since ?? now)
-            next.happyUntil = nil
+            (next.happyUntil, next.ended) = (nil, nil)
         } else if let began = scene.busySince {
             next.busySince = nil
-            if Say.waits(s, now: now) == nil, next.needs.map(\.id) == scene.needs.map(\.id) {   // all of it is done, and nothing new is wrong
+            // all of it is done, nothing new is wrong, and what was sent last came whole: a push that broke off leaves no work behind either
+            if Say.waits(s, now: now) == nil, next.needs.map(\.id) == scene.needs.map(\.id), Say.lastPushArrived(log) {
                 (next.happyUntil, next.ended) = (now.addingTimeInterval(6), "Done in \(When.duration(now.timeIntervalSince(began)))")
                 activityAt = .distantPast                          // what came in counts too
             }
@@ -271,7 +273,7 @@ final class Model {
         guard !busy else { return }
         tried = Date()
         let start = Date(), inbox = Inbox()
-        (live, showRun) = (ImportRun(since: start), !quietly)
+        (live, showRun, clicked) = (ImportRun(since: start), !quietly, !quietly)
         importing = live
         task = .running("Importing this Mac", since: start)
         onChange()
@@ -329,6 +331,14 @@ final class Model {
     }
     /// Ends it, and the programs that it started.
     func stopTask() { commands.stop() }
+    /// An import runs that a person started here: the only thing that quitting asks about.
+    var importsForAPerson: Bool { live != nil && clicked }
+    /// Until the import has ended. One that does not listen is killed after five seconds, so this is over soon after.
+    func stopAndWait() async {
+        clicked = false             // the person has answered
+        stopTask()
+        for _ in 0..<80 where live != nil { try? await Task.sleep(for: .milliseconds(100)) }
+    }
 
     private func heard(_ line: String) {
         guard case .running(_, let since) = task, let said = SyncLine.words(line) else { return }
@@ -418,7 +428,7 @@ final class Finder {
                 guard !Task.isCancelled else { return }
                 (hits, asked, trouble, picked) = (a.rows, q, nil, 0)
             } catch is CancellationError {
-            } catch { if !Task.isCancelled { (hits, asked, trouble) = ([], q, "The hub gave no answer. Return tries again."); asked = "" } }
+            } catch { if !Task.isCancelled { (hits, asked, trouble) = ([], "", Say.noAnswer(error, client.files)) } }
         }
     }
 

@@ -25,12 +25,14 @@ final class Commands: Sendable {
         ProcessInfo.processInfo.environment.merging(["PATH": places.joined(separator: ":"), "NO_COLOR": "1"]) { _, new in new }
     }
 
+    static let missing = "The relic5 command is not on this Mac. Run “just cli” in a relic5 checkout to install it."
+
     /// The longest that one may take: past that it hangs, on a line that was left open over a night for example.
     static let longest = Duration.seconds(6 * 3600)
     private let now = Running()
 
     func run(_ arguments: [String], heard: @escaping @Sendable (String) -> Void) async -> Outcome {
-        guard let exe = Self.find("relic5") else { return .failed("The relic5 command is not on this Mac.") }
+        guard let exe = Self.find("relic5") else { return .failed(Self.missing) }
         now.begin(nil)
         let t0 = Date(), said = Lines()
         let limit = Task { [now] in try await Task.sleep(for: Self.longest); now.stop() }

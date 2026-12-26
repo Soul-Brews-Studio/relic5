@@ -6,7 +6,21 @@ import Observation
 /// line to the hub; the app only starts it and ends it. Its stdin is held open: when the app is gone, so is the link.
 @MainActor @Observable
 final class Link {
-    enum State: Equatable { case off, starting, online, offline, refused, unknown }
+    enum State: Equatable {
+        case off, starting, online, offline, refused, another, missing, unknown
+
+        func words(machine: String) -> String {
+            switch self {
+            case .online: "The hub can reach this Mac."
+            case .offline: "The hub does not answer; it goes on by itself."
+            case .refused: "The hub does not take this Mac's token for \(machine)."
+            case .another: "Another relic5 link of this Mac holds the line to the hub. One is enough."
+            case .missing: Commands.missing
+            case .unknown: "This relic5, or the hub's, is too old for it."
+            case .off, .starting: "Off."
+            }
+        }
+    }
     private(set) var state = State.off
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var stdin: Pipe?
@@ -18,7 +32,7 @@ final class Link {
     }
 
     private func start() {
-        guard let exe = Commands.find("relic5") else { state = .unknown; later(3600); return }
+        guard let exe = Commands.find("relic5") else { state = .missing; later(3600); return }
         let p = Process(), out = Pipe(), hold = Pipe(), t0 = Date()
         (p.executableURL, p.arguments, p.environment) = (exe, ["link", "--json", "--stdin-alive"], Commands.environment)
         p.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
@@ -32,8 +46,8 @@ final class Link {
             }
         }
         p.terminationHandler = { [weak self] q in
-            let id = q.processIdentifier
-            Task { @MainActor in self?.ended(id, after: Date().timeIntervalSince(t0)) }
+            let id = q.processIdentifier, code = q.terminationStatus
+            Task { @MainActor in self?.ended(id, code, after: Date().timeIntervalSince(t0)) }
         }
         state = .starting
         do { try p.run(); (process, stdin) = (p, hold) } catch { state = .unknown; later(3600) }
@@ -50,11 +64,11 @@ final class Link {
         }
     }
 
-    private func ended(_ id: Int32, after: Double) {
+    private func ended(_ id: Int32, _ code: Int32, after: Double) {
         guard process?.processIdentifier == id else { return }      // one that was stopped before ends late: there may be a new one
         (process, stdin) = (nil, nil)
         // it is not meant to end. 2: this relic5 is older than the command; 75: another link of this Mac runs already
-        state = .unknown
+        state = code == 75 ? .another : .unknown
         later(after > 60 ? 10 : 3600)       // in an hour, in case that relic5 was updated
     }
 

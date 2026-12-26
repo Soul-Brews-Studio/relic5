@@ -13,6 +13,10 @@ zsh tray/make_app.sh /Applications && open /Applications/Ammi.app        # the s
 It reads the same files as the `relic5` command: `~/.config/relic5/hub-url`, `token` and `machine`. There is nothing to set up
 in the app. The buttons run this Mac's own `relic5`, so that has to be there too (`just cli`).
 
+**A Mac that has never sent anything** needs more than that: `just cli` brings neither `relic-scan` nor `relic-extract`, and the
+first import of a machine that the hub does not know is made by hand. [MACHINES.md, "Add one"](MACHINES.md#add-one) has all of it.
+After that the button does the rest.
+
 ## What it does
 
 - **⌥⌘K** opens it from any app, with the cursor in the search. Arrows choose, return opens the message in the browser,
@@ -22,7 +26,8 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   agent can work with. What nobody has to act on is counted below ("5 warnings", or "5 more warnings" under what needs you), and a click shows it.
 - **The machines:** when each one sent last, which one is the hub, and which one is this Mac. The button on a row asks that machine for what is new: it reads its own sessions and
   sends the rows; the index and the embeddings are made on the hub. A machine has a button when it stays in touch with the
-  hub, which this app does by itself on every Mac that is not the hub (`relic5 link`, #473). Only the hub's own Mac may call,
+  hub, which this app does by itself on every Mac that is not the hub (`relic5 link`, #473). "occasional" is a machine that may stay
+  away as long as it likes, by its setting on the hub ([MACHINES.md](MACHINES.md#one-that-comes-and-goes)); "is not there" is one that does not answer a call now. Only the hub's own Mac may call,
   so elsewhere there is "Import this Mac" instead. **Stop** ends what the app started; a machine that was called goes on.
 - **An import of this Mac shows what it does:** reading, sorting and sending, each with what came of it and how long it took, a
   bar with the time that is left (by the last import), and below them the lines that `relic5 import` prints, as in a terminal.
@@ -32,8 +37,12 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   its files already, and the next one sends them. It says which folders were not looked at, and when the skip list keeps
   something here. Only a failure stays open by itself, with the reason of the first step that failed, until something of this
   Mac has reached the hub. While the hub has called this Mac there is no second import from here.
+- **Quitting during an import** that you started here asks first: go on importing, or stop and quit. The next import goes on from
+  there. A logout, a restart or a shutdown is not held up, and nobody is asked about an import that the app began by itself. One that
+  the hub called is a process of its own and goes on without the app.
 - **While the hub works**, Ammi comes out in the corner and says what it is doing. A push, its index and the embeddings are
-  one piece of work: it stays until all of it is done, and says how long that took. Clicks go through it to what is behind.
+  one piece of work: it stays until all of it is done, and says how long that took. After a push that failed or broke
+  off it only leaves: "Everything is in" is said when the last push arrived. Clicks go through it to what is behind.
 - **When the hub is asked something** (#543), by a person who searches or an agent on any machine, the sign in the menu bar glows
   for two seconds, and goes on while more questions come. The panel says whose the last one was and how many came in the last
   minute, never what was asked. The app keeps one request open for it (`GET /api/pulse`), which the hub answers when there is a
