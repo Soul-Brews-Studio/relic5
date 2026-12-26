@@ -598,14 +598,22 @@ pub fn script(name: &str) -> String {
 
 /// The first word that this command does not know. It is refused before anything is done: `--dry-run` was once passed over in
 /// silence, and the import it began was a real one (#518).
-fn unknown(args: &[String]) -> Option<&String> { args.iter().find(|a| !["--wait", "--lazy", "-h", "--help"].contains(&a.as_str())) }
+fn unknown(args: &[String]) -> Option<&String> { args.iter().find(|a| !["--wait", "--lazy"].contains(&a.as_str())) }
 
 pub fn main(args: &[String]) -> i32 {
+    let is = |word: &str| args.iter().any(|a| a == word);
+    // first of all (#497): also on a machine that has no name yet, and beside a word that is unknown
+    if is("-h") || is("--help") {
+        println!("relic5 import: one manual import to the hub (scan, extract, push, index, embed, sync). docs/IMPORT.md\n\
+                  A hub that indexes by itself does the rest after the push, and the import ends there.\n  \
+                  --wait   stay until that hub has indexed and embedded this push, 10 minutes at most, then check the sync\n  \
+                  --lazy   for a timer: scan, extract and push, one line at the end; the hub indexes it within the hour");
+        return 0;
+    }
     if let Some(word) = unknown(args) {
         eprintln!("relic5 import: unknown option {word} (known: --wait, --lazy). Nothing was read and nothing was sent");
         return 2;
     }
-    let is = |word: &str| args.iter().any(|a| a == word);
     let (wait, lazy) = (is("--wait"), is("--lazy"));
     if wait && lazy {
         eprintln!("relic5 import: --lazy waits for nothing, so not together with --wait. Nothing was read and nothing was sent");
@@ -619,13 +627,6 @@ pub fn main(args: &[String]) -> i32 {
             return 2;
         }
     };
-    if is("-h") || is("--help") {
-        println!("relic5 import: one manual import to the hub (scan, extract, push, index, embed, sync). docs/IMPORT.md\n\
-                  A hub that indexes by itself does the rest after the push, and the import ends there.\n  \
-                  --wait   stay until that hub has indexed and embedded this push, 10 minutes at most, then check the sync\n  \
-                  --lazy   for a timer: scan, extract and push, one line at the end; the hub indexes it within the hour");
-        return 0;
-    }
     let path = [format!("{home}/.local/bin"), format!("{home}/.cargo/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(),
         "/usr/bin".into(), "/bin".into(), std::env::var("PATH").unwrap_or_default()]
     .join(":");
@@ -948,13 +949,14 @@ mod tests {
     #[test]
     fn a_word_it_does_not_know_is_refused() {   // before anything is read or sent
         let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-        for known in ["", "--wait", "--lazy", "-h", "--help"] {
+        for known in ["", "--wait", "--lazy"] {
             assert_eq!(unknown(&args(known)), None, "{known}");
         }
         for (typed, bad) in [("--dry-run", "--dry-run"), ("--wait -n", "-n"), ("--waits", "--waits"), ("--wait=5", "--wait=5"), ("--wait now", "now")] {
             assert_eq!(unknown(&args(typed)).map(String::as_str), Some(bad), "{typed}");
             assert_eq!(main(&args(typed)), 2, "{typed}");
         }
+        assert_eq!(main(&args("--dry-run --help")), 0);   // the help, and nothing else
         assert_eq!(main(&args("--lazy --wait")), 2);   // one that nobody waits for, and one that waits
     }
 
