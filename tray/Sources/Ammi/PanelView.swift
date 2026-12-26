@@ -112,7 +112,7 @@ struct HeaderView: View {
         case .waiting: return ("Asking the hub…", s.address)
         case .down: return ("The hub does not answer.", [s.askedAt.map { "It did \(When.ago($0, now: now)). " } ?? "", s.problem].joined())
         case .signedOut:
-            return s.address.isEmpty ? ("This Mac has no hub yet.", s.problem) : ("The hub does not know this Mac.", "It wants a token for \(s.machine) in ~/.config/relic5/token.")
+            return s.address.isEmpty ? ("This Mac has no hub yet.", s.problem) : ("The hub does not know this Mac.", Say.wantsToken(s.machine))
         case .working: return (s.work?.title ?? "Working", s.work?.then ?? "")
         case .needsYou: return (s.needs.count == 1 ? "One thing needs you." : "\(s.needs.count) things need you.", newest(s, now))
         case .fine:
@@ -181,7 +181,7 @@ struct ResultsView: View {
     }
 
     private func note(_ s: String) -> some View {
-        Text(s).font(Type.body).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, minHeight: 60, alignment: .center)
+        Text(s).font(Type.body).foregroundStyle(Theme.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 60, alignment: .center)
     }
 }
 
