@@ -382,9 +382,10 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
                 return int(relic.session(sid)["counts"].get("thinking") or 0)
             except (NotFound, UsageError):
                 return None
-        return ruleevents.event(root, _str(a, "rule") or "", _str(a, "text") or "", _str(a, "goal"), _str(a, "how"), _str(a, "found"),
-                                _str(a, "supersedes"), a.get("binds"), _str(a, "why"), _str(a, "phrase"), a.get("forbids"),
-                                a.get("retired_at"), door, thinking)
+        with ruleevents.LOCK:   # two events at once would both follow the same one
+            return ruleevents.event(root, _str(a, "rule") or "", _str(a, "text") or "", _str(a, "goal"), _str(a, "how"), _str(a, "found"),
+                                    _str(a, "supersedes"), a.get("binds"), _str(a, "why"), _str(a, "phrase"), a.get("forbids"),
+                                    a.get("retired_at"), door, thinking)
     if name == "relic_searched":
         from . import trace
         from .window import WindowError
