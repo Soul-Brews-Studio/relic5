@@ -126,6 +126,7 @@ def test_the_prefilter_lets_through_every_rule_and_the_high_entropy_run():
         "aws-key": "AKIA" + "ABCDEFGHIJKLMNOP",
         "google-key": "AIza" + "B" * 35,
         "jwt": "eyJ" + "a" * 12 + "." + "b" * 12 + "." + "c" * 12,
+        "relic5-token": "r5t_" + (tok * 2)[:43],
         "bearer": "Authorization: Bearer " + tok,
         "secret-assigned": f'token: "{tok}"',
         "high-entropy": "value jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ",

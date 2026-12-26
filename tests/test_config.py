@@ -170,7 +170,7 @@ def test_key_shaped_named_rules_and_false_alarms():
     for text in ("apiKey: process.env.OPENAI_API_KEY_SECRET", "NODE_OPTIONS=--max-old-space-size=4096",
                  "https://www.facebook.com/x/posts/pfbid0aBcD3EfGh5IjKl7MnOp9QrSt1UvWx3YzAb5CdEf7GhIj9",
                  "commit 3f786850e387550fdab836ed7e6dc881de23001b", "session 50cb5858-2e10-447f-8aa7-d6c0420d6ddd",
-                 "\\cite{PLACEHOLDER_NOT_VERIFIED_2024}", "same token = non-deterministic routing",
+                 "\\cite{PLACEHOLDER_NOT_VERIFIED_2024}", "same token = non-deterministic routing", "layer5b_attention_output_weight_of_the_block",
                  "/opt/Code/github.com/Soul-Brews-Studio/relic5/wt/rule-chains-relic5-29oct-thu2026",
                  '<script src="https://cdn.jsdelivr.net/npm/chart.js" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"></script>'):
         assert config.key_shaped(text) is None, text
