@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { get, prefetch } from "./api";
 import { usePoll } from "./api";
@@ -14,24 +14,25 @@ import { Incidents, shellWords, useIncidents } from "./components/Incidents";
 import { GlancePage } from "./views/GlancePage";
 import { machineNames } from "./components/sync";
 import { landed, readOpen, writeOpen, type OpenMsg } from "./openlink";
+import { later } from "./later";
 // Every view but Home and Search loads on first use, so the first page carries only those two (relic4-scan's
 // review, 2026-10-25: "fast"; the main JS had grown to 51.9 KB gz with all ten views in it).
-const MemoryView = lazy(() => import("./views/MemoryView").then(m => ({ default: m.MemoryView })));
-const SessionsView = lazy(() => import("./views/SessionsView").then(m => ({ default: m.SessionsView })));
-const HoursView = lazy(() => import("./views/HoursView").then(m => ({ default: m.HoursView })));
-const MapView = lazy(() => import("./views/MapView").then(m => ({ default: m.MapView })));
-const OraclesView = lazy(() => import("./views/OraclesView").then(m => ({ default: m.OraclesView })));
-const FamilyView = lazy(() => import("./views/FamilyView").then(m => ({ default: m.FamilyView })));
-const ConnectView = lazy(() => import("./views/ConnectView").then(m => ({ default: m.ConnectView })));
-const LiveView = lazy(() => import("./views/LiveView").then(m => ({ default: m.LiveView })));
-const JobsView = lazy(() => import("./views/JobsView").then(m => ({ default: m.JobsView })));
-const QueriesView = lazy(() => import("./views/QueriesView").then(m => ({ default: m.QueriesView })));
-const CompareView = lazy(() => import("./views/CompareView").then(m => ({ default: m.CompareView })));
-const IncidentsView = lazy(() => import("./views/IncidentsView").then(m => ({ default: m.IncidentsView })));
-const PerfView = lazy(() => import("./views/PerfView").then(m => ({ default: m.PerfView })));
-const SettingsView = lazy(() => import("./views/SettingsView").then(m => ({ default: m.SettingsView })));
-const SkillsView = lazy(() => import("./views/SkillsView").then(m => ({ default: m.SkillsView })));
-const StoreView = lazy(() => import("./views/StoreView").then(m => ({ default: m.StoreView })));
+const MemoryView = later(() => import("./views/MemoryView"), "MemoryView");
+const SessionsView = later(() => import("./views/SessionsView"), "SessionsView");
+const HoursView = later(() => import("./views/HoursView"), "HoursView");
+const MapView = later(() => import("./views/MapView"), "MapView");
+const OraclesView = later(() => import("./views/OraclesView"), "OraclesView");
+const FamilyView = later(() => import("./views/FamilyView"), "FamilyView");
+const ConnectView = later(() => import("./views/ConnectView"), "ConnectView");
+const LiveView = later(() => import("./views/LiveView"), "LiveView");
+const JobsView = later(() => import("./views/JobsView"), "JobsView");
+const QueriesView = later(() => import("./views/QueriesView"), "QueriesView");
+const CompareView = later(() => import("./views/CompareView"), "CompareView");
+const IncidentsView = later(() => import("./views/IncidentsView"), "IncidentsView");
+const PerfView = later(() => import("./views/PerfView"), "PerfView");
+const SettingsView = later(() => import("./views/SettingsView"), "SettingsView");
+const SkillsView = later(() => import("./views/SkillsView"), "SkillsView");
+const StoreView = later(() => import("./views/StoreView"), "StoreView");
 
 const TABS = VIEWS.map(v => v.id).filter(v => v !== "home");
 

@@ -2,13 +2,14 @@
 // much? can we like 3d embedding? and result?"): the query as the BM25 index's tokens (GET /api/explain), each chip
 // shaded by its weight (rarer = stronger, numbers on hover), and a 3D view of the hits in the Map's own embedding space
 // over the dimmed cloud of sessions (POST /api/place). Click a hit in 3D to read it.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { compact, num } from "../format";
+import { later } from "../later";
 import type { Explain, Hit } from "../types";
 import type { MapPoint } from "../views/MapView";
 import { Loading, tokenHue } from "./ui";
 
-const Map3D = lazy(() => import("../views/Map3D"));
+const Map3D = later(() => import("../views/Map3D"), "default");
 
 interface Space { points: { uid: string; x: number; y: number; z: number }[]; centre: { x: number; y: number; z: number } | null; missing: string[];
   cloud: { sid: string; x: number; y: number; z: number; repo?: string | null }[]; error?: string }

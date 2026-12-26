@@ -3,15 +3,16 @@
 // opens as its own page (GET /api/oracle?name=): who it says it is, what it learned, how its sessions went, the rules
 // its human set, its newest sessions, the words its notes use most, and two prompts built only from those notes, one
 // for its character and style, one for what it has come to understand. Copy a prompt into Claude; nothing is sent.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { get, usePoll } from "../api";
 import { ago, bkk, num, repoColor, copyText } from "../format";
+import { later } from "../later";
 import { Markdown } from "../components/Markdown";
 import { Search } from "../components/Icons";
 import { Btn, cx, Lbl, Loading, PageHead, Seg, State, Toggle } from "../components/ui";
 import { Drawer } from "../components/Drawer";
 
-const ModelView = lazy(() => import("./ModelView"));
+const ModelView = later(() => import("./ModelView"), "default");
 
 export interface Artifact { id: string; oracle: string; title: string; kind: "image" | "video" | "model" | "web"; ext: string; mime: string; bytes: number; at: string; by?: string; note?: string; prompt?: string; url: string }
 

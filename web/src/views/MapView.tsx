@@ -3,14 +3,15 @@
 // point, placed by the mean of its vectors (GET /api/map, PCA to 3D on the hub), so sessions about the same thing sit
 // together. Colour = repo. 3D (three.js, loaded only here) or 2D (a canvas); hover names a point, a click shows it on
 // the right with "Read it" and "Search in it". The list under the map is the keyboard way to the same points.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { usePoll } from "../api";
 import { ago, bkk, num, repoColor } from "../format";
+import { later } from "../later";
 import { Search } from "../components/Icons";
 import { Btn, cx, Lbl, Loading, PageHead, Seg, State } from "../components/ui";
 import { shortRepo } from "./SearchView";
 
-const Map3D = lazy(() => import("./Map3D"));
+const Map3D = later(() => import("./Map3D"), "default");
 
 export interface MapPoint { sid: string; x: number; y: number; z: number; n: number; ts: string; repo?: string | null; name?: string | null; machines: string[] }
 interface MapData { model: string; sessions: number; chunks: number; explained: number[]; projection: string; points: MapPoint[]; error?: string }
