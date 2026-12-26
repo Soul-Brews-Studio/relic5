@@ -75,6 +75,7 @@ and `restore test PASSED` = the snapshot rebuilds the hub exactly. The snapshot 
    for c in config*; do rsync -a "$c/" "$h:.config/relic5${c#config}/"; done   # settings and tokens
    ```
    On another machine than before, look at `machine`, `hub-ssh` and `hub-url` in its `~/.config/relic5` afterwards: they are the old one's.
+   Keep a `passkeys.json` that is there already: the old one's keys work only at the old address (docs/SELF-HOSTING.md).
 4. Code: `git clone git@github.com:Soul-Brews-Studio/relic5 ~/relic5/app` (or move `app/` back from the broken copy).
 5. Rebuild the index: `cd ~/relic5/app && just index` (then `relic5 index --vectors` for the vector tables).
 6. Start it: `just up`; check `relic_status` (rows equal `hub-status.json`, no warnings).

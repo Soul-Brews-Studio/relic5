@@ -72,6 +72,8 @@ away from everybody else's programs. Its home and its store have mode 700.
 - **Start it with `RELIC5_DOORS=token`** ([below](#who-gets-in-without-a-token)): loopback does not say which account is calling.
 - **Take the sign-in files along** from the folder of the old account's `tokens.json`: beside it lie `passkeys.json` with the browsers that are
   signed in, `links.json`, `oauth.json` and `seen.json`. A passkey belongs to the host name: under a new one it has to be added again.
+- **Passkeys that the new hub has already stay.** Somebody who tried it at its new address may have added theirs there. Then leave its
+  `passkeys.json` as it is and take the other files only: the old one would replace it, and its keys do not work at the new address.
 - **A key that may push may do everything as that account,** for a push is rsync and a shell. One key for each machine, and only for
   machines that are yours (#502).
 
