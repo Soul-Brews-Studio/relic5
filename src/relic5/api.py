@@ -81,7 +81,8 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     app = FastAPI(title="relic5", docs_url=None, redoc_url=None, openapi_url=None)
 
     def cached(ttl: float) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        """A GET answer kept ttl seconds and refreshed behind the reader (swr.py); the key is the route and its args."""
+        """A GET answer kept ttl seconds and refreshed behind the reader (swr.py); the key is the route and its args. Its age
+        goes out as the header `Age` (aged, below)."""
         def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
             @functools.wraps(fn)
             def wrapped(*a: Any, **kw: Any) -> Any:
@@ -539,9 +540,17 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
                         secure=via_serve(request) or request.url.scheme == "https")
         return resp
 
+    def aged(resp: Response, ages: list[float]) -> Response:
+        """`Age`: how old the answer is, in whole seconds, when it came through swr.py; the oldest, when it is made of several."""
+        if ages:
+            resp.headers["age"] = str(int(max(ages)))
+        return resp
+
     @app.middleware("http")
     async def auth(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         path = request.url.path
+        ages: list[float] = []
+        swr.AGES.set(ages)
         if path in ICONS:
             name, mime = ICONS[path]
             return Response(open(os.path.join(os.path.dirname(__file__), "icons", name), "rb").read(), media_type=mime,
@@ -562,7 +571,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             seen.touch(d, *where(request), path)
             resp = await call_next(request)
             resp.headers.update(h)
-            return resp
+            return aged(resp, ages)
         d = who(request)
         if d is None and signin.wants_html(request.method, path, request.headers.get("accept", "")):
             return signin_page(request, path)   # a browser: the sign-in page, not a bare JSON error (signin.py)
@@ -583,7 +592,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             route = request.scope.get("route")
             perf.record(request.method, request.url.path, getattr(route, "path", None), resp.status_code,
                         (time.perf_counter() - t0) * 1000, int(resp.headers.get("content-length") or 0) or None, d, request.url.query)
-        return resp
+        return aged(resp, ages)
 
     @app.get("/api/pulse", response_model=None)
     async def pulse_route(after: int | None = None, wait: float = 0) -> Json:
@@ -1167,15 +1176,20 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
             return Response(dumps(mcp._err(None, -32700, "parse error")), media_type="application/json")
         door, client = request.state.door, client_of(request, "mcp")
         call: mcp.ToolCall = lambda r_, n, a, d: logged(r_, n, a, d, client)
-        out: list[Json] | Json | None
-        with pulse.question(door) if pulse.asks(msg) else contextlib.nullcontext():
-            if isinstance(msg, list):
+
+        def answer() -> str | None:
+            out: list[Json] | Json | None
+            if isinstance(msg, list):   # a batch keeps its order, one after the other
                 out = [r for r in (mcp.handle(relic, m, door, call) for m in msg) if r is not None]
             else:
                 out = mcp.handle(relic, msg, door, call)
-        if not out:
+            return dumps(out) if out else None
+        # in a thread, as the GET routes: on the event loop one question made every other request wait until it was done (#529)
+        with pulse.question(door) if pulse.asks(msg) else contextlib.nullcontext():
+            said = await run_in_threadpool(answer)
+        if said is None:
             return Response(status_code=202)   # notifications only: accepted, nothing to say
-        return Response(dumps(out), media_type="application/json")
+        return Response(said, media_type="application/json")
 
     @app.get("/mcp")
     def mcp_get() -> Response:
