@@ -145,12 +145,14 @@ final class Inbox: @unchecked Sendable {
     func all() -> [(String, Date)] { lock.withLock { defer { lines = [] }; return lines } }
 }
 
-/// What a program wrote: the first lines, where a step says that it failed, and the last ones.
+/// What a program wrote: the first lines, where a step says that it failed, and the last ones. A line that only counts is none: ten a second
+/// come, and the one with the reason would fall out.
 private final class Lines: @unchecked Sendable {
     private var first: [String] = [], last: [String] = []
     private let lock = NSLock(), most: Int
     init(most: Int = 300) { self.most = most }
     func add(_ s: String) {
+        if most < .max, ImportRun.onlyCounts(s) { return }
         lock.lock(); defer { lock.unlock() }
         if first.count < most { first.append(s) } else { last.append(s); if last.count > most { last.removeFirst() } }
     }

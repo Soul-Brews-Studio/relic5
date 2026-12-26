@@ -24,7 +24,12 @@ struct ImportCard: View {
     private var head: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Importing this Mac").font(Type.strong).foregroundStyle(Theme.text)
+                if model.scene.machine.isEmpty {
+                    Text("Importing this Mac").font(Type.strong).foregroundStyle(Theme.text)
+                } else {
+                    Text("Importing \(model.scene.machine)").font(Type.strong).foregroundStyle(Theme.text).lineLimit(1)
+                    Text("this Mac").font(Type.small).foregroundStyle(Theme.faint).fixedSize()
+                }
                 Spacer()
                 Text(When.duration(now.timeIntervalSince(run.since))).font(Type.small).monospacedDigit().foregroundStyle(Theme.muted)
             }

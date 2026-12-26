@@ -94,7 +94,8 @@ public enum Say {
     /// The steps of an import that runs on another machine (docs/SYNC.md), for a person.
     public static func step(_ s: String?) -> String {
         switch s {
-        case "scan", "extract": return "reading"
+        case "scan": return "reading"
+        case "extract": return "sorting"
         case "push": return "sending"
         case nil, "": return "working"
         case let s?: return s

@@ -58,12 +58,64 @@ final class ImportRunTests: XCTestCase {
         XCTAssertEqual(end([none, "│ pushed 2 files of notes, settings and git history │", "│ the hub indexes it now │"]).0, .done("No new session on this Mac; notes or settings were sent, in 34 s."))
         XCTAssertEqual(end([one, "│ pushed 1 month files, 2 KB │"]).0, .done("1 new transcript sent, in 34 s. The hub does the rest."))
         XCTAssertEqual(end([one, "  index   ⠋ 0.1s", "  index   ✓ 9.0s", "  sync    ✓ 1.0s"]).1, ["Reading done", "Sorting waiting", "Sending waiting", "Indexing done", "Comparing done"])
-        XCTAssertEqual(end([one, "  index   ✓ 9.0s"]).0, .done("1 new transcript sent, in 34 s. They can be found now."))
+        XCTAssertEqual(end([one, "  index   ✓ 9.0s"]).0, .done("1 new transcript sent, in 34 s. It can be found now."))
         XCTAssertEqual(end(["something new that nobody here knows"]).0, .done("Sent in 34 s. The hub does the rest."))
+        // what went is not what was read: an import whose push failed has read its files, and the next one sends them
+        let hub = "│ the hub indexes it now │", grown = none.replacing("grown 0", with: "grown 1"), keeps = "│ skip list: 303 sessions, 19,428 rows stay on this machine │"
+        XCTAssertEqual(end([none, "│ 3 part(s) cut in 1.5s · pushed 3 month files, 1.9 MB │", hub]).0, .done("Sent what was still waiting here, in 34 s. The hub indexes it now."))
+        XCTAssertEqual(end([none, "│ 0 parts cut · nothing new to push │", hub]).0, .done("Nothing new on this Mac. It took 34 s."))      // it indexes another Mac's
+        XCTAssertEqual(end([grown, "│ 1 part(s) cut in 0.4s · pushed 1 month file, 0.0 MB │", hub, keeps]).0,
+                       .done("1 longer transcript sent, without what the skip list keeps here, in 34 s. The hub indexes it now."))
+        XCTAssertEqual(end([grown, "│ 0 parts cut · pushed 2 files of notes, settings and git history │", hub, keeps]).0,
+                       .done("1 longer transcript, and nothing in it for the hub; notes or settings were sent, in 34 s."))
+        XCTAssertEqual(end([grown, "│ 0 parts cut · nothing new to push │", keeps]).0, .done("1 longer transcript, and nothing in it for the hub. It took 34 s."))
+        XCTAssertEqual(end([none, "│ not read: ~/Desktop, ~/Documents. macOS would first ask on the screen (docs/IMPORT.md) │", "│ 0 parts cut · nothing new to push │"]).0,
+                       .done("Nothing new on this Mac. It took 34 s. Not looked at: ~/Desktop, ~/Documents."))
         XCTAssertEqual(end(["  extract ✓ 1s", "  push    ✗ rc=255 3.2s  ssh: connect to host reef port 22: timed out"], .failed("Sending failed: x")).1, ["Reading done", "Sorting done", "Sending failed"])
         XCTAssertEqual(end(["│ scan rc=1: no summary line from this run │"], .failed("x")).1, ["Reading failed", "Sorting waiting", "Sending waiting"])
+        // the reading says why it ends, and the import goes on all the same
+        XCTAssertEqual(end(["relic-scan: another relic-scan is writing /x (wait for it, or use another --out)", "  extract ⠋ 0.0s", "  extract ✓ 1s", "  push    ✓ 2s"], .failed("x")).1,
+                       ["Reading failed", "Sorting done", "Sending done"])
         XCTAssertEqual(end(["  extract ⠋ 1s"], .note("Stopped.")).1, ["Reading done", "Sorting waiting", "Sending waiting"])
         XCTAssertEqual(end([], .failed("The relic5 command is not on this Mac.")).1.first, "Reading failed")
+    }
+
+    /// The programs print one unit for everything, and relic-scan draws a bar once a second.
+    func testWhatTheProgramsPrint() {
+        var r = ImportRun(since: Snapshot.now)
+        for i in 1...40 { r.hear("  parse \(String(repeating: "━", count: i % 8))╸── \(i)%  \(i)/40 files · 0.0/0.0 GB", at: Snapshot.now) }
+        XCTAssertEqual(r.lines.count, 1)
+        r.hear("run: scan 1.2s · new 2 · grown 3 · rewritten 0 · unchanged 30,857 · gone 0 · 0.00 GB to read", at: Snapshot.now)
+        XCTAssertEqual(r.lines.count, 1)
+        XCTAssertEqual(r.steps[0].detail, "2 new and 3 longer")
+        r.hear("│ 1 part(s) cut in 0.4s · pushed 1 month file, 0.0 MB │", at: Snapshot.now)
+        XCTAssertEqual(r.steps[2].detail, "1 file")
+    }
+
+    /// One that failed is out until something of this Mac has reached the hub, by whichever way.
+    func testOutUntilALaterOneWentThrough() {
+        var r = ImportRun(since: Snapshot.now)
+        r.finish(.failed("Sending failed: x"), at: Snapshot.now.addingTimeInterval(60))
+        func title(_ pushed: Double?) -> String {
+            var s = Snapshot.base
+            for i in s.status!.machines.indices where s.status!.machines[i].name == s.machine { s.status!.machines[i].pushedAt = pushed.map { Snapshot.now.addingTimeInterval($0) } }
+            return HeaderView.words(s, now: Snapshot.now, run: r).0
+        }
+        for before in [nil, -600, 30] as [Double?] { XCTAssertEqual(title(before), "This Mac is not in yet.") }
+        XCTAssertNotEqual(title(300), "This Mac is not in yet.")
+    }
+
+    /// The hub has called this Mac and it reads already: a second import would only be in its way.
+    func testNoSecondOneWhileTheHubsRuns() throws {
+        let m = Model(sample: Snapshot.base)
+        func call(_ state: String) throws { m.scene.linked = LinkedMachine.list(try J(data: Data(#"{"links": [{"machine": "\#(m.scene.machine)", "online": true, "call": {"id": "1", "state": "\#(state)", "step": "scan"}}]}"#.utf8))) }
+        XCTAssertFalse(m.busy)
+        try call("running")
+        XCTAssertTrue(m.busy)
+        m.importHere()
+        XCTAssertFalse(m.task.isRunning)
+        try call("done")
+        XCTAssertFalse(m.busy)
     }
 
     /// Like a terminal: at the end while lines come, and left alone while somebody reads further up.

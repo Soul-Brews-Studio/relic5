@@ -20,7 +20,7 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   their number.
 - **How the hub is**, in words. If something needs a person, it says what, and **Copy** puts a text on the clipboard that an
   agent can work with. What nobody has to act on is counted below ("5 warnings", or "5 more warnings" under what needs you), and a click shows it.
-- **The machines:** when each one sent last. The button on a row asks that machine for what is new: it reads its own sessions and
+- **The machines:** when each one sent last, which one is the hub, and which one is this Mac. The button on a row asks that machine for what is new: it reads its own sessions and
   sends the rows; the index and the embeddings are made on the hub. A machine has a button when it stays in touch with the
   hub, which this app does by itself on every Mac that is not the hub (`relic5 link`, #473). Only the hub's own Mac may call,
   so elsewhere there is "Import this Mac" instead. **Stop** ends what the app started; a machine that was called goes on.
@@ -28,7 +28,10 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   bar with the time that is left (by the last import), and below them the lines that `relic5 import` prints, as in a terminal.
   Scrolling up stays where you read, **Copy** takes all of it. The panel can be closed meanwhile; the sign in the menu bar says
   how far it is. Afterwards one sentence is left ("82 new and 29 longer transcripts sent, in 2 min 18 s"), and a click shows
-  the steps again. Only a failure stays open by itself.
+  the steps again. The sentence goes by what the push took along, not by what was read: an import whose push failed has read
+  its files already, and the next one sends them. It says which folders were not looked at, and when the skip list keeps
+  something here. Only a failure stays open by itself, with the reason of the first step that failed, until something of this
+  Mac has reached the hub. While the hub has called this Mac there is no second import from here.
 - **While the hub works**, Ammi comes out in the corner and says what it is doing. A push, its index and the embeddings are
   one piece of work: it stays until all of it is done, and says how long that took. Clicks go through it to what is behind.
 - **Pages open signed in** (#475). The app asks the hub for a code with this Mac's token. The code works once, for two

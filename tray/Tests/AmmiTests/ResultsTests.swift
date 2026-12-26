@@ -15,8 +15,11 @@ final class ResultsTests: XCTestCase {
         let said = ["\u{1b}[?25l", "\u{1b}[2K  scan   \u{1b}[32m✓\(off) 1.2s", "\u{1b}[2K  push   \(red)✗ rc=255\(off) 3.2s  ssh: connect to host reef port 22: Operation timed out",
                     "╭─ ▓▒░ RELIC5·IMPORT ░▒▓ ─────╮", "│ push FAILED rc=255          │", "╰─────────────────────────────╯"]
         XCTAssertEqual(say(["import"], 1, said), .failed("Sending failed: ssh: connect to host reef port 22: Operation timed out"))
-        XCTAssertEqual(say(["import"], 1, ["  extract ✗ rc=3 0.2s"]), .failed("Reading failed: rc=3"))
+        XCTAssertEqual(say(["import"], 1, ["  extract ✗ rc=3 0.2s"]), .failed("Sorting failed: rc=3"))      // as the step is called in the panel
         XCTAssertEqual(say(["import"], 1, ["╭─ ▓▒░ RELIC5·IMPORT ░▒▓ ─────╮", "│ scan rc=1: no summary line from this run │", "╰──╯"]), .failed("Reading failed: scan rc=1: no summary line from this run"))
+        // the scan says why at once, and what comes after it is no reason
+        XCTAssertEqual(say(["import"], 1, ["relic-scan: another relic-scan is writing /x (wait for it, or use another --out)", "  extract ✗ rc=3 0.2s", "│ scan rc=1: no summary line from this run │"]),
+                       .failed("Reading failed: another relic-scan is writing /x (wait for it, or use another --out)"))
         XCTAssertEqual(say(["import"], 2, ["relic5 import: no hub ssh target."]), .failed("This Mac is not set up to send: relic5 import: no hub ssh target."))
         XCTAssertEqual(say(["import"], 137, []), .failed("It ended with error 137"))
     }
