@@ -3,14 +3,16 @@
 //! index --wait on the hub, relic5 embed (AC power only), then the SYNC check, then one RELIC5·IMPORT box in
 //! relic-scan's palette. Exit 0 = every stage ran and the hub agrees. docs/IMPORT.md.
 //! A hub that indexes and embeds by itself (`queue.auto` of its /api/status, #442) takes over after the push, and the import
-//! ends there; --wait stays until it is done.
-use crate::{guarded, hub};
+//! ends there; --wait stays until it is done, and --lazy is for a timer (#527): nobody looks on, and nobody waits.
+use crate::{guarded, hub, link};
 use crate::py::{commas, head};
 use serde_json::Value;
+use std::fs::{File, TryLockError};
 use std::io::Write;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 const STREAMS: [&str; 3] = ["text", "thinking", "tools"];
@@ -37,10 +39,15 @@ struct Ctx {
     fails: u32,
     path: String,
     hub_ssh: String,   // what the push is told (RELIC5_HUB_SSH): the resolved target, `local` when it is this machine
+    lazy: bool,        // nobody looks on: nothing is drawn
+    failed: Vec<String>,   // and one line at the end says these
 }
 
 impl Ctx {
     fn log(&self, line: &str) {
+        if line.is_empty() {
+            return;
+        }
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&self.log) {
             let _ = if line.ends_with('\n') { write!(f, "{line}") } else { writeln!(f, "{line}") };
         }
@@ -53,8 +60,22 @@ impl Ctx {
         }
         c
     }
+    /// Run a program to its end, or for an hour when nobody looks on: a timer starts no second import while one stands still, so it would be
+    /// the last one, and nobody would be told.
+    fn run(&self, c: Command) -> (i32, String) {
+        if self.lazy { run_for(Duration::from_secs(3600), c) } else { run(c) }
+    }
     /// run one stage under a spinner; its output goes to the log, its last line shows on failure
     fn stage(&mut self, name: &str, run: impl FnOnce(&Ctx) -> (i32, String)) -> (i32, String) {
+        if self.lazy {
+            let (rc, out) = run(self);
+            self.log(&out);
+            if rc != 0 {
+                self.fails += 1;
+                self.failed.push(format!("{name} FAILED rc={rc}: {}", out.trim().lines().last().unwrap_or("")));
+            }
+            return (rc, out);
+        }
         let t = Instant::now();
         let done = Arc::new(AtomicBool::new(false));
         let d = done.clone();
@@ -74,9 +95,7 @@ impl Ctx {
         let (rc, out) = run(self);
         done.store(true, Ordering::Relaxed);
         let _ = spin.join();
-        if !out.is_empty() {
-            self.log(&out);
-        }
+        self.log(&out);
         if rc == 0 {
             println!("\r\x1b[2K  {label} {} {}", cyan("✓"), grey(&secs(t)));
         } else {
@@ -117,10 +136,48 @@ fn run(mut c: Command) -> (i32, String) {
     }
 }
 
+/// The same with a limit: what has not ended by then is stopped, with all that it began.
+fn run_for(limit: Duration, mut c: Command) -> (i32, String) {
+    let child = match c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).spawn() {
+        Ok(child) => child,
+        Err(e) => return (127, e.to_string()),
+    };
+    let group = child.id() as i32;
+    let (tell, ended) = mpsc::channel();
+    std::thread::spawn(move || tell.send(child.wait_with_output()));
+    let words = |o: std::io::Result<std::process::Output>| match o {
+        Ok(o) => (o.status.code().unwrap_or(1), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)),
+        Err(e) => (127, e.to_string()),
+    };
+    if let Ok(o) = ended.recv_timeout(limit) {
+        return words(o);
+    }
+    let last = [libc::SIGTERM, libc::SIGKILL].into_iter().find_map(|signal| {
+        // SAFETY: a signal to the process group that was made for this command alone
+        unsafe { libc::kill(-group, signal) };
+        ended.recv_timeout(Duration::from_secs(5)).ok()
+    });
+    let out = last.map_or(String::new(), |o| words(o).1);
+    (124, format!("{}\nit had not ended after {} minutes and was stopped", out.trim_end(), limit.as_secs() / 60).trim_start().to_string())
+}
+
+/// An ssh that gives up: when there is no connection after 10 s, and when the other side has said nothing for a minute, as after a lid that
+/// was closed. What runs there may be silent for longer. bin/relic5-push has the same.
+fn ssh(target: &str, cmd: &str) -> Command {
+    let mut c = Command::new("ssh");
+    c.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", target, cmd]);
+    c
+}
+
+/// Did a stage only fail because somebody else's is at work? relic-scan and relic-extract say so in words, relic5-push with 75.
+fn at_work(rc: i32, out: &str) -> bool {
+    rc == 75 || rc != 0 && ["another relic-scan is writing", "another relic-extract run holds"].iter().any(|w| out.contains(w))
+}
+
 /// this machine's chunks per stream: relic-extract status --json (relic-extract#45); an unreadable stream ("error")
 /// is left out, so it never matches the hub
 fn mine(c: &Ctx) -> Vec<Option<i64>> {
-    let (_, out) = run({
+    let (_, out) = c.run({
         let mut x = c.cmd("relic-extract");
         x.args(["status", "--json"]);
         x
@@ -213,8 +270,7 @@ fn send_verdict(here: Option<&str>, hub_ssh: &str, machine: &str, body: &str) ->
     if let Some(home) = here {
         return std::fs::write(std::path::Path::new(home).join(rel), body).map_err(|e| e.to_string());
     }
-    let sent = Command::new("ssh")
-        .args(["-o", "BatchMode=yes", hub_ssh, &format!("cat > {rel}")])
+    let sent = ssh(hub_ssh, &format!("cat > {rel}"))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -451,16 +507,32 @@ fn follow(lane: &str, mut ask: impl FnMut() -> (f64, Option<Value>), mut look: i
     }
 }
 
-/// What the box says of an import that ends at the push. Its sync is never "OK": the counts can agree only after the index.
-/// `rest`: nothing waits on the hub, from before either.
-fn queued(cut: &str, went: Option<Sent>, rest: bool, push_rc: i32, total: &str) -> Vec<String> {
+/// What a push took along, in words.
+fn pushed_what(went: Option<Sent>) -> String {
     let files = |n: i64, of: &str| format!("{n} {of}file{}", if n == 1 { "" } else { "s" });
-    let what = match went {
+    match went {
         Some(Sent { months: 0, beside: 0, .. }) => "nothing new to push".to_string(),
         Some(Sent { months: 0, beside, .. }) => format!("pushed {} of notes, settings and git history", files(beside, "")),
         Some(Sent { months, bytes, .. }) => format!("pushed {}, {:.1} MB", files(months, "month "), bytes as f64 / 1e6),
         None => "pushed".into(),
-    };
+    }
+}
+
+const OTHER: &str = "another import runs on this machine, and the next one sends";
+
+/// All that a lazy import says, in its timer's log.
+fn one_line(cut: &str, went: Option<Sent>, failed: &[String], sk: Option<&Skipped>, not_read: Option<&str>, total: &str) -> String {
+    let mut parts = if failed.is_empty() { vec![cut.to_string(), pushed_what(went)] } else { failed.to_vec() };
+    parts.extend(sk.map(stays));
+    parts.extend(not_read.map(String::from));
+    parts.push(format!("total {total}"));
+    parts.join(" · ")
+}
+
+/// What the box says of an import that ends at the push. Its sync is never "OK": the counts can agree only after the index.
+/// `rest`: nothing waits on the hub, from before either.
+fn queued(cut: &str, went: Option<Sent>, rest: bool, push_rc: i32, total: &str) -> Vec<String> {
+    let what = pushed_what(went);
     let (what, hub, sync) = match (push_rc, went) {
         (0, Some(Sent { months: 0, beside: 0, .. })) if rest => (what, "nothing new for the hub to index".to_string(), "queued"),
         (0, _) => (what, "the hub indexes it now".into(), "queued"),
@@ -511,11 +583,17 @@ pub fn script(name: &str) -> String {
 
 /// The first word that this command does not know. It is refused before anything is done: `--dry-run` was once passed over in
 /// silence, and the import it began was a real one (#518).
-fn unknown(args: &[String]) -> Option<&String> { args.iter().find(|a| !["--wait", "-h", "--help"].contains(&a.as_str())) }
+fn unknown(args: &[String]) -> Option<&String> { args.iter().find(|a| !["--wait", "--lazy", "-h", "--help"].contains(&a.as_str())) }
 
 pub fn main(args: &[String]) -> i32 {
     if let Some(word) = unknown(args) {
-        eprintln!("relic5 import: unknown option {word} (known: --wait). Nothing was read and nothing was sent");
+        eprintln!("relic5 import: unknown option {word} (known: --wait, --lazy). Nothing was read and nothing was sent");
+        return 2;
+    }
+    let is = |word: &str| args.iter().any(|a| a == word);
+    let (wait, lazy) = (is("--wait"), is("--lazy"));
+    if wait && lazy {
+        eprintln!("relic5 import: --lazy waits for nothing, so not together with --wait. Nothing was read and nothing was sent");
         return 2;
     }
     let home = std::env::var("HOME").unwrap_or_default();
@@ -526,20 +604,20 @@ pub fn main(args: &[String]) -> i32 {
             return 2;
         }
     };
-    if args.iter().any(|a| a == "-h" || a == "--help") {
+    if is("-h") || is("--help") {
         println!("relic5 import: one manual import to the hub (scan, extract, push, index, embed, sync). docs/IMPORT.md\n\
                   A hub that indexes by itself does the rest after the push, and the import ends there.\n  \
-                  --wait   stay until that hub has indexed and embedded this push, 10 minutes at most, then check the sync");
+                  --wait   stay until that hub has indexed and embedded this push, 10 minutes at most, then check the sync\n  \
+                  --lazy   for a timer: scan, extract and push, one line at the end; the hub indexes it within the hour");
         return 0;
     }
-    let wait = args.iter().any(|a| a == "--wait");
     let path = [format!("{home}/.local/bin"), format!("{home}/.cargo/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(),
         "/usr/bin".into(), "/bin".into(), std::env::var("PATH").unwrap_or_default()]
     .join(":");
     let log = std::env::var("RELIC_CHAIN_LOG").unwrap_or_else(|_| {
         if cfg!(target_os = "macos") { format!("{home}/Library/Logs/relic-chain.log") } else { format!("{home}/.local/state/relic-chain.log") }
     });
-    let mut c = Ctx { machine: machine.clone(), log, fails: 0, path, hub_ssh: String::new() };
+    let mut c = Ctx { machine: machine.clone(), log, fails: 0, path, hub_ssh: String::new(), lazy, failed: vec![] };
     let push = script("relic5-push");
     let hub_url = hub::url();
     // one place names the hub for the push and the index: RELIC5_HUB_SSH or ~/.config/relic5/hub-ssh. No default.
@@ -547,7 +625,7 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("relic5 import: no hub ssh target. Write it (user@host, or 'local' on the hub itself) to {}", hub::hub_ssh_file());
         return 2;
     };
-    if hub_url.is_empty() {   // the sync check at the end asks the hub what it holds
+    if hub_url.is_empty() && !lazy {   // the sync check at the end asks the hub what it holds
         eprintln!("relic5 import: {}", hub::no_hub());
         return 2;
     }
@@ -562,19 +640,44 @@ pub fn main(args: &[String]) -> i32 {
             return 2;
         }
     }
+    // One import at a time, now that a timer may start one (#527): the next lazy one sends too, and a person's waits for the one that runs.
+    // Where no lock can be made, the locks of the scan, the cut and the push do, as before
+    let alone = link::state("import.lock").and_then(File::create).ok();
+    if let Some(Err(TryLockError::WouldBlock)) = alone.as_ref().map(File::try_lock) {
+        if lazy {
+            println!("{} relic5 import --lazy: {OTHER}", stamp());
+            return 0;
+        }
+        println!("{}", grey("another import runs on this machine: this one begins when it is through"));
+        let _ = alone.as_ref().map(File::lock);
+    }
     let t0 = Instant::now();
     let start_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 
-    println!("{}", grey(&format!("{} relic5 import ({machine} -> {hub_url})", stamp())));
+    if !lazy {
+        println!("{}", grey(&format!("{} relic5 import ({machine} -> {hub_url})", stamp())));
+    }
     // the log keeps relic-chain's line format, so `relic-scan ops` reads a manual import as a pass (relic4-scan)
     c.log(&format!("{} chain start ({machine})", stamp()));
 
     // 1. relic-scan draws itself on the terminal. It does not go where macOS would first ask a person
     let (texts, not_read) = guarded::leave_out(&home, &guarded::unasked());
     let not_read = (!not_read.is_empty()).then(|| format!("not read: {}. macOS would first ask on the screen (docs/IMPORT.md)", not_read.join(", ")));
-    let scan_rc = c.cmd("relic-scan").arg("run").args(texts.iter().flat_map(|t| ["--exclude", t.as_str()])).status().map(|s| s.code().unwrap_or(1)).unwrap_or(127);
+    let mut scan = c.cmd("relic-scan");
+    scan.arg("run").args(texts.iter().flat_map(|t| ["--exclude", t.as_str()]));
+    let (scan_rc, scan_out) = if lazy { c.run(scan) } else { (scan.status().map(|s| s.code().unwrap_or(1)).unwrap_or(127), String::new()) };
+    // what a lazy import does when somebody's relic-scan, relic-extract or relic5-push is at work: nothing is lost, the next one sends it
+    let leave = |c: &Ctx| {
+        c.log(&format!("{OTHER}\n{} chain end", stamp()));
+        println!("{} relic5 import --lazy: {OTHER}", stamp());
+        0
+    };
+    if lazy && at_work(scan_rc, &scan_out) {
+        return leave(&c);
+    }
     if scan_rc != 0 {
         c.fails += 1;
+        c.failed.push(format!("scan FAILED rc={scan_rc}: {}", scan_out.trim().lines().last().unwrap_or("")));
     }
     // its summary: one JSON line per run in _scans.jsonl (job "index"; dry runs carry another job)
     let scan: Option<Value> = std::fs::read_to_string(format!("{home}/.relic-scan/_scans.jsonl")).ok().and_then(|t| {
@@ -596,10 +699,15 @@ pub fn main(args: &[String]) -> i32 {
     if let Some(l) = &not_read {
         c.log(l);
     }
-    println!();
+    if !lazy {
+        println!();
+    }
 
     // 2. extract, 3. push once and have the hub index it, 4. embed what has no vector yet (AC power only)
-    let (_, ex) = c.stage("extract", |c| run({ let mut x = c.cmd("relic-extract"); x.arg("run"); x }));
+    let (ex_rc, ex) = c.stage("extract", |c| c.run({ let mut x = c.cmd("relic-extract"); x.arg("run"); x }));
+    if lazy && at_work(ex_rc, &ex) {
+        return leave(&c);
+    }
     let cut = ex.lines().filter_map(|l| l.find(" part(s) cut").map(|i| (l, i))).last().map(|(l, _)| {
         // "3 part(s) cut in 4.7s · 338,865 chunks"
         let start = l.find(|ch: char| ch.is_ascii_digit()).unwrap_or(0);
@@ -612,7 +720,8 @@ pub fn main(args: &[String]) -> i32 {
     // Does the hub do the rest by itself? Asked before the push and after it, for its loop may be gone in between. The status
     // is a remembered answer: the first question makes the hub renew it, so the second gets one that is hardly older than the
     // push. The memory goes with the server, so one that came back without its loop does not say `auto` from before.
-    let before = hub::peek("/api/status", 20);
+    // A lazy import asks nobody, so it needs no token: it has only to know that a hub on this very machine has not moved away.
+    let before = if lazy && !hub_here { None } else { hub::peek("/api/status", 20) };
     // `local` was right until the hub moved into an account of its own on this machine: it does not read our store (#500)
     if let Some(theirs) = before.as_ref().filter(|_| hub_here && hub::is_here()).and_then(|s| s["home"].as_str()).filter(|r| hub::of_another(r)) {
         let why = format!("the hub at {hub_url} runs in another account of this machine (its store is {theirs}), and hub-ssh says {hub_ssh}. Write <that account>@{hostname} \
@@ -621,10 +730,24 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("relic5 import: {why}");
         return 2;
     }
-    // an import is started by a person: never the lazy push of the 5-minute send, which the hub may leave for an hour
-    let (push_rc, push_out) = c.stage("push", |c| run({ let mut x = c.cmd(&push); x.env_remove("RELIC5_PUSH_LAZY"); x }));
+    // the hub may leave a lazy push for an hour. An import that a person started is never one
+    let (push_rc, push_out) = c.stage("push", |c| c.run({
+        let mut x = c.cmd(&push);
+        if lazy { x.env("RELIC5_PUSH_LAZY", "1") } else { x.env_remove("RELIC5_PUSH_LAZY") };
+        x
+    }));
+    drop(alone);   // the rest is about the hub
+    if lazy && at_work(push_rc, &push_out) {
+        return leave(&c);
+    }
     let sk = skipped(&push_out);
     let pushed = without(cut_here, sk.as_ref());
+    let went = sent(&push_out);
+    if lazy {
+        c.log(&format!("{} chain end\n{} SYNC {}  {}", stamp(), stamp(), if push_rc == 0 { "queued" } else { "not checked, the push failed" }, fmt(&pushed)));
+        println!("{} relic5 import --lazy: {}", stamp(), one_line(&cut, went, &c.failed, sk.as_ref(), not_read.as_deref(), &secs(t0)));
+        return if c.fails > 0 { 1 } else { 0 };
+    }
     // the hub's index command. RELIC5_HUB_INDEX wins (run over ssh, as before). Without it: when this machine IS the
     // hub (hub-ssh names it, or the hub's /api/status names it as hub_machine), index here with the core, no ssh
     // (root: RELIC5_ROOT, else the hub's own answer, else ~/relic5); otherwise the
@@ -642,7 +765,7 @@ pub fn main(args: &[String]) -> i32 {
     let index_where = match &plan { IndexPlan::Local(..) => "here".to_string(), IndexPlan::Ssh(_) => hub_ssh.clone() };
     let index_myself = |c: &Ctx| run(match &plan {
         IndexPlan::Local(core, root) => { let mut x = c.cmd(core); x.args(["index", "--root", root, "--wait"]); x }
-        IndexPlan::Ssh(cmd) => { let mut x = Command::new("ssh"); x.args(["-o", "BatchMode=yes", &hub_ssh, cmd]); x }
+        IndexPlan::Ssh(cmd) => ssh(&hub_ssh, cmd),
     });
     let same = same_hub(&hub_url, &hub_ssh, hub_here, &machine, &hostname, st.as_ref().and_then(|s| s["hub_machine"].as_str()).unwrap_or(""));
     if !same && auto(st.as_ref()) {
@@ -650,7 +773,6 @@ pub fn main(args: &[String]) -> i32 {
         println!("  {}", grey(&why));
         c.log(&why);
     }
-    let went = sent(&push_out);
     let next = rest(before.as_ref(), st.as_ref(), same, push_rc, wait);
     if next == Rest::Hub {
         // relic5-push sends the log's newest "SYNC OK" or "SYNC MISMATCH" to the hub: "queued" is no check, so it passes it over
@@ -795,13 +917,52 @@ mod tests {
     #[test]
     fn a_word_it_does_not_know_is_refused() {   // before anything is read or sent
         let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-        for known in ["", "--wait", "-h", "--help"] {
+        for known in ["", "--wait", "--lazy", "-h", "--help"] {
             assert_eq!(unknown(&args(known)), None, "{known}");
         }
         for (typed, bad) in [("--dry-run", "--dry-run"), ("--wait -n", "-n"), ("--waits", "--waits"), ("--wait=5", "--wait=5"), ("--wait now", "now")] {
             assert_eq!(unknown(&args(typed)).map(String::as_str), Some(bad), "{typed}");
             assert_eq!(main(&args(typed)), 2, "{typed}");
         }
+        assert_eq!(main(&args("--lazy --wait")), 2);   // one that nobody waits for, and one that waits
+    }
+
+    #[test]
+    fn what_stands_still_is_stopped_with_all_that_it_began() {
+        let sh = |line: &str| { let mut c = Command::new("sh"); c.args(["-c", line]); c };
+        assert_eq!(run_for(Duration::from_secs(20), sh("echo out; echo err >&2; exit 3")), (3, "out\nerr\n".into()));
+        let t = Instant::now();
+        let (rc, out) = run_for(Duration::from_millis(700), sh("echo begun; sleep 60 & echo $!; wait"));
+        assert!(rc == 124 && t.elapsed() < Duration::from_secs(4), "{rc} {out}");
+        let l: Vec<&str> = out.lines().collect();
+        assert!(l[0] == "begun" && l[2].starts_with("it had not ended after "), "{out}");
+        assert!(!sh(&format!("kill -0 {}", l[1])).stderr(Stdio::null()).status().unwrap().success(), "{out}");   // the one it had begun is gone too
+        let (rc, _) = run_for(Duration::from_millis(300), sh("trap '' TERM; while :; do sleep 0.1; done"));      // one that does not listen
+        assert_eq!(rc, 124);
+        assert_eq!(run_for(Duration::from_secs(1), Command::new("/no/such/program")).0, 127);
+    }
+
+    #[test]
+    fn an_import_beside_ours_is_no_failure() {   // the words of relic-scan 26.12.24 and relic-extract
+        for (rc, out, want) in [
+            (1, "relic-scan: another relic-scan is writing /Users/x/.relic-scan (wait for it, or use another --out)", true),
+            (1, "✗ another relic-extract run holds /Users/x/.relic-extract/.lock — wait for it", true),
+            (75, "relic-extract is running; push later", true),
+            (0, "another relic-scan is writing", false),
+            (1, "relic-scan: no space left on device", false),
+            (127, "No such file or directory (os error 2)", false),
+        ] {
+            assert_eq!(at_work(rc, out), want, "{out}");
+        }
+    }
+
+    #[test]
+    fn a_lazy_import_says_one_line() {
+        let went = Some(Sent { months: 2, bytes: 1_300_000, beside: 1 });
+        assert_eq!(one_line("2 part(s) cut in 0.4s", went, &[], None, None, "9.1s"), "2 part(s) cut in 0.4s · pushed 2 month files, 1.3 MB · total 9.1s");
+        let sk = Skipped { sessions: 1, rows: vec![1, 0, 2], unmatched: 0, forks: 0, plans: 0, unclear: 0 };
+        let said = one_line("0 parts cut", None, &["push FAILED rc=1: cannot reach me@hub: ssh: timed out".into()], Some(&sk), Some("not read: ~/Desktop"), "10.0s");
+        assert_eq!(said, "push FAILED rc=1: cannot reach me@hub: ssh: timed out · skip list: 1 sessions, 3 rows stay on this machine · not read: ~/Desktop · total 10.0s");
     }
 
     #[test]

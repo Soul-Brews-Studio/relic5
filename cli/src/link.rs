@@ -98,7 +98,7 @@ fn page(u: &str) -> String {
 // ---- an import (or a fetch) with its output in a file ----
 
 /// A file in ~/.local/state/relic5, a folder of this account alone
-fn state(name: &str) -> std::io::Result<String> {
+pub fn state(name: &str) -> std::io::Result<String> {
     let dir = hub::expand("~/.local/state/relic5");
     DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     Ok(format!("{dir}/{name}"))

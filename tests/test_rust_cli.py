@@ -349,6 +349,86 @@ def test_an_import_stops_when_the_hub_here_has_left_this_account(hub, tmp_path):
         assert said.exists(), (store, line)
 
 
+@pytest.fixture
+def importer(hub, tmp_path):
+    """A machine whose scan, cut and push write down that they were called, and a hub that writes down who asks. -> (start, called, asked)"""
+    b, called = tmp_path / "home/.local/bin", tmp_path / "called"
+    b.mkdir(parents=True)
+    for name, text in (("relic-scan", 'echo "scan" >> "$CALLED"; echo "$SCAN_SAYS" >&2; exit ${SCAN_RC:-0}'),
+                       ("relic-extract", """[ "$1" = run ] && echo "1 part(s) cut in 0.1s · 3 chunks" || echo '{"streams": {"text": {"chunks": 3}}}'"""),
+                       ("relic5-push", 'echo "push lazy=$RELIC5_PUSH_LAZY" >> "$CALLED"; while [ -n "$HOLD" ] && [ -e "$HOLD" ]; do sleep 0.05; done\n'
+                                       'echo "stream text     files=1 sent=2000000"; [ -z "$PUSH_SAYS" ] || echo "$PUSH_SAYS" >&2; exit ${PUSH_RC:-0}')):
+        (b / name).write_text(f"#!/bin/sh\n{text}\n")
+        (b / name).chmod(0o755)
+    srv, url, asked = stub(200, json.dumps({"home": "/x", "hub_machine": "far", "rows": {}, "queue": {"auto": True}}), "application/json")
+    env = {k: v for k, v in hub.items() if k not in ("RELIC5_ROOT", "RELIC5_TOKEN_FILE", "RELIC5_HUB_URL_FILE")} | {
+        "HOME": str(tmp_path / "home"), "RELIC5_URL": url, "RELIC5_MACHINE": "box", "RELIC5_PUSH_BIN": str(b / "relic5-push"), "RELIC5_GUARDED": "",
+        "RELIC_CHAIN_LOG": str(tmp_path / "chain.log"), "RELIC5_HUB_SSH": "me@127.0.0.1", "CALLED": str(called)}
+
+    def start(*args, **more):
+        return subprocess.Popen([RUST, "import", *args], env=env | more, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    yield start, lambda: called.read_text().split("\n")[:-1] if called.exists() else [], asked
+    srv.shutdown()
+
+
+def end(p):
+    out, err = p.communicate(timeout=60)
+    return p.returncode, out, err
+
+
+def until(true, most=20.0):
+    t = time.time()
+    while not true():
+        assert time.time() - t < most, "that did not happen"
+        time.sleep(0.05)
+
+
+def test_an_import_for_a_timer(importer, tmp_path):
+    """#527: --lazy says so to the hub, asks it nothing, and has one line for a log. An import by hand is never lazy, whatever the environment says."""
+    start, called, asked = importer
+    rc, out, err = end(start("--lazy"))
+    assert rc == 0 and err == "" and re.fullmatch(r"\S+ \S+ relic5 import --lazy: 1 part\(s\) cut in 0.1s · 3 chunks · pushed 1 month file, 2.0 MB · total [\d.]+s\n", out), (rc, out, err)
+    assert called() == ["scan", "push lazy=1"] and asked == []
+    log = (tmp_path / "chain.log").read_text()
+    assert [w in log for w in ("chain start (box)", "part(s) cut", "chain end", "SYNC queued  text|3")] == [True] * 4, log
+    rc, out, _ = end(start(RELIC5_PUSH_LAZY="1"))
+    assert rc == 0 and "sync queued" in out and called()[2:] == ["scan", "push lazy="] and asked, out
+    rc, out, err = end(start("--lazy", RELIC5_URL="", RELIC5_HUB_URL_FILE=str(tmp_path / "none")))
+    assert rc == 0, (out, err)   # it asks no hub, so it needs no address of one
+    rc, out, err = end(start("--lazy", RELIC5_HUB_SSH="", RELIC5_HUB_SSH_FILE=str(tmp_path / "none")))
+    assert rc == 2 and "no hub ssh target" in err
+
+
+def test_a_lazy_import_that_fails_says_why_in_its_line(importer):
+    start, called, _ = importer
+    rc, out, _ = end(start("--lazy", PUSH_RC="1", PUSH_SAYS="cannot reach me@hub: ssh: connect to host hub port 22: Operation timed out"))
+    assert rc == 1 and "push FAILED rc=1: cannot reach me@hub: ssh: connect to host hub port 22: Operation timed out · total " in out and len(out.splitlines()) == 1, out
+    rc, out, _ = end(start("--lazy", SCAN_RC="1", SCAN_SAYS="relic-scan: no space left on device"))
+    assert rc == 1 and "scan FAILED rc=1: relic-scan: no space left on device" in out and called()[-1] == "push lazy=1", out   # what was cut before goes out
+
+
+def test_one_import_at_a_time(importer, tmp_path):
+    """#527: a lazy one that meets another leaves it to the next one, and that is no failure. A person's waits for its turn."""
+    start, called, _ = importer
+    hold = tmp_path / "hold"
+    hold.touch()
+    first = start("--lazy", HOLD=str(hold))
+    until(lambda: called() == ["scan", "push lazy=1"])
+    rc, out, err = end(start("--lazy"))
+    assert rc == 0 and out.endswith("another import runs on this machine, and the next one sends\n") and err == "" and len(called()) == 2, (out, err)
+    mine = start()
+    assert "this one begins when it is through" in mine.stdout.readline()
+    assert len(called()) == 2 and first.poll() is None
+    hold.unlink()
+    assert end(first)[0] == 0 and end(mine)[0] == 0
+    assert called() == ["scan", "push lazy=1", "scan", "push lazy="]
+    for more in ({"SCAN_RC": "1", "SCAN_SAYS": "relic-scan: another relic-scan is writing /x (wait for it, or use another --out)"},   # somebody's own, beside any import
+                 {"PUSH_RC": "75", "PUSH_SAYS": "relic-extract is running; push later"}):
+        rc, out, _ = end(start("--lazy", **more))
+        assert rc == 0 and "the next one sends" in out and len(out.splitlines()) == 1, out
+    assert called()[4:] == ["scan", "scan", "push lazy=1"]   # it did not go on beside the other scan
+
+
 def test_no_store_tui_and_tail_follow(hub, tmp_path):
     """#318 no store under --local; #328 tui with no terminal; #320 tail -f into a pipe shows rows at once."""
     py, rs = both(hub, "search", "hub", "--local", "--root", str(tmp_path / "nope"))

@@ -5,7 +5,8 @@ No machine feeds the relic5 hub by itself any more: m5's LaunchAgent is retired,
 disabled and mba's `studio.soulbrews.relic-chain` is booted out (relic4-scan, `docs/MANUAL.md` there). An import runs
 when someone runs it, so the hub does not warn about an old push: `push_age_s` just says how old it is.
 That is still so. What the hub does by itself since #442 (2026-12-24) comes after a push: it indexes and embeds what arrived
-("After the push" below).
+("After the push" below). One machine is an exception since 2026-12-26, by Nat's decision: the MacBook Air sends every 10 minutes
+("A machine that sends by itself").
 
 ## Run one
 
@@ -40,6 +41,8 @@ import does all of them:
 `relic5 import --wait` stays until the hub has indexed and embedded this push, at most 10 minutes, and ends with the sync
 check. Use it before you search for what was written a minute ago, or in a script that needs the result.
 
+`relic5 import --lazy` is for a timer, and nobody waits for it ("A machine that sends by itself").
+
 Every stage shows a spinner and its time, then `✓` or `✗ rc=N` with its last line. The run ends with one
 RELIC5·IMPORT box: the hub's counts for this machine, the scan and cut figures, when it pushed, the newest row and
 how far behind it is, and SYNC OK or MISMATCH. The border is amber when a stage failed or the counts disagree.
@@ -62,7 +65,7 @@ Exit code: 0 when every stage ran and the sync agreed; 1 when a stage failed; ot
 | index | at once after an import (the hub looks every 10 s, and waits while a push runs); after lazy pushes at most once an hour | `relic5 index --wait` as a process of its own: search by words has the new rows when it ends |
 | embed | after each index, when texts or memory notes have no vector | the first good embedder of the hub's list that answers (docs/EMBED-ENGINES.md), 2,000 texts at a time, then the vector tables once: search by meaning |
 
-- **A lazy push** is one that nobody waits for, such as a send every 5 minutes: `RELIC5_PUSH_LAZY=1 relic5-push`. One index
+- **A lazy push** is one that nobody waits for, such as a send every 5 minutes: `relic5 import --lazy`, or `RELIC5_PUSH_LAZY=1 relic5-push`. One index
   writes the whole open month anew (0.9 GB, and 0.8 GB for its vectors, on a store of 1.6 million texts), so an automatic
   push without that mark costs that much every time. The hour is `RELIC5_AUTO_INDEX_EVERY`, in seconds, in the hub's
   environment. The Live page needs no index: it has the rows as soon as they are pushed.
@@ -81,6 +84,23 @@ Exit code: 0 when every stage ran and the sync agreed; 1 when a stage failed; ot
   with the store.
 - **Before a hub gets a version with this,** mark the automatic pushes to it as lazy, and register an embedder on it.
   Without one the index goes on by itself, and texts wait for a `relic5 embed` as before.
+
+## A machine that sends by itself
+
+Whether a machine does that is its owner's decision. Then a timer runs `relic5 import --lazy`, every few minutes (#527):
+
+- **It is scan, extract and push,** with the skip list and without the folders that macOS would first ask about, as by hand.
+- **The push says that it is lazy,** so the hub indexes at most once an hour for it (above). An import without `--lazy` makes the hub index at
+  once: every 10 minutes that would be 144 times a day, and some 2 GB written each time.
+- **It asks the hub nothing.** The machine needs its name (`~/.config/relic5/machine`), `hub-ssh` and an ssh key that the hub takes, and no token.
+  The hub has to index by itself: one where that is turned off gets the push, and nobody indexes it.
+- **It meets another import?** Then it ends, exit 0, and the next one sends. An import by hand waits until the one that runs is through.
+- **It cannot stand still for good.** An ssh gives up when the hub has said nothing for a minute, as after a lid that was closed, and a step that
+  has not ended after an hour is stopped. That matters because launchd starts no second one while the first runs.
+- **It says one line:** what it sent, or which step failed and why, and which folders were not read. The rest is in `relic-chain.log`.
+
+A sample for a Mac is `deploy/launchd/studio.soulbrews.relic5-import.plist`; how to start it and how to stop it stands in it. Do the first
+import by hand, and look at what goes (`relic5-push -n`). An older timer (`relic-chain`) goes in the same step.
 
 ## Keep a session at home: the skip list
 
