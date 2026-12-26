@@ -14,6 +14,8 @@
   relic5 archive [--dry-run | --apply] [YYYY-MM ...]   this machine: what of ~/.claude/projects a sealed, reconciled month
                                   would move to ~/.relic5-archive (dry run by default; --apply only once opted in, docs/ARCHIVE.md)
   relic5 unarchive <session>      this machine: put an archived session's file back for `claude --resume`
+  relic5 import [--wait | --lazy]   this machine: scan, extract and push to the hub, once, by hand (--lazy: for a timer;
+                                  docs/IMPORT.md; in the Rust relic5 only)
   relic5 import repair-meta <machine> [--root ~/relic5]   on the hub: fill an import machine's session counters
                                   from its parts (the old meta kept as sessions.parquet.bak-<stamp>)
   relic5 import relic3 [--weeks 2026W40-2026-09-28,...] [--all] [--out ~/.relic-import/relic3]
@@ -36,6 +38,9 @@
   relic5 duck-mem [8GB] [--no-save]   the hub's DuckDB memory cap: read it, or set it live (saved for the next start);
                                   a change only from the hub itself or Nat's tailnet (no token is sent)
   relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--semantic] [--json]     any machine, over tailscale
+  relic5 searched <words> | --link relic5://…   what was already searched: past queries, found notes, tags; or the searches
+                                  that found one message (this one and `trace` are in the Rust relic5 only)
+  relic5 trace [<id>] [--json]    a trace chain of searches, first to last; no id: the newest ones
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
   relic5 show <uid | relic5://… | relic5://<YYYY-MM>/<msgkey>#<seq> | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
   relic5 open [<path> | <words>] [--print]   the page in the browser, signed in with this machine's token (or a search for the
@@ -74,6 +79,9 @@
                                   this one and the next two are in the Rust relic5 only)
   relic5 links [--json]           the machines that are registered at the hub, who is here, and their last call
   relic5 sync <machine>... | --all [--no-wait] [--json]   on the hub: have machines import now, and follow them to the end
+  relic5 memory [status | list | search <words>] [--limit 20] [--json]   the memory notes that the hub holds (Rust relic5 only)
+  relic5 hindsight [status | speed | banks | retain | recall | import | workers | top | backup]   the Hindsight bank
+                                  (docs/HINDSIGHT.md; Rust relic5 only)
 
 Client settings: RELIC5_URL (default: the first line of ~/.config/relic5/hub-url; no other hub is built in),
 RELIC5_TOKEN_FILE (default ~/.config/relic5/token, 0600: `<origin> <token>` lines, or one bare token for the default
@@ -396,6 +404,12 @@ USAGE = {ln.split()[1]: re.split(r" {3,}", ln.strip())[0] for ln in (__doc__ or 
          if ln.startswith("  relic5 ") and len(ln.split()) > 2 and not ln.split()[1].startswith("-")}
 """usage: lines from the help above, by command (#319): a known command without its argument prints its own line."""
 
+
+def help_of(cmd: str) -> str:
+    """The lines of the help above that belong to one command, with the lines that go on below them (#497); "" when unknown."""
+    return "\n".join(re.findall(rf"^  relic5 {re.escape(cmd)}(?= |$).*(?:\n {{3,}}.*)*", __doc__ or "", re.M))
+
+
 CLIENT = {"search", "show", "conversation", "readings", "recap", "chain", "at", "arc", "skills", "handoff", "pending",
           "tail", "status", "mcp", "context"}
 """Commands that read through call() (or the MCP shim): they take --local, --hub and --root (embedded mode, #311)."""
@@ -433,6 +447,10 @@ def _main(argv: list[str] | None = None) -> None:
         print(f"relic5 {__version__}")
         return
     cmd, rest = args[0], args[1:]
+    # #497: before the command's own code, which may write or ask the hub. After a bare -- it is a word to search for
+    if {"-h", "--help"} & set(rest[:rest.index("--")] if "--" in rest else rest) and (lines := help_of(cmd)):
+        print(lines)
+        return
     as_json = "--json" in rest
     rest = [a for a in rest if a != "--json"]
     if cmd in CLIENT:   # embedded mode switches (#311): --local, and --root for the store it reads
@@ -999,7 +1017,7 @@ def _main(argv: list[str] | None = None) -> None:
                   file=sys.stderr)
             sys.exit(EXIT_USAGE)
         print("engine py   (the Python CLI)\nthis build has: py")
-    elif cmd in ("link", "links", "sync"):
+    elif cmd in ("link", "links", "sync", "searched", "trace", "memory", "hindsight"):
         print(f"relic5 {cmd}: only the Rust relic5 has it (docs/CLI.md, \"Install\")", file=sys.stderr)
         sys.exit(EXIT_USAGE)
     elif cmd == "doctor":
