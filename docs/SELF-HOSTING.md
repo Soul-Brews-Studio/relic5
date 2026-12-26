@@ -109,6 +109,8 @@ person at it. With the doors closed:
 - Every machine needs a token, the hub's own included. On the hub: `relic5 token new <name>`; on the machine: a line
   `<hub url> <token>` in `~/.config/relic5/token` (0600). `bin/relic5-offsite` and `bin/relic5-mirror` ask the hub on its
   own loopback, so the hub needs a line for `http://127.0.0.1:8795` too, and so does a mirror with closed doors.
+- A token starts with `r5t_`: by that the check of a push knows one that got into a message (`bin/relic5-push`,
+  `RELIC5_PUSH_SECRETS`). One from before has no such mark and works on; `relic5 token rotate <name>` gives a new one.
 - A browser signs in once with a token, then adds a passkey (Settings, Passkeys).
 - Tokens, OAuth clients and the memory limit are changed on the hub's command line only (`relic5 token …`): their pages
   refuse a caller who came in with a token or a passkey.

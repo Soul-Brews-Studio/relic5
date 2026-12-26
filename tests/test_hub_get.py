@@ -1,6 +1,6 @@
 """bin/relic5-hub-get (#465): the shell scripts ask the hub with this machine's token, by the rule of client.token_for, and
 no token is ever on a command line. Each script that uses it is run here against a hub with closed doors and with open ones."""
-import http.server, json, os, shutil, subprocess, threading
+import http.server, json, os, shutil, subprocess, sys, threading
 
 import pytest
 
@@ -8,6 +8,7 @@ from relic5 import cli, client, evaluate, shim, worker
 
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 GET = os.path.join(BIN, "relic5-hub-get")
+RUST = os.environ.get("RELIC5_RUST_BIN") or os.path.join(os.path.dirname(BIN), "cli/target/release/relic5")
 RULE = {"phrase": "p", "key": "p", "line": "l", "triple": {"contradicted": 0, "flagged": 0}, "retired": {}, "retired_by": {}, "restatements": [],
         "reachability": {"carried_now": [], "global": [], "note": "the end"}, "contradictions": [], "digs": []}
 STATUS = {"code": {"version": "1"}, "rows": {"text": 5}, "months": {"total": 1, "sealed": 0, "open": 1}, "jobs": {"running": []},
@@ -118,6 +119,18 @@ def test_a_refusal_is_said_with_the_line_that_is_missing(hub, machine):
     else:
         assert r.returncode == 0 and r.stderr == ""
     assert hub.seen == [None]
+
+
+@pytest.mark.parametrize("broken", ["sesame\x01x", "sesame\xe9", "sesame\u0e01", "sesame\nsesame", "Bearer sesame", "{url} sesame more", "{url} sesame\x01x", "sesame\r{url} sesame"])
+def test_no_client_shows_the_token_file_in_an_error(hub, machine, broken):
+    """Python's http.client puts a header that it does not take into the error it raises. No client may pass that on."""
+    run, conf, tmp = machine   # run() itself looks for the token in what was said
+    (conf / "hub-url").write_text(hub.url + "\n"), (conf / "token").write_text(broken.format(url=hub.url) + "\n")
+    run("relic5-hub-get", "-sS", "-m", "5", "/api/status")
+    run(sys.executable, "-m", "relic5.cli", "status", RELIC5_ROOT=str(tmp / "none"), PYTHONPATH=os.path.join(os.path.dirname(BIN), "src"))
+    if os.path.exists(RUST):
+        run(RUST, "status", RELIC5_ROOT=str(tmp / "none"))
+    assert hub.seen
 
 
 # ---- the scripts ----

@@ -311,6 +311,8 @@ KEY_SHAPED = [
     ("aws-key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("google-key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
+    # a hub's token, session, sign-in code (tokens.MARK and its like). No \b: quoted in an error, the line before it ends in a written-out \n
+    ("relic5-token", re.compile(r"r5[a-z]_[A-Za-z0-9_-]{43}")),
     ("bearer", re.compile(r"(?i)\bbearer\s+" + _VAL)),
     ("secret-assigned", re.compile(r"(?i)\b(?:api[_-]?key|secret|token|password|passwd|client[_-]?secret|access[_-]?key)"
                                    r"\b[\"']?\s*[:=]\s*" + _VAL)),

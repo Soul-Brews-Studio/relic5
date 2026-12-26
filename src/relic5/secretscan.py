@@ -34,6 +34,7 @@ PREFILTER = "|".join([
     r"(?:AKIA|ASIA)[0-9A-Z]{16}",
     r"AIza",
     r"eyJ",
+    r"r5[a-z]_",
     r"(?i:bearer)\s",
     r"(?i:api[_-]?key|secret|token|password|passwd|client[_-]?secret|access[_-]?key)",
     r"[A-Za-z0-9+/]{24,}",

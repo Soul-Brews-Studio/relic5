@@ -82,7 +82,7 @@ No serve needed: with a store on this machine (--root, RELIC5_ROOT, else ~/relic
 the hub first and read the store when it cannot be reached. docs/CLI.md: when you need serve.
 Hub settings: RELIC5_ROOT (default ~/relic5), RELIC5_TOKENS (default ~/.config/relic5/tokens: `<machine> <token>` lines).
 """
-import http.client, json, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
+import http.client, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from typing import overload
 
 from .types_ import Json
@@ -132,7 +132,8 @@ def add_token(machine: str, path: str = TOKENS) -> str:
     have = read_tokens(path)
     if machine in have:
         raise SystemExit(f"{machine} already has a token (remove its line from {p} to replace it)")
-    tok = secrets.token_urlsafe(32)
+    from .tokens import fresh
+    tok = fresh()
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     os.write(fd, f"{machine} {tok}\n".encode())
     os.close(fd)

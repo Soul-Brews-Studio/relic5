@@ -20,6 +20,7 @@ from . import store as rfs
 PATH = os.environ.get("RELIC5_TOKENS_JSON", "~/.config/relic5/tokens.json")
 LEGACY = os.environ.get("RELIC5_TOKENS", "~/.config/relic5/tokens")
 NAME = re.compile(r"^[a-z0-9-]{1,40}$")
+MARK = "r5t_"   # by it a mask knows a token that got into a text (config.KEY_SHAPED). passkeys.py, signin.py and oauth.py mark theirs too
 
 
 def _now() -> str:
@@ -32,6 +33,11 @@ def _later(spec: str | None) -> str:
         raise SystemExit(f"bad duration {spec!r}: like 90d or 24h")
     secs = int(m.group(1)) * (86400 if m.group(2) == "d" else 3600)
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + secs))
+
+
+def fresh() -> str:
+    """A new secret. One from before the mark stays good: only hashes are compared."""
+    return MARK + secrets.token_urlsafe(32)
 
 
 def sha(secret: str) -> str:
@@ -64,7 +70,7 @@ class Tokens:
         d = self.load()
         if name in d or name in self.legacy_tokens():
             raise SystemExit(f"{name} already has a token: rotate or revoke it")
-        secret = secrets.token_urlsafe(32)
+        secret = fresh()
         d[name] = {"sha256": sha(secret), "created": _now(), "expires": _later(expires) if expires else None}
         self._save(d)
         return secret
@@ -73,7 +79,7 @@ class Tokens:
         d = self.load()
         if name not in d:
             raise SystemExit(f"no token {name}")
-        secret = secrets.token_urlsafe(32)
+        secret = fresh()
         d[name] = d[name] | {"sha256": sha(secret), "old": {"sha256": d[name]["sha256"], "until": _later(grace)}, "rotated": _now()}
         self._save(d)
         return secret
