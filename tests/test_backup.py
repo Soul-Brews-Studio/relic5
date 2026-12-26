@@ -1,6 +1,6 @@
 """bin/relic5-backup against a fake hub (ssh runs the command here with HOME = the hub's home; rsync is real), and
 relic_status's "last backup" line and its 36 h warning."""
-import json, os, subprocess
+import hashlib, http.server, json, os, subprocess, threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -51,6 +51,86 @@ def test_snapshot_keeps_data_not_index_and_logs_a_job(env):
     assert not (dest / "latest").resolve().stat().st_mode & 0o077 and not dest.stat().st_mode & 0o077   # 700: only us
     evs = [json.loads(l) for l in open(hub / "relic5/logs/jobs.jsonl")]
     assert [x["state"] for x in evs] == ["start", "done"] and evs[1]["verb"] == "backup" and evs[1]["done"] > 0
+
+
+FOLDERS = ("artifacts/neo/a.md", "readings/m5.jsonl", "recaps/r.json", "archive/x.parquet", "a-folder-of-next-year/y")
+AGAIN = ("index/_search/current.json", "app/pyproject.toml", "fetch/before/z")   # what can be made again
+
+
+def fill(store, files):
+    for f in files:
+        (store / f).parent.mkdir(parents=True, exist_ok=True)
+        (store / f).write_text(f)
+
+
+def test_a_snapshot_holds_every_folder_but_what_can_be_made_again(env):
+    """#501: the list was written by hand, and artifacts, readings, recaps and archive were in no snapshot."""
+    hub, dest, e = env
+    fill(hub / "relic5", FOLDERS + AGAIN)
+    fill(hub / ".config", ("relic5-hub/passkeys.json", "another-program/secret", "relic5-notes.txt"))
+    r = backup(e)
+    assert r.returncode == 0, r.stderr
+    snap = dest / "latest"
+    assert {p.name for p in snap.iterdir()} == {f.split("/")[0] for f in FOLDERS} | {"parts", "vectors", "logs", "config", "config-hub", "hub-status.json"}
+    assert all((snap / f).read_text() == f for f in FOLDERS) and (snap / "config-hub/passkeys.json").exists()
+
+
+@pytest.mark.parametrize("where, tokens, held", [
+    (".config/relic5-hub/tokens.json", json.dumps({"m5": {"sha256": hashlib.sha256(b"sesame").hexdigest()}}, indent=1), True),
+    (".config/relic5/tokens", "m5 sesame\n", True),
+    (".config/relic5/tokens", "m5 the-one-before\n", False),   # a hub's old file, and it reads another one now
+    ("elsewhere/tokens.json", json.dumps({"m5": {"sha256": hashlib.sha256(b"sesame").hexdigest()}}, indent=1), False)])
+def test_a_snapshot_without_the_hubs_tokens_says_so(env, tmp_path, where, tokens, held):
+    """#501: a hub kept them in a folder of its own, every snapshot said "done", and one put back from it would have let nobody in."""
+    class Hub(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            ok = self.headers.get("Authorization") == "Bearer sesame"
+            self.send_response(200 if ok else 401)
+            self.end_headers()
+            self.wfile.write(b'{"rows": {"text": 1}}')
+
+        def log_message(self, *a):
+            pass
+    hub, dest, e = env
+    (hub / ".config/relic5/tokens").unlink()
+    fill(hub, (where,))
+    (hub / where).write_text(tokens)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    (tmp_path / "token").write_text(f"{url} sesame\n")
+    try:
+        r = backup(dict(e, RELIC5_BACKUP_STATUS_URL=f"{url}/api/status", RELIC5_TOKEN_FILE=str(tmp_path / "token")))
+    finally:
+        srv.shutdown()
+    job = (hub / "relic5/logs/jobs.jsonl").read_text()
+    assert r.returncode == 0 and (dest / "latest/hub-status.json").exists(), r.stderr   # the data is good either way
+    for said in (r.stdout, r.stderr, job):
+        assert ("WITHOUT the tokens of the hub" in said) is not held and "sesame" not in said, said
+
+
+def test_a_hub_that_asks_nobody_for_a_token_has_none_to_keep(env):
+    hub, _, e = env
+    (hub / ".config/relic5/tokens").unlink()
+    r = backup(e)
+    assert r.returncode == 0 and "right for a hub that asks nobody for one" in r.stderr and "WITHOUT" not in r.stdout + r.stderr
+
+
+def test_the_copies_elsewhere_take_the_same_folders(tmp_path):
+    """bin/relic5-offsite, and a mirror (mirror.py), also one that lies in the store itself."""
+    from relic5 import mirror
+    store, b, want = tmp_path / "store", tmp_path / "bin", {f.split("/")[0] for f in FOLDERS} | {"parts", "logs"}
+    fill(store, FOLDERS + AGAIN + ("parts/m5/meta.parquet", "logs/jobs.jsonl", ".cache-s3/big"))
+    b.mkdir(), (tmp_path / "key").write_text("a\nb\n")
+    (b / "aws").write_text(f'#!/bin/sh\nfor a; do case "$a" in s3://*) echo "$a" >> "{tmp_path}/sent";; esac; done\n')
+    (b / "aws").chmod(0o755)
+    r = subprocess.run([os.path.join(REPO, "bin/relic5-offsite")], capture_output=True, text=True, env=os.environ | {
+        "PATH": f"{b}:{os.environ['PATH']}", "RELIC5_ROOT": str(store), "RELIC5_S3_KEY": str(tmp_path / "key"), "RELIC5_HUB_URL": "http://127.0.0.1:9"})
+    assert r.returncode == 0 and {l.split("/")[3] for l in (tmp_path / "sent").read_text().splitlines()} == want, r.stderr
+    for dst in (tmp_path / "mirror", store / "mirror"):
+        out = mirror.copy(str(store), str(dst))
+        assert not out["errors"] and {p.name for p in dst.iterdir()} == want | {"index"}   # a hub on a bucket needs the index too
+        assert mirror.verify(str(store), str(dst))["ok"] and mirror.copy(str(store), str(dst))["files"] == 0
 
 
 def test_second_snapshot_hardlinks_and_old_ones_are_pruned(env):
@@ -105,6 +185,7 @@ def test_restore_test_rebuilds_a_snapshot_and_matches(root, tmp_path):
     (hub / ".config/relic5").mkdir(parents=True)
     (hub / ".config/relic5/tokens").write_text("m5 t\n")
     shutil.copytree(os.path.join(root, "parts"), hub / "relic5/parts")
+    fill(hub / "relic5", ("artifacts/neo/a.md",))
     venv = os.path.join(REPO, ".venv/bin")
     assert subprocess.run([f"{venv}/relic5", "index", "--root", str(hub / "relic5")], capture_output=True).returncode == 0
     st = tmp_path / "st.json"
@@ -122,6 +203,10 @@ def test_restore_test_rebuilds_a_snapshot_and_matches(root, tmp_path):
     (tmp_path / "bk/latest/hub-status.json").write_text(json.dumps(dict(json.load(open(st)), rows={"text": 999})))
     r = subprocess.run([os.path.join(REPO, "bin/relic5-restore-test"), str(tmp_path / "bk/latest")], capture_output=True, text=True)
     assert r.returncode == 1 and "DIFFERS" in r.stdout                        # a wrong count fails loudly
+    # a hub on this machine from the same snapshot: the whole store, and none of the hub's settings and tokens
+    r = subprocess.run([os.path.join(REPO, "bin/relic5-local-copy")], capture_output=True, text=True, env=e | {"RELIC5_BACKUP_DIR": str(tmp_path / "bk"), "RELIC5_ROOT": str(tmp_path / "here")})
+    assert r.returncode == 0, r.stderr
+    assert {p.name for p in (tmp_path / "here").iterdir() if p.is_dir()} == {"parts", "logs", "artifacts", "index"}
 
 
 def test_a_backup_older_than_the_log_tail_is_still_the_last_backup(root):

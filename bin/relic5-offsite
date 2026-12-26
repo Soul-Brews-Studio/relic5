@@ -6,8 +6,8 @@
 #   bin/relic5-offsite         # on white, nightly from deploy/systemd/relic5-offsite.timer
 #   bin/relic5-offsite -n      # dry run
 #
-# What goes in: the same as bin/relic5-backup (parts, vectors, resolve, logs, attic) plus hub-status.json. Not the token
-# file, and not index/ (rebuilt from parts). `aws s3 sync` without --delete: a file removed on the hub stays in the
+# What goes in: the same folders as bin/relic5-backup (all of the store but index/, app/ and fetch/, which can be made again), plus
+# hub-status.json. Never the hub's settings and tokens. `aws s3 sync` without --delete: a file removed on the hub stays in the
 # bucket, and the bucket's versioning keeps every overwritten version. The key (user relic5, rw on relic5-hub only) is
 # ~/.config/relic5/s3-black, 0600: line 1 the access key, line 2 the secret. It is never printed.
 # Each run is one JobEvent "offsite" in logs/jobs.jsonl; relic_status shows it as `offsite` and warns after 36 h.
@@ -17,7 +17,8 @@ KEY="${RELIC5_S3_KEY:-$HOME/.config/relic5/s3-black}"
 BUCKET="${RELIC5_S3_BUCKET:-relic5-hub}"
 EP="${RELIC5_S3_ENDPOINT:-http://black.follow-rankine.ts.net:9200}"
 REGION="${RELIC5_S3_REGION:-black-ssd-rustfs}"
-DIRS="${RELIC5_OFFSITE_DIRS:-parts vectors resolve logs attic}"
+DIRS="${RELIC5_OFFSITE_DIRS:-$(cd "$ROOT" && ls -d */ | sed 's:/$::' | grep -vxE 'index|app|fetch')}"
+[ -n "$DIRS" ] || { echo "no store at $ROOT, or nothing in it" >&2; exit 1; }
 STATUS_URL="${RELIC5_HUB_URL:-http://127.0.0.1:8795}/api/status"
 GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks with this machine's token
 [ -x "$GET" ] || GET=relic5-hub-get   # this script was copied out alone: the one on PATH. None there: the counts are not renewed

@@ -1,7 +1,7 @@
 """mirror.py: the hub's data copied to a second home (a disk folder or an S3 prefix), checked, and switched to
 (Nat, 2026-10-25: "ui config local / s3 / mirror / or switch?").
 
-  copy(src, dst)     every file under the data folders of src that dst lacks or holds at another size, streamed
+  copy(src, dst)     every file under the folders of src (folders()) that dst lacks or holds at another size, streamed
                      (pyarrow filesystems), never a delete: a mirror only grows, like the offsite copy
   verify(src, dst)   file by file: missing on dst, and size differences
   config             ~/.config/relic5/storage.json {"mirror": "<root>", "every_min": 60, "switch_to": "<root>"};
@@ -18,7 +18,6 @@ from typing import Any
 from . import store as rfs
 from .types_ import Json
 
-DIRS = ("parts", "vectors", "resolve", "logs", "attic", "artifacts", "recaps", "index")
 CONFIG = os.path.expanduser(os.environ.get("RELIC5_STORAGE", "~/.config/relic5/storage.json"))
 _LOCK = threading.Lock()
 _STATE: Json = {"running": None}
@@ -47,7 +46,14 @@ def set_config(**kw: Any) -> Json:
     return c
 
 
-def _listing(root: str, dirs: tuple[str, ...]) -> dict[str, int]:
+def folders(root: str, dst: str) -> list[str]:
+    """What of a store goes along: every folder but the hub's own code, what bin/relic5-fetch keeps as its way back, hidden ones (caches)
+    and the one the mirror lies in. Not a list of names: readings and archive came later, and no mirror had them (#501)."""
+    return [d for d in rfs.listdir(root) if d not in ("app", "fetch") and not d.startswith(".") and rfs.isdir(p := os.path.join(root, d))
+            and not (dst.rstrip("/") + "/").startswith(p + "/")]
+
+
+def _listing(root: str, dirs: list[str]) -> dict[str, int]:
     out: dict[str, int] = {}
     for d in dirs:
         base = os.path.join(root, d)
@@ -82,11 +88,11 @@ def _copy_one(src: str, dst: str) -> None:
 MOVING = ("logs/", "index/")   # always behind on a live hub (a line per request; a new index after every push)
 
 
-def verify(src: str, dst: str, dirs: tuple[str, ...] = DIRS) -> Json:
-    """File by file. ok = every file of the data itself (parts, vectors, resolve, artifacts, recaps, attic) is on dst
-    at the same size. Logs and the index move while a hub runs, so they are counted as behind, not failed: logs only
-    grow, and a hub rebuilds its index from the parts."""
+def verify(src: str, dst: str) -> Json:
+    """File by file. ok = every file of the data itself (all but MOVING) is on dst at the same size. Logs and the index move while
+    a hub runs, so they are counted as behind, not failed: logs only grow, and a hub rebuilds its index from the parts."""
     src, dst = rfs.root_of(src), rfs.root_of(dst)
+    dirs = folders(src, dst)
     a, b = _listing(src, dirs), _listing(dst, dirs)
     missing = sorted(k for k in a if k not in b)
     differ = sorted(k for k in a if k in b and a[k] != b[k])
@@ -98,12 +104,13 @@ def verify(src: str, dst: str, dirs: tuple[str, ...] = DIRS) -> Json:
             "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
 
-def copy(src: str, dst: str, dirs: tuple[str, ...] = DIRS, log: Any = None) -> Json:
+def copy(src: str, dst: str, log: Any = None) -> Json:
     """Copy what dst lacks or holds at another size. -> {files, bytes, skipped, seconds, errors}."""
     src, dst = rfs.root_of(src), rfs.root_of(dst)
     if src == dst:
         raise ValueError("source and mirror are the same place")
     t0 = time.time()
+    dirs = folders(src, dst)
     a, b = _listing(src, dirs), _listing(dst, dirs)
     todo = sorted(k for k in a if b.get(k) != a[k])
     # an index's pointers last: current.json names tables in generation folders, so it may only arrive after them
