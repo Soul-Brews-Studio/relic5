@@ -1222,7 +1222,7 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
     if os.environ.get("RELIC5_WARM", "1") != "0" and getattr(doors, "enabled", True):   # closed doors refuse this caller too
         # the first page after a start asked every heavy route cold (Home 1.1 s, Knowledge 2.2 s, measured in a browser
         # 2026-10-25): ask them once here, through the app itself on the loopback door, so swr.py holds the answers
-        WARM = ["/api/status", "/api/sessions?limit=500", "/api/sessions?limit=0", "/api/memory", "/api/oracles", "/api/homes",
+        WARM = ["/api/status", "/api/sessions?limit=500", "/api/sessions?limit=0&automatic=1", "/api/memory", "/api/oracles", "/api/homes",
                 "/api/queries", "/api/map?limit=3000", "/api/clients", "/api/tail?n=50"]
 
         def _warm() -> None:

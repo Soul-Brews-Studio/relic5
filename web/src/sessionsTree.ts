@@ -30,8 +30,9 @@ export function group(rows: SessionRow[], short: (repo?: string | null) => strin
 }
 
 /** The query for /api/sessions: only the filters that are set. */
-export function sessionsPath(f: { engine: string; machine: string; repo: string }, limit = 300): string {
+export function sessionsPath(f: { engine: string; machine: string; repo: string; automatic?: boolean }, limit = 300): string {
   const q = new URLSearchParams({ limit: String(limit), with_children: "1" });
   for (const k of ["engine", "machine", "repo"] as const) if (f[k].trim()) q.set(k, f[k].trim());
+  if (f.automatic) q.set("automatic", "1");
   return `/api/sessions?${q}`;
 }
