@@ -83,7 +83,7 @@ struct HeaderView: View {
     @State private var poked = false
 
     var body: some View {
-        let s = model.scene, run = Self.leads(model.importing, s), words = Self.words(s, now: now, run: model.importing)
+        let s = model.scene, run = Self.leads(model.importing, s), words = Self.words(s, now: now, run: model.importing, asked: model.asked)
         HStack(alignment: .center, spacing: 14) {
             AmmiView(mood: run == nil ? s.mood : .working, months: s.status?.months ?? 12, size: Size.mascot,
                      work: s.work ?? run.map { Work(title: "", since: $0.since, share: $0.share(now: now, last: model.lastTimes)) }, happy: poked || (s.happyUntil.map { $0 > now } ?? false), gaze: gaze,
@@ -105,7 +105,7 @@ struct HeaderView: View {
     static func leads(_ run: ImportRun?, _ s: Scene) -> ImportRun? { run?.isRunning == true && s.mood == .fine ? run : nil }
 
     /// One plain sentence, and one more that says why.
-    static func words(_ s: Scene, now: Date, run: ImportRun? = nil) -> (String, String) {
+    static func words(_ s: Scene, now: Date, run: ImportRun? = nil, asked: Asked? = nil) -> (String, String) {
         if let run = leads(run, s) { return (run.doing, "You can close this panel; it goes on.") }
         if run?.isOut(pushedAt: s.here?.pushedAt) == true, s.mood == .fine { return ("This Mac is not in yet.", "Its import did not go through.") }
         switch s.mood {
@@ -118,7 +118,7 @@ struct HeaderView: View {
         case .fine:
             if let until = s.happyUntil, until > now { return ("All caught up.", (s.ended ?? "Done") + ".") }
             if let waits = s.status.flatMap({ Say.waits($0, now: now) }) { return waits }
-            return ("All caught up.", newest(s, now))
+            return ("All caught up.", asked?.words ?? newest(s, now))
         }
     }
     private static func newest(_ s: Scene, _ now: Date) -> String { s.status.flatMap { Say.newest($0, now: now) }.map { "Newest from \($0)." } ?? "" }

@@ -24,6 +24,16 @@ enum Snapshot {
             if run.isRunning { m.task = .running("Importing this Mac", since: run.since) }
             save(still(m), "\(folder)/panel-import-\(name).png")
         }
+        let asked = Model(sample: named["linked"]!)
+        asked.asked = Asked(n: 40, running: 1, from: "harbor", minute: 12)
+        save(still(asked), "\(folder)/panel-asked.png")
+        // the sign, still and glowing, on a light and on a dark bar
+        save(HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { dark in
+                HStack(spacing: 14) { ForEach([false, true], id: \.self) { Image(nsImage: MenuGlyph.image(.plain, glowing: $0)).foregroundStyle(dark ? .white : .black) } }
+                    .padding(10).background(Color(hex: dark ? 0x20242c : 0xeef0f4))
+            }
+        }, "\(folder)/sign-asked.png")
         let calling = Model(sample: named["linked"]!)
         calling.task = .running("Calling tide", since: now.addingTimeInterval(-7))
         calling.showNotes = true

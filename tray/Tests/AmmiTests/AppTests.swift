@@ -117,4 +117,40 @@ final class AppTests: XCTestCase {
             XCTAssertLessThan(w.0.count, 60, name)
         }
     }
+
+    // MARK: somebody asks the hub something (#543)
+
+    func testAQuestionGlowsForAMomentAndTheNextOneIsWaitedFor() async throws {
+        nonisolated(unsafe) var n = 7
+        let m = try model { r in
+            guard r.url!.path() == "/api/pulse" else { return (404, [:], "{}") }
+            return (200, [:], #"{"n": \#(n), "running": 0, "from": "harbor", "minute": 3}"#)
+        }
+        m.glow = .milliseconds(150)
+        m.listen()
+        try await until("asked twice") { Stub.asked.count >= 2 }
+        XCTAssertNil(m.asked, "what was asked before the app began is no news")
+        XCTAssertNil(Stub.asked[0].url!.query())
+        XCTAssertEqual(Stub.asked[1].url!.query(), "after=7&wait=25")
+        n = 8
+        try await until("it glows") { m.asked != nil }
+        XCTAssertEqual(m.asked?.words, "Answering harbor · 3 in the last minute")
+        try await until("and is still again") { m.asked == nil }
+        XCTAssertTrue(Stub.asked.contains { $0.url!.query() == "after=8&wait=0" }, "while it glows the hub does not hold the request: else it would glow on for 25 s")
+        m.settings.glow = false
+        defer { m.settings.glow = true }
+        m.listen()
+        let count = Stub.asked.count
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertLessThanOrEqual(Stub.asked.count, count + 1)
+    }
+
+    func testAnOlderHubIsLeftAlone() async throws {
+        let m = try model { _ in (404, [:], #"{"detail": "Not Found"}"#) }
+        m.listen()
+        try await until("asked") { !Stub.asked.isEmpty }
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(Stub.asked.count, 1)
+        XCTAssertNil(m.asked)
+    }
 }

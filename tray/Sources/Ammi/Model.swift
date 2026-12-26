@@ -38,6 +38,7 @@ final class Model {
     var importing: ImportRun?                // the import among it, as of a moment ago; how it ended stays until somebody closes it
     var showRun = false                      // its steps and its words after the end: by a click, or because it failed
     var panelOpen = false { didSet { if panelOpen != oldValue { showNotes = false; if panelOpen, let live { importing = live }; loop() } } }
+    var asked: Asked? { didSet { if asked != oldValue { onChange() } } }   // somebody asked the hub something a moment ago
     var popupOpen = false                    // the popup is on the screen: its picture may move
     var showNotes = false                    // the list below, by a click, for as long as this panel is open
     var copied: String?                      // the need whose text was copied last, or "import"
@@ -51,6 +52,8 @@ final class Model {
     @ObservationIgnored var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     @ObservationIgnored var patience = Duration.seconds(8)          // so long the hub may be silent before that is news
     @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored var glow = Duration.seconds(2)              // so long one question is seen
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var failingSince: ContinuousClock.Instant?
     @ObservationIgnored private var log: [HubJob] = []              // the hub's last 200 jobs
@@ -81,6 +84,35 @@ final class Model {
     func start() {
         finder.client = client
         loop()
+        listen()
+    }
+
+    /// One request that the hub holds until somebody asks it something (#543). Questions are over in a moment: each is shown for two
+    /// seconds, and the next one is waited for from there on. A hub that does not know the route is asked again after ten minutes.
+    func listen() {
+        listening?.cancel()
+        asked = nil
+        guard settings.glow else { return }
+        listening = Task { [weak self] in
+            var n: Int?
+            while !Task.isCancelled {
+                guard let self else { return }
+                var pause = Duration.zero
+                do {
+                    let a = Asked(try await client.get("/api/pulse", n.map { ["after": "\($0)", "wait": asked == nil ? "25" : "0"] } ?? [:], timeout: 40))
+                    guard !Task.isCancelled else { return }
+                    let new = a.running > 0 || n != nil && n != a.n
+                    asked = new ? a : nil
+                    if new { pause = glow } else if n == a.n { pause = .milliseconds(200) }     // a hub that does not wait is not asked without end
+                    n = a.n
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    (asked, n) = (nil, nil)
+                    if case HubError.http(404, _) = error { pause = .seconds(600) } else { pause = .seconds(15) }
+                }
+                try? await Task.sleep(for: pause)
+            }
+        }
     }
 
     /// One loop: every 15 s, every 5 s while somebody looks or something runs. Opening the panel starts it anew, so that the first
@@ -382,6 +414,7 @@ final class Settings {
     private static func on(_ key: String) -> Bool { store.object(forKey: key) as? Bool ?? true }
     var popup = Settings.on("popup") { didSet { Self.store.set(popup, forKey: "popup") } }
     var hotkey = Settings.on("hotkey") { didSet { Self.store.set(hotkey, forKey: "hotkey") } }
+    var glow = Settings.on("glow") { didSet { Self.store.set(glow, forKey: "glow") } }
     var link = Settings.on("link") { didSet { Self.store.set(link, forKey: "link") } }
     /// How long the steps of the last import took, and nothing else of it.
     var importTimes: [String: Double] {

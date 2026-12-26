@@ -34,6 +34,11 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   Mac has reached the hub. While the hub has called this Mac there is no second import from here.
 - **While the hub works**, Ammi comes out in the corner and says what it is doing. A push, its index and the embeddings are
   one piece of work: it stays until all of it is done, and says how long that took. Clicks go through it to what is behind.
+- **When the hub is asked something** (#543), by a person who searches or an agent on any machine, the sign in the menu bar glows
+  for two seconds, and goes on while more questions come. The panel says whose the last one was and how many came in the last
+  minute, never what was asked. The app keeps one request open for it (`GET /api/pulse`), which the hub answers when there is a
+  question; it does not count what pages and Ammi ask by themselves. "Glow when the hub is asked" in the right-click menu turns it off
+  ([picture](ammi/panel-asked.png)).
 - **Pages open signed in** (#475). The app asks the hub for a code with this Mac's token. The code works once, for two
   minutes, and stands behind the `#` of the address, where no server or log sees it. The token itself is in no address and
   no page: the browser has it as a cookie that scripts cannot read, as after a sign-in by hand.
