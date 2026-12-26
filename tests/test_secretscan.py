@@ -137,3 +137,19 @@ def test_the_prefilter_lets_through_every_rule_and_the_high_entropy_run():
         assert pc.match_substring_regex(pa.array([text]), secretscan.PREFILTER)[0].as_py(), rule
     plain = pa.array(["the build failed and the log says why", None, "ok"])
     assert pc.match_substring_regex(plain, secretscan.PREFILTER).to_pylist() == [False, None, False]
+
+
+def test_a_copy_of_the_push_finds_the_python_of_the_installed_tool(box, tmp_path):
+    """Beside ~/.local/bin/relic5-push there is no venv: the check did not run there, and the push went out all the same."""
+    src, hub, e = box
+    copy = tmp_path / "copy/bin/relic5-push"
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(open(PUSH, "rb").read())
+    copy.chmod(0o755)
+    tool = os.path.join(e["HOME"], ".local/share/uv/tools/relic5/bin/python")
+    os.makedirs(os.path.dirname(tool))
+    with open(tool, "w") as f:
+        f.write(f'#!/bin/sh\nPYTHONPATH={os.path.dirname(os.path.dirname(PUSH))}/src exec {sys.executable} "$@"\n')
+    os.chmod(tool, 0o755)
+    r = subprocess.run([str(copy)], env={k: v for k, v in e.items() if k != "RELIC5_PYTHON"}, capture_output=True, text=True)
+    assert r.returncode == 0 and "secrets: 1 row(s) key-shaped" in r.stderr, r.stderr

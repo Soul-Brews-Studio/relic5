@@ -150,6 +150,9 @@ known() {   # does the hub hold this machine already?
 if [ -z "${RELIC5_NEW_MACHINE:-}" ] && ! known; then
   no "the hub has no machine '$MACHINE' yet: write the name that this one has there to $NAMEFILE, or start a new one on purpose with RELIC5_NEW_MACHINE=1"
 fi
+# where a stream goes. A dry run makes no folder there, and rsync 3 stops when the one above is missing (openrsync does not):
+# then it compares with the machine's own folder, where none of these files are, so all of them count as new.
+to() { d=${1#"$R"}; if [ -n "$DRY" ] && ! on_hub "[ -d '${d%/*}' ]"; then echo "$R$target/"; else echo "$1"; fi; }
 real=$(on_hub "mkdir -p '$target' && realpath '$target'") || exit 1
 [ "$real" = "$target" ] || { echo "refuse: on $HUB $target resolves to $real" >&2; exit 1; }
 
@@ -203,9 +206,11 @@ jobev() {   # state, extra JSON fields (no leading comma)
 SECMODE="${RELIC5_PUSH_SECRETS:-warn}"
 case "$SECMODE" in warn|refuse|off) ;; *) echo "bad RELIC5_PUSH_SECRETS '$SECMODE' (warn, refuse, off)" >&2; exit 2;; esac
 if [ "$SECMODE" != off ]; then
-  SECPY=python3   # the checkout's own venv has pyarrow; the system python3 on a fleet machine usually does not
-  [ -x "$HERE/../.venv/bin/python" ] && SECPY="$HERE/../.venv/bin/python"
-  sres=$(PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "${RELIC5_PYTHON:-$SECPY}" -m relic5.secretscan "$SRC" $STREAMS 2>/dev/null)
+  SECPY=${RELIC5_PYTHON:-}     # the system's python3 usually has no pyarrow, and beside a copy in ~/.local/bin there is no venv
+  [ -n "$SECPY" ] || for SECPY in "$HERE/../.venv/bin/python" "$HOME/.local/share/uv/tools/relic5/bin/python" "$HOME/relic5/app/.venv/bin/python" python3; do
+    PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SECPY" -c 'import relic5.secretscan, pyarrow' >/dev/null 2>&1 && break
+  done
+  sres=$(PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SECPY" -m relic5.secretscan "$SRC" $STREAMS 2>/dev/null)
   src_rc=$?
   [ -n "$sres" ] || src_rc=2   # no answer at all (no python, import error): the check did not run
   if [ $src_rc -eq 0 ]; then echo "secrets: no key-shaped text in the parts"
@@ -307,7 +312,7 @@ for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do
   fi
   [ -z "$DRY" ] && { on_hub "mkdir -p '$target/memory/$name'" || { rc=1; continue; }; }
   out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs --include='/*/' --include='/*/memory/' --include='/*/memory/*.md' --exclude='*' \
-    "$FROM/" "$R$target/memory/$name/" 2>&1) || { echo "$out" >&2; rc=1; continue; }
+    "$FROM/" "$(to "$R$target/memory/$name/")" 2>&1) || { echo "$out" >&2; rc=1; continue; }
   report "memory:$name" "$out"
 done
 # Config files, raw (relic5 config.py makes them the "config" search layer, issue #269): where a rule is enforced, not
@@ -457,7 +462,7 @@ PY
       CSTAGE="$VIEW/config/$CUSER"; [ -z "$DRY" ] || echo "goes           rule files: $n"
     fi
     if [ -n "$DRY" ] || on_hub "mkdir -p '$target/config/$CUSER'"; then
-      out=$(rsync -a $DRY --timeout=120 --stats "$CSTAGE/" "$R$target/config/$CUSER/" 2>&1) || { echo "$out" >&2; rc=1; }
+      out=$(rsync -a $DRY --timeout=120 --stats "$CSTAGE/" "$(to "$R$target/config/$CUSER/")" 2>&1) || { echo "$out" >&2; rc=1; }
       report "config:$CUSER" "$out"
     fi
   else rc=1; fi ;;
@@ -497,7 +502,7 @@ if [ "${RELIC5_GIT:-1}" != 0 ] && command -v ghq >/dev/null 2>&1; then
     GITC="$VIEW/git"; [ -z "$DRY" ] || echo "goes           commit lists: $n"
   fi
   if [ -n "$DRY" ] || on_hub "mkdir -p '$target/git'"; then
-    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*/' --include='*.log' --exclude='*' --prune-empty-dirs "$GITC/" "$R$target/git/" 2>&1) \
+    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*/' --include='*.log' --exclude='*' --prune-empty-dirs "$GITC/" "$(to "$R$target/git/")" 2>&1) \
       || { echo "$out" >&2; rc=1; }
     report git "$out"
   fi
@@ -511,7 +516,7 @@ case "$DIRS" in ""|*"only-folders: none") ;; *) RELIC5_DISCORD=0; [ -z "$DRY" ] 
 if [ "${RELIC5_DISCORD:-1}" != 0 ] && [ -f "${ATLAS_BLOBS:-$HOME/.maw/atlas-blobs}/manifest.json" ]; then
   [ -n "$DRY" ] || RELIC5_DISCORD_CACHE="$DISC" "$HERE/relic5-discord-export" | tail -1 || rc=1
   if [ -d "$DISC" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$target/discord'"; }; then
-    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*.jsonl.gz' --exclude='*' "$DISC/" "$R$target/discord/" 2>&1) \
+    out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*.jsonl.gz' --exclude='*' "$DISC/" "$(to "$R$target/discord/")" 2>&1) \
       || { echo "$out" >&2; rc=1; }
     report discord "$out"
   fi
@@ -525,11 +530,11 @@ if [ -z "$S3HUB" ] && [ "${RELIC5_PUSH_READINGS:-1}" != 0 ]; then
   rroot="$home/$(dirname "$DEST")/readings"
   is=-s; [ -n "$SKIP" ] && is=-e     # with a skip list also an empty one: all of them stay here now, and the hub has put them aside
   if [ $is "$RDIR/readings.jsonl" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$rroot'"; }; then
-    out=$(rsync -a $DRY --timeout=120 --stats "$RDIR/readings.jsonl" "$R$rroot/$MACHINE.jsonl" 2>&1) || { echo "$out" >&2; rc=1; }
+    out=$(rsync -a $DRY --timeout=120 --stats "$RDIR/readings.jsonl" "$(to "$R$rroot/$MACHINE.jsonl")" 2>&1) || { echo "$out" >&2; rc=1; }
     report readings "$out"
   fi
   if [ $is "$RDIR/session-readings.jsonl" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$rroot/sessions'"; }; then
-    out=$(rsync -a $DRY --timeout=120 --stats "$RDIR/session-readings.jsonl" "$R$rroot/sessions/$MACHINE.jsonl" 2>&1) || { echo "$out" >&2; rc=1; }
+    out=$(rsync -a $DRY --timeout=120 --stats "$RDIR/session-readings.jsonl" "$(to "$R$rroot/sessions/$MACHINE.jsonl")" 2>&1) || { echo "$out" >&2; rc=1; }
     report session-readings "$out"
   fi
 fi
