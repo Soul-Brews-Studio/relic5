@@ -132,16 +132,41 @@ if [ "$HUB" = local ]; then R=""; on_hub() { sh -c "$1"; }; else R="$HUB:"; on_h
 
 nl='
 '
-heard=$(on_hub 'printf "\nhome=%s\n" "$HOME"' 2>&1) || {
+# A shell takes the first word for nothing and says its home. A key that opens no shell (`relic5 receive`, #502) knows this very line.
+heard=$(on_hub ': relic5 hello; printf "\nhome=%s\n" "$HOME"' 2>&1) || {
   [ -z "$heard" ] || printf '%s\n' "$heard" >&2
   why=$(printf '%s\n' "$heard" | sed -n -e '/./h' -e '${' -e x -e p -e '}')
   echo "cannot reach $HUB${why:+: $why}" >&2   # with ssh's own reason: an import shows the last line of a stage and no other
   exit 1
 }
 words=${heard%"${nl}home="*}; [ -z "$words" ] || printf '%s\n' "$words" >&2   # a warning of ssh, or what the shell there says first
-home=${heard##*"${nl}home="}; home=${home%%"$nl"*}
+about=${heard##*"${nl}home="}; home=${about%%"$nl"*}
 [ -n "$S3HUB" ] && { home="$STAGE"; DEST=parts; }
 target="$home/$DEST/$MACHINE"
+rroot="$home/$(dirname "$DEST")/readings"
+# ---- a key that can only push this machine (src/relic5/receive.py, docs/LIMITED-KEYS.md) ----
+# Its hub says more than its home: whose key it is, and where the store lies. LIMITED is empty for every other hub, and then nothing
+# below is different. What the receiver takes: `mkdir -p` and `test -d` of one folder, rsync, and the words `relic5 keep`, `relic5 job`.
+LIMITED=""
+told() { printf '%s\n' "$about" | sed -n "s/^$1=//p" | head -1; }
+if [ "$(told receive)" = 1 ]; then
+  LIMITED=1
+  [ "$(told machine)" = "$MACHINE" ] || no "the key that this machine has for $HUB is for the machine '$(told machine)', and its name here is '$MACHINE' ($NAMEFILE)"
+  target="$(told parts)/$MACHINE"; rroot=$(told readings)
+  export RSYNC_PROTECT_ARGS=0       # 1 sends the target where the receiver cannot check it, and it refuses that
+fi
+# It takes no links, pipes and rights, and no filter rules: so -rt for -a, and the hub itself removes the folders that came empty.
+rsync() {
+  if [ -n "$LIMITED" ]; then
+    left=$#
+    while [ "$left" -gt 0 ]; do
+      case "$1" in -a) set -- "$@" -rt ;; --prune-empty-dirs) ;; *) set -- "$@" "$1" ;; esac
+      shift; left=$((left - 1))
+    done
+  fi
+  command rsync "$@"
+}
+# ----
 known() {   # does the hub hold this machine already?
   if [ -n "$S3HUB" ]; then [ -n "$(s3 ls "$S3HUB/parts/$MACHINE/" 2>/dev/null | head -1)" ]; else on_hub "test -d '$target'"; fi
 }
@@ -152,8 +177,9 @@ if [ -z "${RELIC5_NEW_MACHINE:-}" ] && ! known; then
 fi
 # where a stream goes. A dry run makes no folder there, and rsync 3 stops when the one above is missing (openrsync does not):
 # then it compares with the machine's own folder, where none of these files are, so all of them count as new.
-to() { d=${1#"$R"}; if [ -n "$DRY" ] && ! on_hub "[ -d '${d%/*}' ]"; then echo "$R$target/"; else echo "$1"; fi; }
-real=$(on_hub "mkdir -p '$target' && realpath '$target'") || exit 1
+to() { d=${1#"$R"}; if [ -n "$DRY" ] && ! on_hub "test -d '${d%/*}'"; then echo "$R$target/"; else echo "$1"; fi; }
+if [ -n "$LIMITED" ]; then real=$(on_hub "mkdir -p '$target'") || exit 1      # it says where that is, and refuses a link by itself
+else real=$(on_hub "mkdir -p '$target' && realpath '$target'") || exit 1; fi
 [ "$real" = "$target" ] || { echo "refuse: on $HUB $target resolves to $real" >&2; exit 1; }
 
 # With a list, all that follows reads from $SRC/.push: the parts, the session table and the readings without the listed
@@ -166,9 +192,14 @@ if [ -n "$SKIP" ]; then
   set --
   for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do set -- "$@" --home "$H"; done
   (umask 077; mkdir -p "$VIEW") || no "cannot make $VIEW"
+  if [ -n "$LIMITED" ]; then     # there the hub's own skiplist.py is asked, so both must have the same rule
+    rule=$(PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}" "$SKIPPY" -c 'from relic5.skiplist import VERSION; print(VERSION)')
+    [ "$rule" = "$(told skiplist)" ] || no "a list says what stays here, and the relic5 of the hub ($(told version)) keeps such lists by another rule ($(told skiplist)) than this one ($rule): bring both up to date"
+  fi
   skiplist --src "$SRC" --scan "${RELIC5_SCAN:-$HOME/.relic-scan}/meta" --readings "${RELIC5_READINGS:-$SRC/report}" \
     --only "$ONLYDIRS" --skip "$SKIPDIRS" --out "$VIEW" --target "$target" --hub-python "${RELIC5_HUB_PYTHON:-}" ${DRY:+--dry} "$@"; said $? "the listed sessions could not be kept back"
-  on_hub "$(cat "$VIEW/.keep.sh")" < "$VIEW/.keep.in"; said $? "the hub could not put aside what it has of the listed sessions"
+  if [ -n "$LIMITED" ]; then head -n 1 "$VIEW/.keep.in" | on_hub "relic5 keep $([ -n "$DRY" ] && echo dry || echo go)"      # the question, and no program
+  else on_hub "$(cat "$VIEW/.keep.sh")" < "$VIEW/.keep.in"; fi; said $? "the hub could not put aside what it has of the listed sessions"
   SRC="$VIEW"; RELIC5_SCAN="$VIEW"; RELIC5_READINGS="$VIEW/report"
 else
   echo "skip list      none ($SKIPLIST)"
@@ -197,6 +228,7 @@ jobev() {   # state, extra JSON fields (no leading comma)
     printf '%s\n' "$line" | s3 cp - "$S3HUB/logs/jobs.jsonl.d/$ns-$(hostname -s)-$$.jsonl" --only-show-errors || true
     return 0
   fi
+  if [ -n "$LIMITED" ]; then printf '%s\n' "$line" | on_hub "relic5 job" || true; return 0; fi
   on_hub "mkdir -p \"\$HOME/relic5/logs\" && printf '%s\\n' '$line' >> \"\$HOME/relic5/logs/jobs.jsonl\"" || true
 }
 # Secret-shaped text in the parts about to leave (issue #356): the same key_shaped check config files get, read over every
@@ -531,7 +563,6 @@ fi
 # 2026-11-05, and the hub's copy fell 10 days behind without a word (#282). Not for an S3 hub (the readings live on disk).
 RDIR="${RELIC5_READINGS:-$SRC/report}"
 if [ -z "$S3HUB" ] && [ "${RELIC5_PUSH_READINGS:-1}" != 0 ]; then
-  rroot="$home/$(dirname "$DEST")/readings"
   is=-s; [ -n "$SKIP" ] && is=-e     # with a skip list also an empty one: all of them stay here now, and the hub has put them aside
   if [ $is "$RDIR/readings.jsonl" ] && { [ -n "$DRY" ] || on_hub "mkdir -p '$rroot'"; }; then
     out=$(rsync -a $DRY --timeout=120 --stats "$RDIR/readings.jsonl" "$(to "$R$rroot/$MACHINE.jsonl")" 2>&1) || { echo "$out" >&2; rc=1; }
@@ -572,7 +603,10 @@ if out[0]:
 PY
   ) || n=""
   if [ -n "$n" ]; then
-    on_hub "cd '$target' && { [ . -ef '../$(printf %s "$MACHINE" | tr 'a-z' 'A-Z')' ] || { [ \"\$(uname)\" = Darwin ] && exit 4; }; }" >/dev/null 2>&1
+    if [ -n "$LIMITED" ]; then case "$(told names)" in case) sh -c 'exit 0' ;; accents) sh -c 'exit 4' ;; *) sh -c 'exit 1' ;; esac   # it said so in its first answer
+    else
+      on_hub "cd '$target' && { [ . -ef '../$(printf %s "$MACHINE" | tr 'a-z' 'A-Z')' ] || { [ \"\$(uname)\" = Darwin ] && exit 4; }; }" >/dev/null 2>&1
+    fi
     case $? in 0) n=${n% * *} ;; 4) n=${n#* * } ;; *) n=0 ;; esac
     case "$n" in 0*) ;; *) ONENAME=", \"one-name\": {\"files\": ${n% *}, \"differ\": ${n#* }}"
       echo "one name       ${n% *} of these files have the name of another to the hub's disk, which keeps one of each (case, accents); ${n#* } say something else than the one kept (docs/SELF-HOSTING.md)" ;;

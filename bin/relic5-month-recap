@@ -11,7 +11,7 @@ One step: `<agent> -p <brief>` in ~/relic5-recaps, allowed only the relic5 MCP t
 the month's seal fingerprint; then it is copied to white (~/relic5/recaps/<M>.md, served by the hub) and a "recap" job
 event is logged there. Transcripts never leave the tailnet: the recap is not committed to git.
 """
-import json, os, shutil, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 from typing import Any
 
 def _line(env: str, name: str) -> str:
@@ -72,6 +72,11 @@ def get(path: str) -> Any:
     return json.loads(r.stdout)
 
 
+def seal_days() -> list[dict[str, Any]]:
+    """The hub's closed months. A month's name goes into a path and a remote command here: only what is one."""
+    return [d for d in get("/api/status").get("seal_days", []) if re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", d["month"])]
+
+
 def has_recap(month: str) -> bool:
     return subprocess.run(["ssh", "-o", "BatchMode=yes", HUB_SSH, f"test -s ~/relic5/recaps/{month}.md"]).returncode == 0
 
@@ -84,8 +89,7 @@ def brief(month: str, day: dict[str, Any]) -> str:
 
 
 def recap(month: str, dry: bool, agent: str) -> bool:
-    days = {d["month"]: d for d in get("/api/status").get("seal_days", [])}
-    day = days.get(month)
+    day = {d["month"]: d for d in seal_days()}.get(month)
     if not day or day["state"] != "reconciled":
         print(f"{month}: not reconciled on the hub ({day['state'] if day else 'unknown'}); no recap", file=sys.stderr)
         return False
@@ -124,7 +128,7 @@ def main() -> None:
     agent = args[args.index("--agent") + 1] if "--agent" in args else os.environ.get("RELIC5_RECAP_AGENT", "claude")
     months = [a for a in args if len(a) == 7 and a[4] == "-"]
     if "--pending" in args:
-        months = [d["month"] for d in get("/api/status").get("seal_days", []) if d["state"] == "reconciled" and not has_recap(d["month"])]
+        months = [d["month"] for d in seal_days() if d["state"] == "reconciled" and not has_recap(d["month"])]
         months = months[-1:]                        # at most one a night, the newest
     if not months:
         print("nothing to recap")

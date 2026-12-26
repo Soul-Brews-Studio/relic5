@@ -17,7 +17,7 @@ and its row count per stream) next to the seal, in index/_seals/seals.json, and 
 import json, os, socket, time
 from typing import Callable, TypedDict
 
-from .parts import MONTH_STREAMS, Parts
+from .parts import MONTH, MONTH_STREAMS, Parts
 from .types_ import Json, SealRecord
 from . import store as rfs
 
@@ -48,14 +48,27 @@ def _dir(root: str) -> str:
     return os.path.join(root, "index", "_seals")
 
 
-def machine_seals(parts: Parts, machine: str) -> dict[str, Json]:
-    """{month: entry} of the sealed months a machine reported (empty when its relic-scan predates seals)."""
-    p = os.path.join(parts.dir, machine, "meta", "months.json")
+def plain(x: object) -> bool:
+    """A word that can be compared, and written to a file of the hub: a string of ASCII."""
+    return isinstance(x, str) and x.isascii()
+
+
+def machine_months(parts: Parts, machine: str) -> list[Json]:
+    """The entries of a machine's months.json whose month is one. The name becomes a path on the hub (sealday.py), and the machine
+    wrote it: what does not fit is left out. Never an exception, for one bad file would stop the index of all machines."""
     try:
-        months = rfs.read_json(p).get("months", [])
-    except (OSError, ValueError):
-        return {}
-    return {m["month"]: m for m in months if m.get("sealed") and m.get("sealed_keys")}
+        got = rfs.read_json(os.path.join(parts.dir, machine, "meta", "months.json"))
+    except (OSError, ValueError, RecursionError):
+        return []
+    entries = got.get("months") if isinstance(got, dict) else None
+    return [e for e in entries if isinstance(e, dict) and plain(e.get("month")) and MONTH.match(e["month"])] if isinstance(entries, list) else []
+
+
+def machine_seals(parts: Parts, machine: str) -> dict[str, Json]:
+    """{month: entry} of the sealed months a machine reported (empty when its relic-scan predates seals). One whose seal cannot
+    be read counts as not sealed."""
+    return {e["month"]: e for e in machine_months(parts, machine) if e.get("sealed") and e.get("sealed_keys") and plain(e["sealed_keys"])
+            and isinstance(e.get("sealed_rows") or 0, int) and isinstance(e.get("resealed") or 0, int) and plain(e.get("sealed_at") or "")}
 
 
 def held(parts: Parts, machine: str, month: str) -> dict[str, list[int]]:

@@ -150,3 +150,63 @@ def test_a_copy_turns_the_live_checks_off(hub):
     s = status(hub, now=datetime(2026, 10, 20, tzinfo=timezone.utc))
     assert s["copy"]["of"] == "white"
     assert not [w for w in s["warnings"] if w.startswith(("seal day", "no backup")) or "last push" in w]
+
+
+def everything(root):
+    """{path: sha256} of every file of the store."""
+    return {os.path.relpath(p, root): sha(p) for d, _, fs in os.walk(root) for f in fs if os.path.isfile(p := os.path.join(d, f))}
+
+
+NO_MONTHS = ["../../../parts/mba/_versions", "../2026-09", "/2026-09", "2026-09/x", "2026-09\n", "٢٠٢٦-٠٩", "", None, 7, ["2026-09"], {}]
+
+
+def test_a_months_name_that_is_none_is_left_out(hub):
+    """The names come from the machines and become paths here. A good machine beside it is indexed and reconciled as ever."""
+    from relic5 import cli
+    from relic5.seals import load
+    root, odd = hub, "odd"
+    json.dump({"at": "2026-10-23T00:00:00Z"}, open(f"{root}/parts/mba/_versions.json", "w"))
+    write_parquet(f"{root}/parts/{odd}/text/2026-10.parquet", COLS, [row("a word", "2026-10-01T10:00:00.000Z")])
+    months_json(root, odd, [{"month": m, "sealed": True, "sealed_keys": "k", "sealed_rows": 1} for m in NO_MONTHS])
+    json.dump({"months": {m: {"sealed_keys": "k", "parts": {}} for m in NO_MONTHS if isinstance(m, str)}}, open(f"{root}/parts/{odd}/meta/receipts.json", "w"))
+    months_json(root, "mba", [{"month": "2026-09", "sealed": True, "sealed_keys": "k1", "sealed_rows": 3}])
+    receipt(root, "mba", "2026-09", "k1", {"text": part_receipt(root, PART)})
+    before = everything(root)
+    cli.main(["index", "--root", root])
+    after = everything(root)
+    assert {p: h for p, h in after.items() if p.startswith("parts/")} == {p: h for p, h in before.items() if p.startswith("parts/")}
+    assert not [p for p in after.keys() - before.keys() if p.split("/")[0] not in ("index", "logs")]
+    assert os.listdir(f"{root}/index/_seals/days") == ["2026-09.json"] and list(load(root)) == ["mba"]
+    assert {s["month"]: s["state"] for s in sealday.summary(root)} == {"2026-09": "reconciled", "2026-10": "open"}
+    with pytest.raises(ValueError):
+        sealday.load(root, NO_MONTHS[0])
+
+
+SEAL = {"month": "2026-09", "sealed": True, "sealed_keys": "k", "sealed_rows": 1}
+
+
+@pytest.mark.parametrize("months, receipts", [
+    ([], []), (None, None), ("x", "x"), ({"months": 5}, {"months": 5}), ({"months": {"2026-09": 1}}, {"months": ["2026-09"]}),
+    ({"months": [None, "2026-09", 3, []]}, {}),
+    ({"months": [SEAL | {"sealed_keys": ["k"]}]}, {}), ({"months": [SEAL | {"sealed_keys": "\ud800"}]}, {}),
+    ({"months": [SEAL | {"sealed_rows": "many"}]}, {}), ({"months": [SEAL | {"sealed_at": 7}]}, {}),
+    ({"months": [SEAL]}, {"months": {"2026-09": 5}}), ({"months": [SEAL]}, {"months": {"2026-09": {"sealed_keys": "k", "parts": ["text"]}}}),
+    ({"months": [SEAL]}, {"months": {"2026-09": {"sealed_keys": "k", "parts": {"text": {"bytes": "9", "sha256": None}}}}}),
+    ({"months": [SEAL]}, {"months": {"2026-09": {"sealed_keys": "k", "parts": {"\ud800": {"bytes": 9, "sha256": "x"}}}}})])
+def test_a_file_of_another_shape_stops_nobody(hub, months, receipts):
+    from relic5 import seals
+    write_parquet(f"{hub}/parts/odd/text/2026-09.parquet", COLS, [row("a word", "2026-09-01T10:00:00.000Z")])
+    os.makedirs(f"{hub}/parts/odd/meta")
+    for name, what in (("months", months), ("receipts", receipts)):
+        json.dump(what, open(f"{hub}/parts/odd/meta/{name}.json", "w"))
+    months_json(hub, "mba", [SEAL | {"sealed_keys": "k1"}])
+    receipt(hub, "mba", "2026-09", "k1", {"text": part_receipt(hub, PART)})
+    seals.update(hub, log=lambda s: None)
+    st = {s["month"]: s for s in sealday.run(hub)}["2026-09"]
+    assert "2026-09" in seals.load(hub)["mba"] and not [w for w in st["waiting"] if w.startswith("mba")] and not st["problems"]
+    assert seals.summary(hub)["machines"]["mba"]["sealed"] == 1
+
+
+def test_a_month_of_the_year_0_does_not_stop_the_status():
+    st = {"month": "0000-05", "state": "sealing", "waiting": ["mba: has not sealed 0000-05"], "problems": []}
+    assert len(sealday.overdue([st], datetime(2026, 10, 20, tzinfo=timezone.utc))) == 1

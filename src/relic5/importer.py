@@ -70,7 +70,7 @@ def repair_meta(root: str, machine: str, con: "duckdb.DuckDBPyConnection", log: 
                                           "tool_results", "tool_errors")]
     stamp = time.strftime("%Y%m%d-%H%M%S")
     bak = f"{mp}.bak-{stamp}"
-    con.execute(f"""COPY (SELECT {', '.join('m.' + c for c in keep)}, cnt.* EXCLUDE (sid)
+    con.execute(f"""COPY (SELECT {', '.join('m."' + c.replace('"', '""') + '"' for c in keep)}, cnt.* EXCLUDE (sid)
                           FROM read_parquet('{mp}') m LEFT JOIN cnt USING (sid)) TO '{mp}.tmp' (FORMAT parquet, COMPRESSION zstd)""")
     os.replace(mp, bak)
     os.replace(mp + ".tmp", mp)
