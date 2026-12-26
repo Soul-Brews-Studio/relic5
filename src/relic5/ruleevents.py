@@ -27,7 +27,7 @@ Every proposal is text for a person. Nothing here opens a CLAUDE.md, a memory no
 only file this module writes is logs/rules.jsonl. The chain selects and detects; the rule itself still lives in
 CLAUDE.md, hooks and lints.
 """
-import json, os, re, time
+import json, os, re, threading, time
 from datetime import timedelta
 from typing import Any, Callable
 
@@ -38,6 +38,7 @@ RULE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]{1,63}$")
 WINDOW = 90          # days
 MANY = 3             # restatements in the window that count as "restated often"
 DUG_MANY = 2         # search chains in the window that count as "dug for often"
+LOCK = threading.Lock()   # held around event(): it reads the chain, then adds to it, and MCP calls run in threads (#529)
 _LINK = re.compile(r"^relic5://[\w-]+/[\w:.-]+(#\d+)?$")
 
 

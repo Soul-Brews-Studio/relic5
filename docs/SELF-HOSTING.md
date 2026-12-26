@@ -77,6 +77,78 @@ away from everybody else's programs. Its home and its store have mode 700.
 - **A key that may push may do everything as that account,** for a push is rsync and a shell. One key for each machine, and only for
   machines that are yours (#502).
 
+## A store on a Mac: a volume that tells upper from lower case
+
+**Start a new hub on a Mac on such a volume.** A Mac's own disk takes `DustBoy.md` and `Dustboy.md` for one file. A Linux machine can
+have both, and then the hub keeps only one of them (#469).
+
+- A push that brings such names says how many (`one name ...`). `relic5 status` has the number under `versions`, as `one-name`, and warns
+  when some of them say something else than the one that was kept: those are not on the hub.
+- `bin/relic5-fetch` brings the newest of each pair, and says how many stay where they are.
+- Two ways to write an accent (`é` as one sign, or as `e` and its accent) are one name on every Mac volume, on this one too. Only a hub on
+  Linux keeps both. They are counted as well.
+
+The volume has to be mounted **at** `~/relic5` of the hub's account. A link there does not do: a push refuses a folder that is really
+somewhere else. Two kinds:
+
+| | an APFS volume | a disk image in the home folder |
+|---|---|---|
+| made with | `diskutil apfs addVolume <container> "Case-sensitive APFS" relic5` (the container: `diskutil apfs list`) | `bin/relic5-backup-volume`, as for the backups |
+| space | shares the free space of the disk | grows as needed, up to `RELIC5_BACKUP_SIZE` |
+| at boot | macOS mounts it, at `~/relic5` with a line in `/etc/fstab` (`sudo vifs`): `UUID=<volume> /Users/<account>/relic5 apfs rw,nobrowse` | the hub's start line attaches it |
+| FileVault | does not cover it: it needs a passphrase of its own (`-passphrase`), and then somebody who unlocks it at boot | covers it, like all of the home folder |
+| tried | not yet: only its manual was read | the steps below, on 2026-12-26 with a small made-up store on macOS 27 |
+
+### Moving a store there
+
+As the hub's account, here with an image. Steps 1 to 3 change nothing for the hub, which goes on.
+
+1. Make the volume and attach it beside the store:
+
+   ```sh
+   export RELIC5_BACKUP_IMAGE=~/relic5-store.sparsebundle RELIC5_BACKUP_SIZE=1t
+   RELIC5_BACKUP_MOUNT=~/relic5-new bin/relic5-backup-volume
+   ```
+
+2. Copy, and compare every file byte by byte, with the number of files and of rows on both sides. While the hub runs, some differ:
+
+   ```sh
+   bin/relic5-store-copy ~/relic5 ~/relic5-new
+   ```
+
+3. Ask the copy something: `relic5 search --root ~/relic5-new --local "the words you remember"`.
+4. Stop the hub and see that no import runs. Then step 2 once more: it takes only what changed, and has to end with `all of it is there,
+   byte for byte`.
+5. Switch. The empty folder below the volume gets mode 500: a push that comes when the volume is not mounted is refused then, and does not
+   begin a second store on the disk below.
+
+   ```sh
+   hdiutil detach ~/relic5-new && rmdir ~/relic5-new
+   mv ~/relic5 ~/relic5-before && mkdir ~/relic5 && chmod 500 ~/relic5
+   RELIC5_BACKUP_MOUNT=~/relic5 bin/relic5-backup-volume       # not a bin/ below ~/relic5: that one has just moved away
+   ```
+
+6. Let the hub wait for the volume (below) and start it.
+7. Push from the Linux machine: now the missing files come, and `one name` is gone from what it says. Files that once came into the folder of the
+   other spelling stay there too.
+
+**The way back:** stop the hub, `hdiutil detach ~/relic5 && rmdir ~/relic5 && mv ~/relic5-before ~/relic5`, take the start line back,
+start. What machines pushed meanwhile comes again with their next push. What else the hub got since (artifacts, logs) is only on the
+volume, so keep that too. `~/relic5-before` can go when a backup of the new store has been restored once (docs/RESTORE.md).
+
+**At boot** the volume has to be there before the hub. launchd does not wait for one, so the program in the hub's plist does:
+
+```xml
+<key>ProgramArguments</key><array>
+  <string>/bin/sh</string><string>-c</string>
+  <string>until mount | grep -q " on $HOME/relic5 ("; do hdiutil attach -quiet -nobrowse -owners on -mountpoint "$HOME/relic5" "$HOME/relic5-store.sparsebundle"; sleep 2; done; exec "$HOME/relic5/app/.venv/bin/relic5" serve</string>
+</array>
+```
+
+For an APFS volume leave the `hdiutil` command out. `WorkingDirectory` and the log files of the plist must not lie in `~/relic5`: launchd
+opens them before the volume is there. Restart the Mac once while somebody is beside it: that a LaunchDaemon attaches the image before
+anybody has signed in is not tried yet.
+
 ## Settings whose default is the owner's
 
 Each is an environment variable; set the ones for the pieces you use. A default that names another host only matters
@@ -153,6 +225,7 @@ just mirror-stop mini
 
 First the store. Copy it while the old hub runs, stop the pushes, copy once more, and compare both sides by content.
 
+- To a Mac: onto [a volume that tells upper from lower case](#a-store-on-a-mac-a-volume-that-tells-upper-from-lower-case), from the first copy on.
 - `rsync -a` brings the rights of the old folder along. `chmod 700 <root>` on the new hub, or every account of that
   machine reads the parts past the sign-in (2026-12-25: the copy arrived with mode 775).
 - The search index can stay behind. `relic5-core index --root <root> --wait` and then
