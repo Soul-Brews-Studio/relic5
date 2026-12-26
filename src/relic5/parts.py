@@ -32,8 +32,8 @@ the older relic and relic3 servers. Searching must not find earlier searches (#3
 which only `with self` reads. A lookup typed in a shell stays in tools: such commands mostly do other work too."""
 LAYER_WHERE = {"tools": f"NOT {SELF_SQL}", "self": SELF_SQL}
 """The layers that share the tools stream, and which of its rows each one takes."""
-MACHINE = re.compile(r"^[a-z0-9-]+$")
-MONTH = re.compile(r"^(\d{4}-\d{2}|undated)$")
+MACHINE = re.compile(r"^[a-z0-9-]+\Z")
+MONTH = re.compile(r"^([0-9]{4}-[0-9]{2}|undated)\Z")   # both become part of a path: no newline at the end, no other digits
 BKK = timezone(timedelta(hours=7))
 
 PartFile = tuple[str, str | None, str]

@@ -69,3 +69,10 @@ def test_status_shows_sync_and_warns_on_mismatch(root):
     s = status(root, now=NOW)
     assert s["freshness"]["machines"]["m5"]["sync"].endswith("SYNC OK text|1")
     assert any("SYNC MISMATCH" in w for w in s["warnings"])
+
+
+def test_a_file_whose_name_is_no_month_makes_no_folder_in_the_index(root):
+    import shutil
+    for name in ("2026-10\n", "٢٠٢٦-١٠"):
+        shutil.copy(f"{root}/parts/m5/text/2026-10.parquet", f"{root}/parts/m5/text/{name}.parquet")
+    assert Parts(root).months() == ["2026-09", "2026-10"]

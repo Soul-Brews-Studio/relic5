@@ -20,8 +20,8 @@ from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
 from typing import Literal, TypedDict
 
-from .parts import BKK, MONTH_STREAMS, Parts, this_month
-from .seals import machine_seals
+from .parts import BKK, MONTH, MONTH_STREAMS, Parts, this_month
+from .seals import machine_months, machine_seals, plain
 from .types_ import Json
 from . import store as rfs
 
@@ -76,18 +76,30 @@ def _days_dir(root: str) -> str:
     return os.path.join(root, "index", "_seals", "days")
 
 
+def _day_path(root: str, month: str) -> str:
+    if not MONTH.match(month):   # nobody asks for one: the months come from parts.py and seals.py, which check them
+        raise ValueError(f"not a month: {month!r}")
+    return os.path.join(_days_dir(root), f"{month}.json")
+
+
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def receipts(parts: Parts, machine: str) -> dict[str, Json]:
-    """{month: {sealed_keys, sealed_rows, parts: {stream: {bytes, sha256}}}} from the machine's last push."""
-    p = os.path.join(parts.dir, machine, "meta", "receipts.json")
+    """{month: {sealed_keys, sealed_rows, parts: {stream: {bytes, sha256}}}} from the machine's last push. One
+    of another shape is left out, as if it had not come: the machine wrote it, and it must not stop the index of the others."""
     try:
-        months: dict[str, Json] = rfs.read_json(p).get("months", {})
-        return months
-    except (OSError, ValueError):
+        got = rfs.read_json(os.path.join(parts.dir, machine, "meta", "receipts.json"))
+    except (OSError, ValueError, RecursionError):
         return {}
+    months = got.get("months") if isinstance(got, dict) else None
+
+    def whole(r: object) -> bool:
+        ps = r.get("parts", {}) if isinstance(r, dict) else None
+        return isinstance(ps, dict) and all(plain(s) and isinstance(x, dict) and isinstance(x.get("bytes"), int) and plain(x.get("sha256"))
+                                            for s, x in ps.items())
+    return {mo: r for mo, r in months.items() if whole(r)} if isinstance(months, dict) else {}
 
 
 def _sha(path: str) -> str:
@@ -100,11 +112,7 @@ def _sha(path: str) -> str:
 
 def _scan_months(parts: Parts, machine: str) -> set[str]:
     """Every month the machine's relic-scan knows (sealed or not)."""
-    p = os.path.join(parts.dir, machine, "meta", "months.json")
-    try:
-        return {m["month"] for m in rfs.read_json(p).get("months", [])}
-    except (OSError, ValueError):
-        return set()
+    return {e["month"] for e in machine_months(parts, machine)}
 
 
 def live_machines(parts: Parts) -> list[str]:
@@ -163,7 +171,7 @@ def _fingerprint(machines: dict[str, MachineSeal], folded: dict[str, int]) -> st
 
 
 def load(root: str, month: str) -> Day | None:
-    p = os.path.join(_days_dir(root), f"{month}.json")
+    p = _day_path(root, month)
     if not rfs.exists(p):
         return None
     d: Day = rfs.read_json(p)
@@ -171,7 +179,7 @@ def load(root: str, month: str) -> Day | None:
 
 
 def _save(root: str, day: Day) -> None:
-    rfs.write_json(os.path.join(_days_dir(root), f"{day['month']}.json"), day, indent=1)
+    rfs.write_json(_day_path(root, day["month"]), day, indent=1)
 
 
 def _log(root: str, msg: str) -> None:
@@ -247,7 +255,7 @@ def overdue(states: list[MonthState], now: datetime | None = None, away: Collect
         if s["state"] not in ("sealing", "blocked") or not (waiting or s["problems"]):
             continue
         y, mo = int(s["month"][:4]), int(s["month"][5:7])
-        end = datetime(y + mo // 12, mo % 12 + 1, 1, tzinfo=BKK)
+        end = datetime(max(y + mo // 12, 1), mo % 12 + 1, 1, tzinfo=BKK)
         if now - end > timedelta(days=GRACE_DAYS):
             why = "; ".join(w.replace(s["month"], "the month") for w in (s["problems"] or waiting)[:3])
             groups.setdefault((s["state"], why), []).append(s["month"])

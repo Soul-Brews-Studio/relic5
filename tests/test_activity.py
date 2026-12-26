@@ -168,8 +168,9 @@ def test_repair_meta_fills_an_imports_counters(root):
     from relic5.activity import usage
     from relic5.query import Relic5
     m = f"{root}/parts/jsonl-truth-import"
-    write_parquet(f"{m}/meta/sessions.parquet", ["sid", "tier", "parent_sid", "engine", "proj", "cat", "probe", "first_ts", "last_ts", "n_rows", "months"],
-                  [{"sid": "imp-1", "tier": "main", "parent_sid": None, "engine": "claude", "proj": None, "cat": "jsonl-truth-import",
+    odd = '"a ""name"", of two words"'      # a column's name is the machine's too, and goes into the SQL
+    write_parquet(f"{m}/meta/sessions.parquet", ["sid", "tier", "parent_sid", "engine", "proj", "cat", "probe", "first_ts", "last_ts", "n_rows", "months", odd],
+                  [{"sid": "imp-1", "tier": "main", "parent_sid": None, "engine": "claude", "proj": None, "cat": "jsonl-truth-import", odd: "kept",
                     "probe": False, "first_ts": "2026-07-01T10:00:00.000Z", "last_ts": "2026-07-01T11:00:00.000Z", "n_rows": 4,
                     "months": ["2026-07"]}], types={"n_rows": "BIGINT", "months": "VARCHAR[]", "probe": "BOOLEAN"})
     write_parquet(f"{m}/text/2026-07.parquet", COLS, [row("hi", "2026-07-01T10:00:00.000Z", sid="imp-1"),
@@ -180,6 +181,7 @@ def test_repair_meta_fills_an_imports_counters(root):
     r = importer.repair_meta(root, "jsonl-truth-import", duckdb.connect(), log=lambda s: None)
     assert (r["user_text"], r["assistant_text"], r["tool_calls"], r["still_empty"]) == (1, 1, 1, 0)
     assert os.path.exists(r["backup"])
+    assert duckdb.sql(f"SELECT {odd} FROM read_parquet('{m}/meta/sessions.parquet')").fetchall() == [("kept",)]
     after = usage(Relic5(root, duckdb.connect()), since="2026-07-01", until="2026-07")
     assert after["totals"]["sessions"] == 1 and after["totals"]["empty_sessions"] == 0 and after["totals"]["typed"] == 1
 

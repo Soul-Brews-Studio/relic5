@@ -211,6 +211,16 @@ def test_month_recap_asks_with_this_hubs_token_only(hub, machine):
     assert r.returncode == 0 and "fingerprint f1" in r.stdout and hub.seen[-1] == "Bearer sesame", r.stderr
 
 
+def test_month_recap_takes_only_months(hub, machine, monkeypatch):
+    """A month's name goes into a remote command: another name in the hub's answer is no month to ask for."""
+    run, conf, tmp = machine
+    monkeypatch.setitem(STATUS, "seal_days", [{"month": m, "state": "reconciled", "fingerprint": "f1", "reconciled_at": "2026-10-02"} for m in ("2026-09", "2026-09 x", "../2026-09")])
+    (conf / "token").write_text(f"{hub.url} sesame\n"), (conf / "hub-ssh").write_text("me@hub.invalid\n")
+    r = run("relic5-month-recap", "-n", "--pending", RELIC5_HUB_URL=hub.url)
+    asked = [line for line in (tmp / "ps").read_text().splitlines() if line.startswith("ssh")]
+    assert r.returncode == 0 and "month recap for 2026-09." in r.stdout and len(asked) == 1 and asked[0].endswith("recaps/2026-09.md"), r.stderr
+
+
 def test_backup_keeps_the_token_off_the_command_line(hub, machine):
     run, conf, tmp = machine
     (tmp / "there/relic5/parts").mkdir(parents=True), (tmp / "there/.config/relic5").mkdir(parents=True)
