@@ -14,8 +14,8 @@ that the machine does push to. The store there is only read; here only that one 
 The lines in logs/jobs.jsonl are those of a push: the index waits while one is open (autoindex.decide) and runs after it, and
 a fetch that failed is this machine's failed push.
 """
-import contextlib, fcntl, hashlib, json, os, re, shlex, shutil, signal, socket, subprocess, sys, time
-from collections.abc import Iterator
+import contextlib, fcntl, hashlib, json, os, re, shlex, shutil, signal, socket, subprocess, sys, time, unicodedata
+from collections.abc import Callable, Iterable, Iterator
 
 from . import jobs, local
 from . import store as rfs
@@ -44,6 +44,26 @@ Seen = tuple[str, dict[str, int], list[Json]]
 """What a look finds of one machine: what its _versions.json says, {part: its bytes}, its last push lines."""
 
 
+def folding(root: str) -> Callable[[str], str] | None:
+    """How the disk of this store compares names; None: byte by byte. A Mac's takes `DustBoy` and `Dustboy` for one name, unless
+    it was made to tell them apart, and any Mac's does so with the two ways to write an accent (#469). The store's own `parts` is
+    looked up in capitals: nothing is written. NFD + casefold is how APFS compares, tried 2026-12-26."""
+    def accents(s: str) -> str:
+        return unicodedata.normalize("NFD", s)
+    p, other = os.path.join(root, "parts"), os.path.join(root, "PARTS")
+    if os.path.exists(other) and os.path.samefile(p, other):
+        return lambda s: accents(accents(s).casefold())
+    return accents if sys.platform == "darwin" else None
+
+
+def one_name(names: Iterable[str], fold: Callable[[str], str]) -> list[list[str]]:
+    """The names that are one to that disk, together: only those that are more than one."""
+    groups: dict[str, list[str]] = {}
+    for n in names:
+        groups.setdefault(fold(n), []).append(n)
+    return [sorted(g) for g in groups.values() if len(g) > 1]
+
+
 class Source:
     """The other store: `you@host`, `you@host:folder` (from the login's home, default relic5), or `/a/folder` on this machine."""
     def __init__(self, spec: str) -> None:
@@ -54,14 +74,38 @@ class Source:
         if not (self.host or spec.startswith("/")):
             raise Stop("which store? An ssh name, or a folder of this machine that begins with /", 2)
 
+    def ask(self, sh: str, errors: str = "replace", given: str = "") -> "subprocess.CompletedProcess[str]":
+        # quoted, for the login shell there reads it first: to zsh `==` is a command, and csh knows no `2>`
+        cmd = [*SSH.split(), self.host, "sh -c " + shlex.quote(sh)] if self.host else ["sh", "-c", sh]
+        return subprocess.run(cmd, capture_output=True, text=True, errors=errors, input=given)
+
+    def twins(self, m: str, fold: Callable[[str], str]) -> list[str]:
+        """The files that stay there: of those whose names are one on this hub's disk only the newest comes. Without that every fetch
+        brought some of them again, for the one here was always the other one of the pair (#469)."""
+        def lines(sh: str, given: str = "") -> list[str]:
+            r = self.ask(f"cd {shlex.quote(f'{self.store}/parts/{m}')} && {sh}", "surrogateescape", given)
+            if r.returncode:
+                raise Stop(f"cannot list the files on {self.host or 'this machine'}: {r.stderr.strip()[-300:] or r.returncode}")
+            return [ln[2:] for ln in r.stdout.split("\n") if ln.startswith("./")]
+        groups = one_name(lines("find . -type f"), fold)
+        if not groups:
+            return []
+        # -t: the newest first, on Linux as on a Mac. Through stdin, for hundreds of names are too long for one argument
+        ordered = lines("sh", "".join("ls -t " + " ".join(shlex.quote("./" + n) for n in g) + " || exit\n" for g in groups))
+        if len(ordered) != sum(map(len, groups)):
+            raise Stop("names of files there cannot be read")
+        stay, at = [], 0
+        for g in groups:
+            stay += ordered[at + 1:at + len(g)]
+            at += len(g)
+        return stay
+
     def look(self, m: str) -> Seen:
         sh = (f"cd {shlex.quote(self.store)} && test -d parts/{m} || exit 3; "
               f"cat parts/{m}/{VERSIONS} 2>/dev/null; echo; echo ==; wc -c parts/{m}/*/*.parquet 2>/dev/null; echo; echo ==; "
               f"tail -c {jobs.TAIL} logs/jobs.jsonl 2>/dev/null | grep -a '\"message\": \"machine {m}\"' | tail -20; true")
         # -a: a power loss can leave zero bytes in a log, and grep prints no line of such a file
-        # quoted, for the login shell there reads it first: to zsh `==` is a command, and csh knows no `2>`
-        cmd = [*SSH.split(), self.host, "sh -c " + shlex.quote(sh)] if self.host else ["sh", "-c", sh]
-        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+        r = self.ask(sh)
         if r.returncode == 3:
             raise Stop(f"{self.host or self.store} holds no parts/{m}", 2)
         if r.returncode:
@@ -83,10 +127,12 @@ class Source:
                     lines.append(e)
         return versions, parts, lines
 
-    def copy(self, m: str, have: str, stage: str) -> str:
-        """What differs from `have` in size or time -> stage. -> why it failed, or "". No links and no owners: a file is a file
+    def copy(self, m: str, have: str, stage: str, stay: Iterable[str] = ()) -> str:
+        """What differs from `have` in size or time -> stage, without the files in `stay`. -> why it failed, or "". No links and no owners: a file is a file
         of this hub's user."""
         cmd = ["rsync", "-rpt", "--timeout=120", *HIDDEN, f"--compare-dest={have}"]
+        # to rsync a name with one of *?[ in it is a pattern, and only there a backslash is no letter
+        cmd += ["--exclude=/" + (re.sub(r"([*?\[\\])", r"\\\1", n) if re.search(r"[*?\[]", n) else n) for n in stay]
         cmd += ["-e", SSH, f"{self.host}:{self.store}/parts/{m}/"] if self.host else [f"{self.store}/parts/{m}/"]
         r = subprocess.run([*cmd, stage + "/"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         return f"rsync failed (exit {r.returncode}): {' '.join((r.stderr or r.stdout).split())[-300:]}" if r.returncode else ""
@@ -276,11 +322,17 @@ class Fetch:
             if not pushing(before[2]):
                 self.clear(self.stage)
                 os.makedirs(self.stage)
-                failed = self.src.copy(self.m, self.target, self.stage)
+                try:
+                    stay = self.src.twins(self.m, fold) if (fold := folding(self.root)) else []
+                    failed = self.src.copy(self.m, self.target, self.stage, stay)
+                except Stop as ex:   # judged below, like a copy that failed: a push there may be the reason
+                    stay, failed = [], str(ex)
                 self.unlock(self.stage)
                 if quiet(before, self.src.look(self.m)):
                     if failed:   # not by a push, which can take a file away that rsync was about to send
                         raise Stop(failed)
+                    if stay:
+                        print(f"one name   {len(stay)} files stay there: this disk takes their names for that of a newer one (docs/SELF-HOSTING.md)")
                     came = set(files(self.stage))
                     at = {rel: os.path.join(self.stage if rel in came else self.target, rel) for rel in (*before[1], "meta/receipts.json")}
                     return {rel: p for rel, p in at.items() if os.path.exists(p)}, before
