@@ -72,11 +72,13 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"id": STR, "seq": INT, "before": INT, "after": INT, "nearest": {"type": "boolean"}, "parent": PARENT}, "required": ["id"],
                      "additionalProperties": False}},
     {"name": "relic_sessions", "description": "List top-level sessions, newest first. Subagent and workflow-agent sessions are not listed: each folds "
-                    "into its parent's `children` count, so `total` is smaller than relic-scan's session count (it counts every tier).",
+                    "into its parent's `children` count, so `total` is smaller than relic-scan's session count (it counts every tier). "
+                    "Sessions of automatic checks (tenant 'probe (automated)') are left out of the list and its counts; `hidden` says how many.",
      "inputSchema": {"type": "object", "properties": {"repo": STR, "since": STR, "until": STR, "limit": INT,
                      "via": SEARCH_PROPS["via"], "chat": SEARCH_PROPS["chat"], "from_user": SEARCH_PROPS["from_user"], "parent": PARENT,
                      "home": SEARCH_PROPS["home"],
                      "engine": {"type": "string", "description": "claude | codex"}, "machine": {"type": "string", "description": "the machine the session was pushed from, exact name (m5, white); of several, the one where it goes furthest"},
+                     "automatic": {"type": "boolean", "description": "list and count the sessions of automatic checks too"},
                      "with_children": {"type": "boolean", "description": "put each session's sub-agents under it as `subagents` (the Sessions page)"},
                      "by_repo": {"type": "boolean", "description": "also return repos: sessions and events per repo for the same window and filters, most first (a session with no repo counts as '(no repo) <tenant>')"}},
                      "additionalProperties": False}},
@@ -462,11 +464,11 @@ def run_tool(relic: Relic5, name: str, a: Json, door: str | None = None) -> Json
         return relic.show(_str(a, "id"), seq=_int(a, "seq"), before=min(2 if before is None else before, 50),
                           after=min(2 if after is None else after, 50), nearest=a.get("nearest") is True)
     if name == "relic_sessions":
-        _check(a, ["repo", "since", "until", "limit", "via", "chat", "from_user", "by_repo", "home", "engine", "machine", "with_children"])
+        _check(a, ["repo", "since", "until", "limit", "via", "chat", "from_user", "by_repo", "home", "engine", "machine", "with_children", "automatic"])
         return relic.sessions(repo=_str(a, "repo"), since=_str(a, "since"), until=_str(a, "until"), limit=min(_int(a, "limit") or DEFAULT_LIMIT, 500),
                               via=_str(a, "via"), chat=_str(a, "chat"), from_user=_str(a, "from_user"), by_repo=a.get("by_repo") is True,
                               home=_str(a, "home"), engine=_str(a, "engine"), machine=_str(a, "machine"),
-                              with_children=a.get("with_children") is True)
+                              with_children=a.get("with_children") is True, automatic=a.get("automatic") is True)
     if name == "relic_session":
         _check(a, ["id"])
         return relic.session(_str(a, "id"))

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { group, nest, sessionsPath, type SessionRow } from "../src/sessionsTree";
 
 (globalThis as unknown as { document?: unknown }).document ??= { querySelector: () => null };
-const { GroupCard } = await import("../src/views/SessionsView");
+const { AutomaticLine, GroupCard } = await import("../src/views/SessionsView");
 const short = (r?: string | null) => (r ?? "").replace(/^-x-/, "") || "(no repo)";
 const s = (uuid: string, o: Partial<SessionRow> = {}): SessionRow => ({ uuid, name: uuid, repo: "-x-relic5", home: "m5", source: "claude", endedAt: "2026-12-21T10:00:00Z", events: 3, ...o });
 
@@ -65,4 +65,13 @@ test("typing is passed on once, after it stood still", async () => {
   d.push("x"); d.cancel();
   await new Promise(r => setTimeout(r, 60));
   expect(seen).toEqual(["rel"]);
+});
+
+test("automatic checks: a line only when some are hidden or shown, and the hub is asked for them only then (#559)", () => {
+  const line = (hidden: number, shown: boolean) => renderToStaticMarkup(<AutomaticLine hidden={hidden} shown={shown} toggle={() => {}} />);
+  expect(line(0, false)).toBe("");
+  expect(line(54, false)).toContain("54 automatic checks hidden");
+  expect(line(1, false)).toContain("1 automatic check hidden");
+  expect(line(0, true)).toContain(">hide</button>");
+  expect(sessionsPath({ engine: "", machine: "", repo: "", automatic: true })).toBe("/api/sessions?limit=300&with_children=1&automatic=1");
 });

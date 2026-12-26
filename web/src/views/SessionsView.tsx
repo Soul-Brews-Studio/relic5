@@ -45,11 +45,23 @@ export function GroupCard({ g, open }: { g: SessionGroup; open: OpenSession }) {
   );
 }
 
+/** Sessions of automatic checks stay out of the list until asked for (#559): how many, and the way to them and back. */
+export function AutomaticLine({ hidden, shown, toggle }: { hidden: number; shown: boolean; toggle: () => void }) {
+  if (!hidden && !shown) return null;
+  return (
+    <p className="mb-4 text-xs text-muted">
+      {shown ? "automatic checks are in the list" : `${num(hidden)} automatic check${hidden === 1 ? "" : "s"} hidden`} ·{" "}
+      <button type="button" onClick={toggle} className="min-h-6 cursor-pointer underline hover:text-text">{shown ? "hide" : "show"}</button>
+    </p>
+  );
+}
+
 export function SessionsView({ machine, machines, setMachine, open }: { machine: string; machines: string[]; setMachine: (m: string) => void; open: OpenSession }) {
   const [engine, setEngine] = useState("");
   const [repo, setRepo] = useState("");
+  const [automatic, setAutomatic] = useState(false);
   const q = useDebounced(repo.trim());   // one request per pause in typing, not one per key
-  const r = usePoll<{ total: number; sessions: SessionRow[] }>(sessionsPath({ engine, machine, repo: q }), 60000);
+  const r = usePoll<{ total: number; sessions: SessionRow[]; hidden?: { sessions: number } }>(sessionsPath({ engine, machine, repo: q, automatic }), 60000);
   const groups = group(r.data?.sessions ?? [], shortRepo);
   return (
     <>
@@ -61,6 +73,7 @@ export function SessionsView({ machine, machines, setMachine, open }: { machine:
       </div>
       {r.error && <State error>{r.error}</State>}
       {!r.data && !r.error && <Loading label="Reading the sessions" />}
+      {r.data && <AutomaticLine hidden={r.data.hidden?.sessions ?? 0} shown={automatic} toggle={() => setAutomatic(v => !v)} />}
       {r.data && !groups.length && <State>no sessions match these filters</State>}
       {groups.map(g => <GroupCard key={g.key} g={g} open={open} />)}
       {r.data && r.data.total > r.data.sessions.length && <State>the newest {r.data.sessions.length} of {num(r.data.total)} sessions · narrow with a filter for the rest</State>}

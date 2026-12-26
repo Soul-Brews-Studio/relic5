@@ -341,7 +341,7 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
     const r = await fetch(`/api/month-recap?month=${month}`, { credentials: "same-origin" });
     setRecap({ month, text: r.ok ? await r.text() : `no recap for ${month} yet` });
   };
-  const sessions = usePoll<{ total: number; events: number; all?: { sessions: number; events: number; subagents: number; subagent_events: number } }>("/api/sessions?limit=0", 0);
+  const sessions = usePoll<{ total: number; events: number; all?: { sessions: number; events: number; subagents: number; subagent_events: number } }>("/api/sessions?limit=0&automatic=1", 0);
   const every = sessions.data?.all;   // every session once, subagents included (top-level alone undercounts by ~30%)
   if (!s) return <p className="py-16 text-lg text-muted">{error ?? "Reading the hub…"}</p>;
 

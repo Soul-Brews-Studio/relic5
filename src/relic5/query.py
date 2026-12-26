@@ -133,6 +133,8 @@ def home_kind(home: str | None, agent: str | None = None) -> Json:
     label = f"~{'' if m and m.group(1) == user else m.group(1) if m else ''}/{m.group(2)}" if m else home
     return {"user": user, "kind": kind, "label": label}
 
+AUTOMATIC = "probe (automated)"   # the tenant relic-scan gives the sessions of an automatic check
+
 
 class Relic5:
     _resolved: str | None   # how show() placed an old relic3 id, set by _parse_id
@@ -592,7 +594,7 @@ class Relic5:
     def sessions(self, repo: str | None = None, since: str | None = None, until: str | None = None, limit: int | None = None,
                  via: str | None = None, chat: str | None = None, from_user: str | None = None, by_repo: bool = False,
                  home: str | None = None, engine: str | None = None, machine: str | None = None,
-                 with_children: bool = False) -> Json:
+                 with_children: bool = False, automatic: bool = False) -> Json:
         meta = self._meta()
         if not meta:
             raise NotFound("no sessions on the hub: push relic-scan's meta/sessions.parquet")
@@ -620,6 +622,14 @@ class Relic5:
                 raise UsageError("home is not in the index yet: run relic5 index")
             where.append(f"sid IN (SELECT sid FROM read_parquet('{hp}') WHERE lower(home) LIKE ?)")
             params.append("%" + home.lower() + "%")
+        # nobody talks in an automatic check's sessions: left out unless asked for, by the tenant alone, and counted (#559)
+        hidden: Json = {"sessions": 0, "events": 0}
+        if not automatic:
+            h = self._rows(f"SELECT count(*) AS n, coalesce(sum(n_rows), 0)::BIGINT AS e FROM {meta} WHERE {' AND '.join(where)} AND cat = ?",
+                           params + [AUTOMATIC])[0]
+            hidden = {"sessions": h["n"], "events": int(h["e"])}
+            where.append("cat IS DISTINCT FROM ?")
+            params.append(AUTOMATIC)
         w = " AND ".join(where)
         total, events = self._rows(f"SELECT count(*) AS n, coalesce(sum(n_rows), 0) AS e FROM {meta} WHERE {w}", params)[0].values()
         # the same window and filters with subagents too: every session once, so "transcript events" is every .jsonl
@@ -639,7 +649,7 @@ class Relic5:
         sessions = [self._session_row(r) | ({"subagents": [self._session_row(k | {"name": names.get(k["sid"])}) | {"parent": k["parent_sid"]}
                                                           for k in kids.get(r["sid"], [])]} if with_children else {}) for r in rows]
         out: Json = {"total": total, "counted": "top-level sessions only (no parent_sid); subagents fold into children",
-                     "events": int(events), "sessions": sessions,
+                     "events": int(events), "sessions": sessions, "hidden": hidden,
                      "all": {"sessions": a["n"], "events": int(a["e"]), "subagents": a["sn"], "subagent_events": int(a["se"])}}
         if by_repo:   # the same window and filters, counted per repo; a session with no repo (Codex) counts by its tenant
             repos = self._rows(f"""SELECT coalesce(proj, '(no repo) ' || coalesce(cat, '?')) AS repo, count(*) AS sessions,
