@@ -137,6 +137,14 @@ private final class LineCutter: @unchecked Sendable {
     private func say(_ d: Data) { let s = String(decoding: d, as: UTF8.self); if !s.isEmpty { line(s) } }
 }
 
+/// The lines of an import between two looks at them, in their order and with their time.
+final class Inbox: @unchecked Sendable {
+    private var lines: [(String, Date)] = []
+    private let lock = NSLock()
+    func put(_ s: String) { let now = Date(); lock.withLock { lines.append((s, now)) } }
+    func all() -> [(String, Date)] { lock.withLock { defer { lines = [] }; return lines } }
+}
+
 /// What a program wrote: the first lines, where a step says that it failed, and the last ones.
 private final class Lines: @unchecked Sendable {
     private var first: [String] = [], last: [String] = []
