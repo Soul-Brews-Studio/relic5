@@ -92,6 +92,9 @@ def test_the_status_says_what_is_missing(tmp_path):
     told = [w for w in s["warnings"] if "take" in w]
     assert len(told) == 1 and told[0].startswith("machine m5: 2 file(s) are not here") and "9 such names" in told[0]
     assert s["versions"]["m6"]["one-name"]["files"] == 9    # no loss, so no warning: still to be read
+    for odd in ("nine", ["files", 9], {"differ": "many"}, {"differ": None}):    # a machine wrote it: what is no count is no warning, and no error
+        (tmp_path / "parts/m6/_versions.json").write_text(json.dumps({"machine": "m6", "at": "2026-12-26T10:00:00+0700", "one-name": odd}))
+        assert not [w for w in status(str(tmp_path))["warnings"] if "take" in w and "m6" in w]
 
 
 @pytest.fixture

@@ -143,10 +143,10 @@ def status(root: str, now: _datetime | None = None) -> Json:
         if m not in away and not m.endswith("-kept-import") and not rfs.isfile(os.path.join(p.dir, m, "meta", "sessions.parquet")):   # only its push brings it
             warnings.append(f"machine {m}: no meta/sessions.parquet (sessions and repo filters miss it)")
     for m, v in versions.items():   # counted by its push (relic5-push, "One name for two files"). Those that say the same are no loss: only under "versions"
-        one = v.get("one-name") or {}
-        if one.get("differ"):
+        one = v.get("one-name")   # a machine wrote it, so it may be anything
+        if isinstance(one, dict) and isinstance(one.get("differ"), int) and one["differ"] > 0:
             warnings.append(f"machine {m}: {one['differ']} file(s) are not here: this disk takes their names for those of others "
-                            f"(upper and lower case, accents; {one.get('files')} such names in all, docs/SELF-HOSTING.md)")
+                            f"(upper and lower case, accents; {one.get('files')!s:.12} such names in all, docs/SELF-HOSTING.md)")
     # an import is a one-off push, not a machine with a chain; a machine that is away cannot be updated now
     chained = {m: v for m, v in versions.items() if not m.endswith("-import") and m not in away}
     # relic5-push is compared by its behaviour version (push-format), not its git hash; an old push without the field
