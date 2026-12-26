@@ -5,8 +5,10 @@
 #   bin/relic5-backup              # hub = RELIC5_HUB_SSH or ~/.config/relic5/hub-ssh, into <backup volume>/white
 #   bin/relic5-backup -n           # dry run: say what would move
 #
-# Kept: parts (every machine's pushed history), vectors (hours of embedding to redo), resolve (relic3 links),
-# logs, attic, and the hub's token file. Not kept: index/ (rebuilt from parts by `relic5 index`) and app/ (git).
+# Kept: every folder of the hub's store but those that can be made again: index/ (from parts, by `relic5 index`), app/ (git) and
+# fetch/ (what bin/relic5-fetch keeps as its way back). So a folder that comes later is in from its first day (#501: the list was
+# written by hand, and artifacts, readings, recaps and archive were in no snapshot). And the hub's own settings with its tokens:
+# ~/.config/relic5 as config/, a ~/.config/relic5-hub beside it as config-hub/.
 # Each run is one JobEvent "backup" in the hub's logs/jobs.jsonl (start, then done with the snapshot's size or error),
 # which relic_status shows as "last backup" and warns about after 36 h. The hub's row counts at backup time are
 # saved beside the data (hub-status.json), for bin/relic5-restore-test to compare against.
@@ -18,7 +20,6 @@ URLFILE="${RELIC5_HUB_URL_FILE:-$HOME/.config/relic5/hub-url}"
 # a case-sensitive place on this machine (bin/relic5-backup-volume: the hub has folders that differ only by case)
 DEST="${RELIC5_BACKUP_DIR:-$("$(dirname "$0")/relic5-backup-volume")/white}" || { echo "no backup volume" >&2; exit 1; }
 KEEP="${RELIC5_BACKUP_KEEP:-14}"            # newest snapshots kept; older ones are removed after a good run
-PARTS="${RELIC5_BACKUP_PARTS:-parts vectors resolve logs attic}"
 STATUS_URL="${RELIC5_BACKUP_STATUS_URL:-${RELIC5_HUB_URL:-$( [ -s "$URLFILE" ] && head -1 "$URLFILE" | tr -d ' \n')}/api/status}"
 GET=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/relic5-hub-get   # asks with this machine's token
 [ -x "$GET" ] || GET=$(command -v relic5-hub-get) || { echo "relic5-backup: relic5-hub-get is missing: put it beside this script (both are in relic5's bin/)" >&2; exit 2; }
@@ -28,13 +29,15 @@ DRY=""
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
 
 home=$($SSH "$HUB" 'printf %s "$HOME"') || { echo "cannot reach $HUB" >&2; exit 1; }
+PARTS="${RELIC5_BACKUP_PARTS:-$($SSH "$HUB" "cd '$home/relic5' && ls -d */" | sed 's:/$::' | grep -vxE 'index|app|fetch')}"
+[ -n "$PARTS" ] || { echo "no store at $HUB:$home/relic5, or nothing in it" >&2; exit 1; }
 mkdir -p "$DEST" && chmod 700 "$DEST"
 NAME=$(date -u +%Y%m%d-%H%M%S)
 SNAP="$DEST/$NAME"
 PREV=$(ls -1d "$DEST"/2*/ 2>/dev/null | sed 's:/$::' | tail -1)
 
 JOB="backup-$(hostname -s)-$NAME-$$"
-jobev() {   # state, extra JSON fields (no leading comma)
+jobev() {   # state, message, extra JSON fields (no leading comma). No ' in a message: the line goes to the hub's shell between two
   [ -n "$DRY" ] && return 0
   line=$(printf '{"job": "%s", "verb": "backup", "state": "%s", "at": "%s", "pid": %s, "host": "%s", "message": "%s"%s}' \
     "$JOB" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$(hostname -s)" "$2" "${3:+, $3}")
@@ -64,11 +67,30 @@ for p in $PARTS; do
   [ $r -eq 0 ] || [ $r -eq 24 ] || { echo "$out" >&2; rc=1; continue; }
   s=$(printf '%s\n' "$out" | sed -n -E 's/^Total bytes received: ([0-9,]+).*/\1/p' | tr -d ',')
   sent=$((sent + ${s:-0}))
-  printf 'kept %-8s received=%s\n' "$p" "${s:-0}"
+  printf 'kept %-10s received=%s\n' "$p" "${s:-0}"
 done
-# The token file (name + token lines, 0600): restoring the hub without it locks every client out.
-mkdir -p "$SNAP.partial/config"
-"$RSYNC" -a $DRY "$HUB:$home/.config/relic5/" "$SNAP.partial/config/" >/dev/null 2>&1 || { echo "no token file copied" >&2; rc=1; }
+# The settings, and with them the sign-in files (0600): a hub put back without its tokens locks every client out.
+for c in relic5 $($SSH "$HUB" "cd '$home/.config' && ls -d */" | sed -n 's:^\(relic5-.*\)/$:\1:p'); do
+  mkdir -p "$SNAP.partial/config${c#relic5}"
+  "$RSYNC" -a $DRY "$HUB:$home/.config/$c/" "$SNAP.partial/config${c#relic5}/" >/dev/null 2>&1 || { echo "no copy of ~/.config/$c" >&2; rc=1; }
+  printf 'kept %-10s from ~/.config/%s\n' "config${c#relic5}" "$c"
+done
+# Are the hub's own tokens among them? Then the one this machine comes in with is: tokens.json holds its sha256, the older `tokens` itself.
+tok=$("$GET" --header "$STATUS_URL"); tok=${tok#"Authorization: Bearer "}
+sum=$(printf %s "$tok" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-64)
+but=""
+[ -n "$DRY" ] || case "$(cat "$SNAP.partial"/config*/tokens.json "$SNAP.partial"/config*/tokens 2>/dev/null)" in
+  *"$sum"*|*" $tok"*) ;;   # a machine that sends none is content with any tokens file
+  *) if [ -z "$tok" ]; then echo "no tokens file on $HUB: right for a hub that asks nobody for one" >&2; else
+       but=", WITHOUT the tokens of the hub"
+       echo "WITHOUT the tokens of the hub: the one this machine sends is in no tokens file of ~/.config/relic5* on $HUB. A hub put back from this snapshot lets nobody in" >&2
+     fi;;
+esac
+# A hub may run in an account of its own on this very machine (#500): then a disk that dies takes the hub and this snapshot
+if [ "$($SSH "$HUB" 'hostname')" = "$(hostname)" ]; then
+  but="$but, ON THE MACHINE OF THE HUB"
+  echo "ON THE MACHINE OF THE HUB: when that disk dies, both are gone. Make a snapshot on another machine as well" >&2
+fi
 # Privacy by the directories (700), not by file modes: a changed mode would defeat --link-dest (every file copied).
 chmod 700 "$SNAP.partial"
 # What the hub counted when this was taken: the restore test rebuilds from the snapshot and must match these.
@@ -90,7 +112,7 @@ ls -1d "$DEST"/2*[0-9] 2>/dev/null | sort -r | awk -v k="$KEEP" 'NR > k' | while
   case "$old" in "$DEST"/2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]) rm -rf "$old";; esac
 done
 secs=$(( $(date +%s) - t0 ))
-jobev done "snapshot $NAME: $((size / 1024)) MB, $((sent / 1048576)) MB new, all snapshots $((total / 1024)) MB, ${secs}s" \
+jobev done "snapshot $NAME: $((size / 1024)) MB, $((sent / 1048576)) MB new, all snapshots $((total / 1024)) MB, ${secs}s$but" \
   "\"rc\": 0, \"done\": $((size * 1024)), \"unit\": \"bytes\""
-printf '%s relic5 backup %s -> %s rc=0 size=%sMB new=%sMB all=%sMB %ss\n' "$(date '+%F %T')" "$HUB" "$SNAP" \
-  "$((size / 1024))" "$((sent / 1048576))" "$((total / 1024))" "$secs"
+printf '%s relic5 backup %s -> %s rc=0 size=%sMB new=%sMB all=%sMB %ss%s\n' "$(date '+%F %T')" "$HUB" "$SNAP" \
+  "$((size / 1024))" "$((sent / 1048576))" "$((total / 1024))" "$secs" "$but"
