@@ -10,13 +10,14 @@
 #
 #   RELIC5_BACKUP_IMAGE  the image (default ~/relic5-backup.sparsebundle, created on first use, grows as needed)
 #   RELIC5_BACKUP_MOUNT  where it is attached (default ~/relic5-backup-cs)
+#   RELIC5_BACKUP_SIZE   how large it may grow, for a new one (default 300g)
 set -u
 if [ "$(uname)" != Darwin ]; then echo "$HOME/relic5-backup"; exit 0; fi
 IMG="${RELIC5_BACKUP_IMAGE:-$HOME/relic5-backup.sparsebundle}"
 MNT="${RELIC5_BACKUP_MOUNT:-$HOME/relic5-backup-cs}"
 if ! mount | grep -q " on $MNT ("; then
   if [ ! -d "$IMG" ]; then
-    hdiutil create -quiet -size 300g -type SPARSEBUNDLE -fs "Case-sensitive APFS" -volname relic5-backup "$IMG" >&2 || exit 1
+    hdiutil create -quiet -size "${RELIC5_BACKUP_SIZE:-300g}" -type SPARSEBUNDLE -fs "Case-sensitive APFS" -volname relic5-backup "$IMG" >&2 || exit 1
   fi
   mkdir -p "$MNT"
   hdiutil attach -quiet -nobrowse -owners on -mountpoint "$MNT" "$IMG" >&2 || exit 1

@@ -501,3 +501,46 @@ def test_over_ssh(two, tmp_path, shell):
     assert pq.read_table(hub / "parts/mba/text/2026-11.parquet").num_rows == 3
     assert pq.read_table(hub / "parts/white/text/2026-10.parquet").num_rows == 2
     assert lines(hub)[0]["fetched_from"] == "me@old-hub"
+
+
+# Two names that are one to a Mac's disk (#469). The tests run on Linux too, whose disk tells them apart: there both files come
+
+def test_how_apfs_compares_names():
+    fold = lambda s: F.unicodedata.normalize("NFD", F.unicodedata.normalize("NFD", s).casefold())
+    assert F.one_name(["o/Dust", "O/dust", "o/dusts", "caf\u00e9", "cafe\u0301"], fold) == [["O/dust", "o/Dust"], ["cafe\u0301", "caf\u00e9"]]
+
+
+@pytest.fixture
+def pairs(two):
+    """The other store with a pair, when this disk can hold one, and a file that has only its folder in common with it."""
+    hub, old, env = two
+    top = old / "parts/mba/git/h.example"
+    for name, text, at in (("Org/[a] b.log", "old", 1_760_000_000), ("org/[a] b.log", "newer", 1_760_000_100), ("Org/one.log", "1", 1_760_000_000)):
+        (top / name).parent.mkdir(parents=True, exist_ok=True)
+        (top / name).write_text(text)
+        os.utime(top / name, (at, at))
+    return hub, old, env, top
+
+
+def test_of_a_pair_the_newest_comes_and_only_once(pairs):
+    hub, old, env, top = pairs
+    apart = len(list(top.iterdir())) == 2
+    assert fetch(env, old, "mba").returncode == 0
+    git = hub / "parts/mba/git/h.example"
+    assert (git / "org/[a] b.log").read_text() == "newer" and (git / "Org/one.log").read_text() == "1"
+    assert not apart or (git / "Org/[a] b.log").read_text() == "old"
+    r = fetch(env, "-n", old, "mba")
+    assert "would come 0 files" in r.stdout, r.stdout + r.stderr
+
+
+def test_which_of_a_pair_stays_there(pairs, tmp_path, monkeypatch):
+    """The choice itself, as if this hub's disk took the two for one."""
+    hub, old, env, top = pairs
+    if len(list(top.iterdir())) != 2:
+        pytest.skip("this disk cannot hold a pair")
+    monkeypatch.setattr(F, "folding", lambda root: str.casefold)
+    f = F.Fetch(str(hub), F.Source(str(old)), "mba", False)
+    f.run()
+    git = hub / "parts/mba/git/h.example"
+    assert (git / "org/[a] b.log").read_text() == "newer" and (git / "Org/one.log").read_text() == "1"
+    assert not (git / "Org/[a] b.log").exists()
