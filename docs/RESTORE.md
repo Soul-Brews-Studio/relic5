@@ -24,6 +24,9 @@ later is in from its first day. Until 26 December 2026 the list was written by h
 A hub restored without its tokens locks every client out. So the backup looks whether the token it came in with is in what it copied.
 If not, it says `WITHOUT the tokens of the hub`, on the terminal and in the job that `relic_status` shows.
 
+Run it on another machine than the hub's, or one disk takes both with it. When the hub has an account of its own on this machine
+(docs/SELF-HOSTING.md), a snapshot made here says `ON THE MACHINE OF THE HUB`.
+
 Snapshots are `~/relic5-backup/white/<UTC yyyymmdd-hhmmss>/` on m5, `latest` points at the newest. Each one
 hardlinks the files that did not change since the previous one, so a snapshot costs only what changed. The newest 14
 are kept (`RELIC5_BACKUP_KEEP`). The directories are 700.

@@ -16,6 +16,11 @@ cd "$HOME" && exec sh -c "$*"
 """
 
 
+HOSTNAME = """#!/bin/sh
+[ "$HOME" = "$FAKE_HUB_HOME" ] && [ -z "$SAME_MACHINE" ] && echo hub-box || exec /bin/hostname "$@"
+"""
+
+
 @pytest.fixture
 def env(tmp_path):
     hub, fb, dest = tmp_path / "hubhome", tmp_path / "fakebin", tmp_path / "backup"
@@ -28,8 +33,8 @@ def env(tmp_path):
     st = tmp_path / "status.json"
     st.write_text(json.dumps({"rows": {"text": 1}}))
     fb.mkdir()
-    (fb / "ssh").write_text(FAKE_SSH)
-    (fb / "ssh").chmod(0o755)
+    (fb / "ssh").write_text(FAKE_SSH), (fb / "hostname").write_text(HOSTNAME)
+    (fb / "ssh").chmod(0o755), (fb / "hostname").chmod(0o755)
     e = dict(os.environ, PATH=f"{fb}:{os.environ['PATH']}", FAKE_HUB_HOME=str(hub), RELIC5_HUB_SSH="hub",
              RELIC5_BACKUP_DIR=str(dest), RELIC5_BACKUP_STATUS_URL=f"file://{st}", RELIC5_BACKUP_KEEP="2")
     return hub, dest, e
@@ -107,6 +112,16 @@ def test_a_snapshot_without_the_hubs_tokens_says_so(env, tmp_path, where, tokens
     assert r.returncode == 0 and (dest / "latest/hub-status.json").exists(), r.stderr   # the data is good either way
     for said in (r.stdout, r.stderr, job):
         assert ("WITHOUT the tokens of the hub" in said) is not held and "sesame" not in said, said
+
+
+def test_a_snapshot_on_the_machine_of_the_hub_says_so(env):
+    """A hub in an account of its own on this machine (#500): one disk holds both."""
+    hub, _, e = env
+    for same in ("", "1"):
+        r = backup(dict(e, SAME_MACHINE=same))
+        assert r.returncode == 0, r.stderr
+        for said in (r.stdout, r.stderr, (hub / "relic5/logs/jobs.jsonl").read_text()):
+            assert ("ON THE MACHINE OF THE HUB" in said) is bool(same), said
 
 
 def test_a_hub_that_asks_nobody_for_a_token_has_none_to_keep(env):
