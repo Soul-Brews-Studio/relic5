@@ -163,6 +163,10 @@ how many sessions and rows stayed here, `relic5 status` too (`versions.<machine>
 what it has of them. That question has the ids, those of the sessions under them and of their forks, the keys (hashes) of the
 messages, and the stretches of time of the readings. The hub keeps no list.
 The first push with a list takes some minutes longer: it looks for secrets in every month it had to write again.
+Later ones read the whole open month too, because its file is a new one after every import, but the check for keys tests only
+the texts that did not pass it before: `.secrets-clean/` beside the parts has a hash of each that did, made with the rules in
+force. A row that changed, another rule or a damaged file there means that the text is tested again. The skip list takes nothing
+over: a new fork or subagent can change whose an old row is.
 
 **What the hub has already stays there.** A month is one file, and the push replaces it by one without these rows (the index
 run after it says `parts re-cut under an unchanged seal`). Before that the hub puts the rows it has of them into a folder of

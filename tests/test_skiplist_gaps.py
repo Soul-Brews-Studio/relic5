@@ -414,6 +414,19 @@ def test_a_row_without_a_time_stops_nothing(world):
     assert r.returncode == 0 and nothing_of_it(hub) == [] and texts(hub / "relic5/parts/m5/text/undated.parquet") == ["undated"], r.stderr
 
 
+def test_a_message_without_a_time_that_a_fork_has_too_stays(world):
+    """The parts are asked by the time first (#522), and "no time" is one as well."""
+    e, src, scan, hub = world
+    parts(src, more=[{**row(f"{WORD} undated", s, D + "10:00:00.000Z"), "ts": None, "ts_th": None} for s in (MAIN, FORK)]
+          + [{**row("undated, the fork's own", FORK, D + "10:00:00.000Z"), "ts": None, "ts_th": None}])
+    scanned_as_cut(src, scan)
+    listed(e)
+    r = push(e)
+    assert r.returncode == 0, r.stderr
+    there = texts(hub / "relic5/parts/m5/text/2026-10.parquet")
+    assert not [t for t in there if WORD in t] and "the fork went on alone" in there
+
+
 def test_parts_of_another_extractor(world):
     """docs/PARTS.md: key may be null, and src_path need not be there."""
     e, src, _, hub = world
