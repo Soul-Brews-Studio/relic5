@@ -95,7 +95,7 @@ test("one thing is counted once", () => {
   const s = hub({ mba: m({ state: "mismatch", sync: line }, 0) }, { warnings, backup: { at: ago(2), bytes: 1, message: null, age_s: 2 * DAY, host: "m5" } });
   s.store.disk = { total: 228e9, used: 199e9, free: 29e9, free_pct: 11.9 };
   expect(page(s)).toContain("3 things need you: mba, Backup, Disk on m6.");
-  expect(page(s)).toContain("1 note<");               // the recap: nobody has to act on it
+  expect(page(s)).toContain("3 warnings<");           // the two that are late, and the recap that nobody has to act on
   expect(untold(warnings, [])).toEqual(warnings);   // no check says it: the hub's warning stands
   // an old backup is one thing, one that failed or a month without its backup's recap is another
   const others = ["last backup failed at 2026-12-23T01:00:00Z: no space left", "config: 1 file(s) refused as key-shaped, not indexed: x@m5:backup.sh"];
@@ -168,31 +168,45 @@ test("the shell says what Home says", async () => {
   } finally { g.fetch = real; }
 });
 
-test("only what failed floats over the page; what the hub noticed is a note (#476)", () => {
+test("warnings are counted in their colour on every page and open by a click; only what failed opens by itself (#476, #495)", () => {
   const load = (n: number) => `load: ${n} over 15 min on 12 cpus`;
   const s = (warnings: string[], f: MachineFresh = m({ state: "ok" }, 0)) => hub({ m5: f }, { warnings });
-  const card = (x: Status) => renderToStaticMarkup(<Incidents items={openItems(x, [], null)} open={() => {}} />);
-  // five notes stood on every page as "5 open incidents, needs a look"
+  const corner = (x: Status, hidden = false) => renderToStaticMarkup(<Incidents items={openItems(x, [], null)} open={() => {}} hidden={hidden} />);
+  // five notes stood on every page as "5 open incidents, needs a look", and then as a grey word on Home alone
   const noted = s([load(11.2), "month recap missing for 2026-11 (bin/relic5-month-recap 2026-11)"]);
-  expect(openItems(noted, [], null).length).toBe(2);
-  expect(card(noted)).toBe("");
+  const shut = corner(noted);
+  expect(shut).toContain("2 warnings");
+  expect(shut).toContain("text-warning");
+  expect(shut).toContain('aria-expanded="false"');
+  expect(shut).not.toMatch(/load:|<aside/);           // closed: its text covers nothing
+  expect(corner(noted, true)).toBe("");               // the Incidents page has the whole list
+  expect(corner(s([]))).toBe("");
+  // nobody has to act on them, so the shell stays green and Home's sentence does not count them
   expect(shell(noted)).toEqual({ state: "ok", short: "All in", long: "Every machine is in." });
   const home = page(noted);
-  expect(home).toContain("2 notes");
+  expect(home).toMatch(/text-warning[^>]*>2 warnings</);
   expect(home).not.toContain("need you");
   const list = renderToStaticMarkup(<IncidentsView items={openItems(noted, [], null)} s={noted} />);
-  expect(list).toContain("Notes · 2");
-  expect(list).not.toContain("Needs a look");
-  // a failure floats, alone, and the shell counts it
+  expect(list).toContain("Warnings · 2");
+  expect(list.match(/bg-warning/g)!.length).toBe(2);
+  // a failure opens the card with itself alone; the warnings wait behind their number, there too
   const line = stamp(5), bad = s([load(11.2)], m({ state: "mismatch", sync: `${line} SYNC MISMATCH  m5: text|2  hub: text|1` }, 5));
-  expect(card(bad)).toContain("1 thing failed");
-  expect(card(bad)).not.toContain("load:");
+  const by = corner(bad);
+  expect(by).toContain("<aside");
+  expect(by).toContain("1 thing failed");
+  expect(by).toContain("1 warning<");
+  expect(by).not.toContain("load:");
   expect(shell(bad).short).toBe("1 needs you");
-  // folded, it stays folded when the load is another one: it opened again at every change
+  // closed, it stays closed when the load is another one: it opened again at every change
   const before = g.localStorage;   // of this file or of another one that ran first
   g.localStorage = { getItem: (k: string) => k === "relic5-incidents" ? "m-m5" : null, setItem: () => {} };
   try {
-    for (const n of [11.2, 9.8]) expect(card(s([load(n)], bad.freshness.machines.m5))).toContain("1 failed");
+    for (const n of [11.2, 9.8]) {
+      const again = corner(s([load(n)], bad.freshness.machines.m5));
+      expect(again).toContain("1 failed");
+      expect(again).toContain("1 warning<");
+      expect(again).not.toContain("<aside");
+    }
   } finally { g.localStorage = before; }
 });
 

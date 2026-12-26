@@ -91,6 +91,14 @@ final class WordsTests: XCTestCase {
         XCTAssertNil(WebAddress.served(Data("no json".utf8), hubPort: 8795))
     }
 
+    func testTheHubIsCalledByItsName() {
+        let here = URL(string: "http://127.0.0.1:8795"), name = URL(string: "https://reef.example.ts.net:8796"), other = URL(string: "https://atoll.example:8796")
+        XCTAssertEqual(WebAddress.shown(here, web: name), "https://reef.example.ts.net:8796")   // on the hub itself the app asks 127.0.0.1 (#495)
+        XCTAssertEqual(WebAddress.shown(here, web: nil), "http://127.0.0.1:8795")               // no tailscale there: that is all there is
+        XCTAssertEqual(WebAddress.shown(other, web: name), "https://atoll.example:8796")
+        XCTAssertEqual(WebAddress.shown(nil, web: nil), "")
+    }
+
     func testAPageAndThePageSignedIn() throws {
         let web = URL(string: "https://reef.example:8796/")!, search = WebAddress.search("C++ & #1 ก")
         XCTAssertEqual(search, "/#tab=search&q=C%2B%2B%20%26%20%231%20%E0%B8%81")

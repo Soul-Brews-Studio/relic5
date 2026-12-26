@@ -4,7 +4,7 @@ import { usePoll } from "../api";
 import { ago, bkk, bytes, clock, compact, num, secs, sum, copyText } from "../format";
 import { Badge, HealthCard, levelText, levelWord, type Level } from "../components/HealthCard";
 import { Arrow, Disk, Lock, Machine, Pulse, Search, Shield, Vector } from "../components/Icons";
-import type { Incident } from "../components/Incidents";
+import { warnings, type Incident } from "../components/Incidents";
 import { allIn, apart, lastCheck, machineAge, machineLevel, machineNames, syncText } from "../components/sync";
 import { QueueCard } from "../components/Queue";
 import { Resources } from "../components/Resources";
@@ -344,7 +344,7 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
   if (!s) return <p className="py-16 text-lg text-muted">{error ?? "Reading the hub…"}</p>;
 
   const list = checks(s, log.data ?? []).sort((a, b) => rank[a.level] - rank[b.level]);
-  const todo = items.filter(i => !i.note), open = todo.length, notes = items.length - open;   // what is open: the list of every page
+  const todo = items.filter(i => !i.note), open = todo.length, warn = items.filter(i => i.level !== "failed").length;   // what is open: the list of every page
   const named = todo.filter(i => !i.key.startsWith("w:")).map(i => i.title).join(", ");
   const level: Level = todo.some(i => i.level === "failed") ? "failed" : open ? "warning" : s.copy ? "unknown" : "ok";
   const text = s.rows.text ?? 0, indexed = s.watermarks.index.rows ?? 0, vectors = sum(s.watermarks.vectors.tables);
@@ -370,7 +370,7 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
           <span className="absolute top-1 -left-[60px] hidden min-[1900px]:block"><Badge level={level} /></span>
           <h1 className={cx("m-0 max-w-[30ch] text-xl leading-[1.12] font-extrabold tracking-[-0.02em] text-balance lg:text-[40px]", open ? levelText(level) : "text-text")}>{verdict}</h1>
           <p className="m-0 mt-3 text-base text-muted">{levelWord(level)} · read {clock(at)} · {s.months.list.filter(m => m.sealed && m.rows.text > 0).length} sealed months, {s.months.open ?? "no"} open
-            {notes > 0 && <> · <a href="#tab=incidents" className="font-semibold text-soft underline decoration-line-strong underline-offset-4 hover:text-text">{notes} {notes === 1 ? "note" : "notes"}</a></>}</p>
+            {warn > 0 && <> · <a href="#tab=incidents" className="font-semibold text-warning underline decoration-line-strong underline-offset-4 hover:text-text">{warnings(warn)}</a></>}</p>
           {/* where each machine stands, without scrolling (Panel A) */}
           <div className="mt-5 flex flex-wrap gap-2">
             {chips.map(c => (
@@ -397,8 +397,8 @@ export function GlancePage({ s, items, error, at, openHub, search }: { s: Status
             note={s.backup?.at ? "old · restore-tested on m5" : "no snapshot yet"} />
         </section>
 
-        {/* what was asked, under the four numbers (Nat, 2026-10-25: "ask under stats"); what failed floats in a card on
-            every page (components/Incidents.tsx) */}
+        {/* what was asked, under the four numbers (Nat, 2026-10-25: "ask under stats"); what is open is counted in the
+            corner of every page (components/Incidents.tsx) */}
         <Asked goAsked={() => { location.hash = "tab=queries"; }} />
         <Searched q={asked.data} search={search} />
 

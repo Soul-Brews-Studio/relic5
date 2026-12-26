@@ -89,7 +89,6 @@ final class Model {
     func refresh(now: Date = Date()) async {
         var next = scene
         next.machine = client.files.machine()
-        next.address = client.files.url?.absoluteString ?? ""
         do {
             let s = try await ask()
             (failures, failingSince) = (0, nil)
@@ -117,7 +116,9 @@ final class Model {
         await extras(now: now)
     }
 
-    private func show(_ next: Scene) {
+    private func show(_ new: Scene) {
+        var next = new
+        next.address = WebAddress.shown(client.files.url, web: webOf == client.files.url ? web : nil)   // the name may come after the hub's answer
         if next != scene { scene = next }
         onChange()
     }
