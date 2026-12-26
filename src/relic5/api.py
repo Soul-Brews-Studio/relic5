@@ -14,7 +14,7 @@ Parts arrive over ssh (bin/relic5-push), never over HTTP. The routes that write 
 (Connect), artifacts, saved searches (trace.py), and the machines that can be called to import (machinelinks.py); a POST
 that changes settings or calls a machine needs X-Relic5-Request: 1.
 """
-import functools, hmac, json, os, threading, time
+import contextlib, functools, hmac, json, os, threading, time
 from urllib.parse import parse_qs, urlparse
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
@@ -31,6 +31,7 @@ from .types_ import JobEvent, Json
 from . import store as rfs
 from . import swr
 from . import oauth
+from . import pulse
 from . import discord
 from . import seen
 from . import passkeys as passkeys_mod
@@ -574,14 +575,20 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         seen.touch(d, *where(request), path)
         t0 = time.perf_counter()
         perf.ROUTE.set(request.url.path)   # the queries this request runs are filed under it (perf.query)
-        resp = await call_next(request)
+        with pulse.question(d) if request.method == "GET" and path in pulse.ROUTES else contextlib.nullcontext():
+            resp = await call_next(request)
         # a machine's question is held on purpose (machinelinks.py): no slow route, and no line in the log for each one. A refused one has its line
-        quiet = path == "/api/perf" or path == "/api/link" and resp.status_code == 200
+        quiet = path in ("/api/perf", "/api/pulse") or path == "/api/link" and resp.status_code == 200
         if path.startswith(("/api/", "/mcp")) and not quiet:
             route = request.scope.get("route")
             perf.record(request.method, request.url.path, getattr(route, "path", None), resp.status_code,
                         (time.perf_counter() - t0) * 1000, int(resp.headers.get("content-length") or 0) or None, d, request.url.query)
         return resp
+
+    @app.get("/api/pulse", response_model=None)
+    async def pulse_route(after: int | None = None, wait: float = 0) -> Json:
+        """That somebody asks something, and never what (pulse.py)."""
+        return await pulse.after(after, wait)
 
     @app.get("/api/perf", response_model=None)
     def perf_route(minutes: int = 60, route: str = "") -> Json:
@@ -1161,10 +1168,11 @@ def make_app(root: str, tokens: "Tokens | dict[str, str]", doors: "Doors | None"
         door, client = request.state.door, client_of(request, "mcp")
         call: mcp.ToolCall = lambda r_, n, a, d: logged(r_, n, a, d, client)
         out: list[Json] | Json | None
-        if isinstance(msg, list):
-            out = [r for r in (mcp.handle(relic, m, door, call) for m in msg) if r is not None]
-        else:
-            out = mcp.handle(relic, msg, door, call)
+        with pulse.question(door) if pulse.asks(msg) else contextlib.nullcontext():
+            if isinstance(msg, list):
+                out = [r for r in (mcp.handle(relic, m, door, call) for m in msg) if r is not None]
+            else:
+                out = mcp.handle(relic, msg, door, call)
         if not out:
             return Response(status_code=202)   # notifications only: accepted, nothing to say
         return Response(dumps(out), media_type="application/json")

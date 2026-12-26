@@ -179,14 +179,16 @@ enum AmmiDrawing {
 enum MenuGlyph {
     enum Sign: Equatable { case plain, dot, asleep }
 
-    static func image(_ sign: Sign, points: CGFloat = 18) -> NSImage {
+    /// `glowing`: in the blue of its shell (orange is a warning's), which is seen on a light and on a dark menu bar. Without it the system colours the sign.
+    static func image(_ sign: Sign, points: CGFloat = 18, glowing: Bool = false) -> NSImage {
         let img = NSImage(size: NSSize(width: points, height: points), flipped: true) { _ in
             guard let c = NSGraphicsContext.current?.cgContext else { return false }
             c.scaleBy(x: points / 18, y: points / 18)
             draw(c, sign)
+            if glowing { c.setBlendMode(.sourceAtop); c.setFillColor(CGColor(red: 0.16, green: 0.56, blue: 0.96, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 18, height: 18)) }
             return true
         }
-        img.isTemplate = true
+        img.isTemplate = !glowing
         return img
     }
 

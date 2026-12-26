@@ -10,7 +10,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var popup = PopupController(model: model)
     private lazy var hotkey = HotKey { [weak self] in self?.panel.toggle() }
     private var hotkeyFree = true
-    private var shown: (MenuGlyph.Sign, String)?
+    private var shown: (MenuGlyph.Sign, String, Bool)?
     private var popupEnd: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -34,7 +34,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onChange = { [weak self] in self?.changed() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.model.loop() }
+            Task { @MainActor in self?.model.loop(); self?.model.listen() }
         }
         hotkeyFree = hotkey.set(model.settings.hotkey)
         changed()
@@ -62,12 +62,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !words.isEmpty {} else if let w = s.work {
             if let share = w.share { words = "\(Int(share * 100))%" } else if let t = s.busySince.map({ Date().timeIntervalSince($0) }), t >= 60 { words = "\(Int(t / 60))m" }
         } else if s.needs.count > 1 { words = "\(s.needs.count)" }
-        if shown == nil || shown! != (sign, words) {
-            shown = (sign, words)
-            item.button?.image = MenuGlyph.image(sign)
+        let glowing = model.asked != nil && sign != .asleep
+        if shown == nil || shown! != (sign, words, glowing) {
+            if shown?.2 != glowing { breathe(glowing) }
+            shown = (sign, words, glowing)
+            item.button?.image = MenuGlyph.image(sign, glowing: glowing)
             item.button?.title = words
         }
-        let says = HeaderView.words(s, now: Date(), run: model.importing)
+        let says = HeaderView.words(s, now: Date(), run: model.importing, asked: model.asked)
         item.button?.toolTip = "Ammi: \(says.0) \(says.1)"
         item.button?.setAccessibilityLabel("Ammi, relic5. \(says.0)")
         popup.update()
@@ -80,6 +82,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         // the hub calls the others; there is nobody to call the hub
         link.set(model.settings.link && !s.isHub && s.status != nil)
+    }
+
+    /// The glow comes and goes softly, once a second. Somebody who asked the system for less motion gets the colour alone.
+    private func breathe(_ on: Bool) {
+        guard let b = item.button else { return }
+        b.wantsLayer = true
+        b.layer?.removeAnimation(forKey: "breathe")
+        guard on, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let a = CABasicAnimation(keyPath: "opacity")
+        (a.fromValue, a.toValue, a.duration, a.autoreverses, a.repeatCount) = (1, 0.45, 0.5, true, .infinity)
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        b.layer?.add(a, forKey: "breathe")
     }
 
     // MARK: the small menu
@@ -98,6 +112,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if model.scene.canCall { add("Sync all machines", #selector(syncAll), enabled: !model.task.isRunning) }
         m.addItem(.separator())
         add("Popup while the hub works", #selector(flipPopup), on: model.settings.popup)
+        add("Glow when the hub is asked", #selector(flipGlow), on: model.settings.glow)
         add(hotkeyFree ? "Open with ⌥⌘K from anywhere" : "Open with ⌥⌘K (the system does not allow it)", #selector(flipHotkey), on: model.settings.hotkey && hotkeyFree)
         if !model.scene.isHub { add("The hub may ask this Mac to import", #selector(flipLink), on: model.settings.link, tip: linkState) }
         add("Open at login", #selector(flipLogin), on: SMAppService.mainApp.status == .enabled)
@@ -124,6 +139,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func importHere() { model.importHere(); panel.open() }
     @objc private func syncAll() { model.syncAll() }
     @objc private func flipPopup() { model.settings.popup.toggle(); popup.update() }
+    @objc private func flipGlow() { model.settings.glow.toggle(); model.listen() }
     @objc private func flipHotkey() { model.settings.hotkey.toggle(); hotkeyFree = hotkey.set(model.settings.hotkey) }
     @objc private func flipLink() { model.settings.link.toggle(); changed() }
     @objc private func flipLogin() {
