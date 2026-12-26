@@ -1,5 +1,5 @@
 """The hub indexes by itself what a push brought (#443): when it does (decide), and that it does, against real stores."""
-import json, os, signal, subprocess, sys, time
+import json, os, signal, subprocess, sys, time, types
 
 import pytest
 
@@ -313,6 +313,12 @@ def test_after_a_second_server_on_the_same_store_the_first_one_is_the_loop_again
     assert Q.view(root, [], 0)["auto"] is True
 
 
+def own_sleep(monkeypatch, nap):
+    """autoindex alone sleeps by nap. A loop of the hub that an earlier test left in this process would take a nap that is
+    counted here, and the loop under test never ended (#510)."""
+    monkeypatch.setattr(A, "time", types.SimpleNamespace(**{**vars(time), "sleep": nap}))
+
+
 def test_a_run_that_breaks_off_keeps_its_reason_until_the_next_try(root, monkeypatch):
     class Stop(BaseException):
         pass
@@ -322,7 +328,7 @@ def test_a_run_that_breaks_off_keeps_its_reason_until_the_next_try(root, monkeyp
         naps.append(s)
         if len(naps) == 4:
             raise Stop
-    monkeypatch.setattr(A.time, "sleep", nap)
+    own_sleep(monkeypatch, nap)
     monkeypatch.setattr(A.tempfile, "TemporaryFile", lambda: (_ for _ in ()).throw(OSError("no space for a temp file")))
     with pytest.raises(Stop):
         a.loop()
@@ -360,7 +366,7 @@ def test_an_error_in_one_look_does_not_end_the_loop(root, monkeypatch):
             assert "the disk is away" in Q.read(root)["index"]["error"]
         if len(naps) == 3:
             raise Stop
-    monkeypatch.setattr(A.time, "sleep", nap)
+    own_sleep(monkeypatch, nap)
     real = a.parts.stale
     monkeypatch.setattr(a.parts, "stale", lambda: (_ for _ in ()).throw(bad.pop()) if bad else real())
     monkeypatch.setattr(a, "run", lambda stale: None)

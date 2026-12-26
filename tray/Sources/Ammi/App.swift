@@ -56,10 +56,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func changed() {
         let s = model.scene
-        let sign: MenuGlyph.Sign = s.mood == .down || s.mood == .signedOut ? .asleep : s.needs.isEmpty ? .plain : .dot
-        // one short number at most: how long it runs, or how many things wait
-        var words = ""
-        if let w = s.work {
+        let sign: MenuGlyph.Sign = s.mood == .down || s.mood == .signedOut ? .asleep : s.needs.isEmpty && model.importing?.hasFailed != true ? .plain : .dot
+        // one short number at most: how far it is, how long it runs, or how many things wait
+        var words = model.importWords ?? ""
+        if !words.isEmpty {} else if let w = s.work {
             if let share = w.share { words = "\(Int(share * 100))%" } else if let t = s.busySince.map({ Date().timeIntervalSince($0) }), t >= 60 { words = "\(Int(t / 60))m" }
         } else if s.needs.count > 1 { words = "\(s.needs.count)" }
         if shown == nil || shown! != (sign, words) {
@@ -67,7 +67,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.button?.image = MenuGlyph.image(sign)
             item.button?.title = words
         }
-        let says = HeaderView.words(s, now: Date())
+        let says = HeaderView.words(s, now: Date(), run: model.importing)
         item.button?.toolTip = "Ammi: \(says.0) \(says.1)"
         item.button?.setAccessibilityLabel("Ammi, relic5. \(says.0)")
         popup.update()
@@ -120,7 +120,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openWeb() { model.visit() }
-    @objc private func importHere() { model.importHere() }
+    /// The panel shows what it does.
+    @objc private func importHere() { model.importHere(); panel.open() }
     @objc private func syncAll() { model.syncAll() }
     @objc private func flipPopup() { model.settings.popup.toggle(); popup.update() }
     @objc private func flipHotkey() { model.settings.hotkey.toggle(); hotkeyFree = hotkey.set(model.settings.hotkey) }

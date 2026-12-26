@@ -48,11 +48,13 @@ struct PanelView: View {
                 ResultsView(model: model, now: now)
             } else {
                 if let w = model.scene.work { WorkCard(work: w, now: now) }
-                if model.task != .idle { TaskCard(state: model.task, now: now) { model.stopTask() } }
+                if let run = model.importing { ImportCard(model: model, run: run, now: now) }
+                if model.task != .idle, model.importing?.isRunning != true { TaskCard(state: model.task, now: now) { model.stopTask() } }
                 if !needs.isEmpty { NeedsCard(model: model, needs: needs) }
                 if let s = model.scene.status {
                     MachinesCard(model: model, status: s, now: now).opacity(model.scene.stale ? 0.45 : 1)
-                    if let a = model.scene.activity { ActivityCard(activity: a, status: s).opacity(model.scene.stale ? 0.45 : 1) }
+                    // while the steps of an import are open they are what somebody looks at, and the panel would be higher than a screen
+                    if let a = model.scene.activity, model.importing == nil || !model.showRun { ActivityCard(activity: a, status: s).opacity(model.scene.stale ? 0.45 : 1) }
                 }
                 FooterView(model: model)
             }
@@ -81,9 +83,10 @@ struct HeaderView: View {
     @State private var poked = false
 
     var body: some View {
-        let s = model.scene, words = Self.words(s, now: now)
+        let s = model.scene, run = Self.leads(model.importing, s), words = Self.words(s, now: now, run: model.importing)
         HStack(alignment: .center, spacing: 14) {
-            AmmiView(mood: s.mood, months: s.status?.months ?? 12, size: Size.mascot, work: s.work, happy: poked || (s.happyUntil.map { $0 > now } ?? false), gaze: gaze,
+            AmmiView(mood: run == nil ? s.mood : .working, months: s.status?.months ?? 12, size: Size.mascot,
+                     work: s.work ?? run.map { Work(title: "", since: $0.since, share: $0.share(now: now, last: model.lastTimes)) }, happy: poked || (s.happyUntil.map { $0 > now } ?? false), gaze: gaze,
                      visible: model.panelOpen, still: still)
                 .offset(y: poked ? -5 : 0)
                 .animation(.spring(duration: 0.3, bounce: 0.5), value: poked)
@@ -98,8 +101,13 @@ struct HeaderView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// An import of this Mac is what somebody wants to know about, as long as the hub has nothing to say that matters more.
+    static func leads(_ run: ImportRun?, _ s: Scene) -> ImportRun? { run?.isRunning == true && s.mood == .fine ? run : nil }
+
     /// One plain sentence, and one more that says why.
-    static func words(_ s: Scene, now: Date) -> (String, String) {
+    static func words(_ s: Scene, now: Date, run: ImportRun? = nil) -> (String, String) {
+        if let run = leads(run, s) { return (run.doing, "You can close this panel; it goes on.") }
+        if run?.hasFailed == true, s.mood == .fine { return ("This Mac is not in yet.", "Its import did not go through.") }
         switch s.mood {
         case .waiting: return ("Asking the hub…", s.address)
         case .down: return ("The hub does not answer.", [s.askedAt.map { "It did \(When.ago($0, now: now)). " } ?? "", s.problem].joined())
@@ -471,7 +479,8 @@ struct FooterView: View {
                     .accessibilityHint(model.showNotes ? "Hides them" : "Shows them")
                 }
                 Spacer()
-                if let v = s.status?.version { Text("relic5 \(v)").font(Type.small).foregroundStyle(Theme.faint).textSelection(.enabled) }
+                // with its name: there may be two hubs, and their pages look the same
+                if let h = s.status { Text(h.hub.isEmpty ? "relic5 \(h.version)" : "hub \(h.hub) · \(h.version)").font(Type.small).foregroundStyle(Theme.faint).textSelection(.enabled) }
             }
             if model.showNotes {
                 VStack(alignment: .leading, spacing: 8) {
