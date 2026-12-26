@@ -102,6 +102,18 @@ def test_context_with_the_hub_down(hub):
     assert py[:2] == rs[:2] == (0, "") and "hub unreachable" in py[2] and "hub unreachable" in rs[2]
 
 
+def test_what_to_do_without_the_hub(hub, tmp_path):
+    """#519: word for word the same advice, and none to start a second hub when this one runs elsewhere."""
+    f = tmp_path / "hub-url"
+    dead = hub | {"RELIC5_URL": "http://127.0.0.1:9", "RELIC5_ROOT": str(tmp_path / "no-store"), "RELIC5_HUB_URL_FILE": str(f), "RELIC5_HUB_SSH": ""}
+    f.write_text("https://new-hub.example:8796\n")
+    for env, here in ((dead, True), (dead | {"RELIC5_HUB_SSH": "another-account@localhost"}, False),
+                      (dead | {"RELIC5_HUB_SSH": "another-account@localhost", "RELIC5_HUB_URL_FILE": str(tmp_path / "none")}, False)):
+        py, rs = both(env, "status")
+        assert py[0] == rs[0] == 1 and py[2].splitlines()[1:] == rs[2].splitlines()[1:], env["RELIC5_HUB_SSH"]
+        assert ("start the hub here" in rs[2]) == here and ("Do not start another one" in rs[2]) != here
+
+
 def test_context_project_is_the_folders_repo(hub, tmp_path):
     """#352: --project '.', a subfolder or a worktree reaches the hub as the repo it is in, from both clients."""
     repo = tmp_path / "repo"

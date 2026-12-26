@@ -190,7 +190,7 @@ impl Fail {
     }
 }
 
-fn token_file() -> String {
+pub fn token_file() -> String {
     expand(&std::env::var("RELIC5_TOKEN_FILE").unwrap_or_else(|_| "~/.config/relic5/token".into()))
 }
 
@@ -392,9 +392,29 @@ pub fn has_store() -> bool {
     p.join("index/_search/current.json").is_file() || p.join("parts").is_dir()
 }
 
-/// The commands that fix "no hub" (fleet rule: every error prints the fixing command)
+/// Where the address in use comes from, when `hub-url` names another one: this session began before the hub moved
+fn outdated() -> Option<String> {
+    let used = std::env::var("RELIC5_URL").ok().filter(|u| !u.is_empty())?;
+    let now = default_url();
+    (!now.is_empty() && origin(&now) != origin(&used)).then_some(now)
+}
+
+/// The commands that fix "no hub" (fleet rule: every error prints the fixing command). A hub that runs on another machine, or in
+/// another account, is not started here: that would be a second one, and the two would answer different things (#519).
 pub fn fix_hint() -> String {
     let r = root();
+    if names_another(&url(), &this_machine(), &hostname()) || sent_away() {
+        let from = match outdated() {
+            Some(now) => format!("RELIC5_URL, and {} names another hub now:\n    {now}   (start this session again, or unset RELIC5_URL)", hub_url_file()),
+            None if std::env::var("RELIC5_URL").is_ok_and(|u| !u.is_empty()) => "RELIC5_URL".into(),
+            None => hub_url_file(),
+        };
+        return format!(
+            "  the hub does not run here: is its machine on, and in the tailnet? Do not start another one\n  \
+             the address comes from {from}\n  \
+             or read a store directly:  export RELIC5_LOCAL=1   (with --root DIR or RELIC5_ROOT if it is not {r})"
+        );
+    }
     format!(
         "  start the hub here:        relic5 serve --root {r}\n  \
          or read a store directly:  export RELIC5_LOCAL=1   (with --root DIR or RELIC5_ROOT if it is not {r})\n  \
