@@ -33,10 +33,12 @@ final class Model {
     var scene = Scene()
     var finder: Finder
     var task = Commands.State.idle           // what this Mac does because somebody clicked
-    var panelOpen = false { didSet { if panelOpen != oldValue { showNotes = false; loop() } } }
+    var importing: ImportRun?                // the import among it, as of a moment ago; how it ended stays until somebody closes it
+    var showRun = false                      // its steps and its words after the end: by a click, or because it failed
+    var panelOpen = false { didSet { if panelOpen != oldValue { showNotes = false; if panelOpen, let live { importing = live }; loop() } } }
     var popupOpen = false                    // the popup is on the screen: its picture may move
     var showNotes = false                    // the list below, by a click, for as long as this panel is open
-    var copied: String?                      // the need whose text was copied last
+    var copied: String?                      // the need whose text was copied last, or "import"
     var web: URL?
     var room: CGFloat = 1000                 // how high the panel may be on the screen where it opens
     let settings: Settings
@@ -58,8 +60,14 @@ final class Model {
     @ObservationIgnored private var recount = false                 // the count shown may be an old one, and the hub is making a new one
     @ObservationIgnored private var linksAt = Date.distantPast      // a hub without the route is asked again after ten minutes
     @ObservationIgnored private var webOf: URL?                     // the hub that `web` was found for
+    @ObservationIgnored private var live: ImportRun?                // the import that runs, up to its last line
+    @ObservationIgnored private var told: String?                   // what the menu bar says of it
+    @ObservationIgnored var lastTimes: [String: Double] = [:]       // how long each step of the last import took
 
-    init(client: HubClient = HubClient()) { (self.client, settings, finder) = (client, Settings(), Finder()) }
+    init(client: HubClient = HubClient()) {
+        (self.client, settings, finder) = (client, Settings(), Finder())
+        lastTimes = settings.importTimes
+    }
 
     /// Sample data: no loop, no hub.
     init(sample: Scene, finder: Finder? = nil) {
@@ -205,8 +213,45 @@ final class Model {
 
     // MARK: what a person can do
 
-    /// `relic5 import` on this Mac: scan, extract, push; the hub does the rest by itself.
-    func importHere() { run(["import"], "Reading and sending what is new on this Mac") }
+    /// `relic5 import` on this Mac: scan, extract, push; the hub does the rest by itself. It takes minutes, so the panel shows its steps
+    /// and its words, some times a second and only while somebody looks.
+    func importHere() {
+        guard !task.isRunning else { return }
+        let start = Date(), inbox = Inbox()
+        (live, showRun) = (ImportRun(since: start), true)
+        importing = live
+        task = .running("Importing this Mac", since: start)
+        onChange()
+        Task {
+            let listen = Task { while !Task.isCancelled { take(inbox.all()); try? await Task.sleep(for: .milliseconds(250)) } }
+            let end = await commands.run(["import"]) { inbox.put($0) }
+            listen.cancel()
+            take(inbox.all())
+            live?.finish(end, at: Date())
+            (importing, live) = (live, nil)
+            if case .done = end, let run = importing { (lastTimes, settings.importTimes) = (run.times, run.times) }
+            if case .failed = end { showRun = true } else { showRun = false }
+            (task, told) = (.idle, nil)
+            onChange()
+            loop()
+        }
+    }
+    private func take(_ lines: [(String, Date)]) {
+        guard live != nil else { return }
+        for (line, at) in lines { live?.hear(line, at: at) }
+        if panelOpen, !lines.isEmpty { importing = live }
+        if importWords != told { told = importWords; onChange() }
+    }
+    /// How far the import is, for the menu bar: "45%"; the first time, when nobody knows, "2m" as for the hub's own work.
+    var importWords: String? {
+        guard let live else { return nil }
+        if let share = live.share(now: Date(), last: lastTimes) { return "\(Int(share * 100))%" }
+        let t = Date().timeIntervalSince(live.since)
+        return t < 60 ? nil : "\(Int(t / 60))m"
+    }
+    func closeImport() { if importing?.isRunning == false { (importing, showRun) = (nil, false); onChange() } }
+    func copyRun() { if let r = importing { copy(r.output, as: "import") } }
+
     /// Call every machine that registered; where nobody can be called it is only this one.
     func syncAll() { scene.canCall ? run(["sync", "--all", "--json"], "Calling the machines") : importHere() }
     func sync(_ name: String) { name == scene.machine ? importHere() : run(["sync", name, "--json"], "Calling \(name)") }
@@ -232,11 +277,12 @@ final class Model {
         task = .running(said, since: since)
     }
 
-    func copyForAgent(_ n: Need) {
+    func copyForAgent(_ n: Need) { copy(n.ask, as: n.id) }
+    private func copy(_ text: String, as id: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(n.ask, forType: .string)
-        copied = n.id
-        Task { try? await Task.sleep(for: .seconds(2)); if copied == n.id { copied = nil } }
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = id
+        Task { try? await Task.sleep(for: .seconds(2)); if copied == id { copied = nil } }
     }
 
     // MARK: pages in the browser
@@ -330,6 +376,11 @@ final class Settings {
     var popup = Settings.on("popup") { didSet { Self.store.set(popup, forKey: "popup") } }
     var hotkey = Settings.on("hotkey") { didSet { Self.store.set(hotkey, forKey: "hotkey") } }
     var link = Settings.on("link") { didSet { Self.store.set(link, forKey: "link") } }
+    /// How long the steps of the last import took, and nothing else of it.
+    var importTimes: [String: Double] {
+        get { Self.store.dictionary(forKey: "import") as? [String: Double] ?? [:] }
+        set { Self.store.set(newValue, forKey: "import") }
+    }
     /// `defaults write studio.soulbrews.ammi web https://…` when the page has another address than the hub's own
     var web: URL? { Self.store.string(forKey: "web").flatMap(URL.init(string:)) }
 }

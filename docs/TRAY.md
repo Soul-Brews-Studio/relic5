@@ -1,6 +1,6 @@
 # Ammi: relic5 in the menu bar
 
-<img src="ammi/panel-linked.png" width="260" alt="The panel: how the hub is, the search, one row for each machine, the last 24 hours"> <img src="ammi/panel-search.png" width="260" alt="A search in the panel, the words that were found are marked"> <img src="ammi/popup.png" width="120" alt="The small helper that shows up while the hub works">
+<img src="ammi/panel-linked.png" width="260" alt="The panel: how the hub is, the search, one row for each machine, the last 24 hours"> <img src="ammi/panel-search.png" width="260" alt="A search in the panel, the words that were found are marked"> <img src="ammi/panel-import.png" width="260" alt="An import of this Mac: its steps, a bar with the time left, and what it prints"> <img src="ammi/popup.png" width="120" alt="The small helper that shows up while the hub works">
 
 A small Mac app (`tray/`). It says in one line how the hub is, finds anything from anywhere, and asks the machines for what
 is new. Ammi is the ammonite in the menu bar; its shell has one chamber for each month in the store.
@@ -24,6 +24,11 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   sends the rows; the index and the embeddings are made on the hub. A machine has a button when it stays in touch with the
   hub, which this app does by itself on every Mac that is not the hub (`relic5 link`, #473). Only the hub's own Mac may call,
   so elsewhere there is "Import this Mac" instead. **Stop** ends what the app started; a machine that was called goes on.
+- **An import of this Mac shows what it does:** reading, sorting and sending, each with what came of it and how long it took, a
+  bar with the time that is left (by the last import), and below them the lines that `relic5 import` prints, as in a terminal.
+  Scrolling up stays where you read, **Copy** takes all of it. The panel can be closed meanwhile; the sign in the menu bar says
+  how far it is. Afterwards one sentence is left ("82 new and 29 longer transcripts sent, in 2 min 18 s"), and a click shows
+  the steps again. Only a failure stays open by itself.
 - **While the hub works**, Ammi comes out in the corner and says what it is doing. A push, its index and the embeddings are
   one piece of work: it stays until all of it is done, and says how long that took. Clicks go through it to what is behind.
 - **Pages open signed in** (#475). The app asks the hub for a code with this Mac's token. The code works once, for two
@@ -42,8 +47,8 @@ you turn it on).
 - It does not keep the hub busy. Every 15 s it reads the end of the job log, a few milliseconds of work. The whole status,
   for which the hub reads its store, it asks for when a job began or ended, and every two minutes (every 15 s while the panel
   is open or something runs).
-- It keeps nothing: no cache, no cookies, no copy of a search. The token is read from its file for every question and sent
-  to that hub only, also when the hub answers with a redirect.
+- It keeps nothing but how long the steps of the last import took: no cache, no cookies, no copy of a search. The token is
+  read from its file for every question and sent to that hub only, also when the hub answers with a redirect.
 
 ## Another Mac
 
