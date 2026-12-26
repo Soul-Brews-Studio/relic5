@@ -39,6 +39,9 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   minute, never what was asked. The app keeps one request open for it (`GET /api/pulse`), which the hub answers when there is a
   question; it does not count what pages and Ammi ask by themselves. "Glow when the hub is asked" in the right-click menu turns it off
   ([picture](ammi/panel-asked.png)).
+- **When nobody is at the Mac** (#546): with "Import when nobody is at this Mac" in the right-click menu, it is imported after 3 minutes
+  without the mouse and the keyboard, and once an hour while that goes on. Not within 15 minutes of its last push, not in Low
+  Power Mode. It is off until somebody turns it on, and the skip lists hold as always ([IMPORT.md](IMPORT.md)).
 - **Pages open signed in** (#475). The app asks the hub for a code with this Mac's token. The code works once, for two
   minutes, and stands behind the `#` of the address, where no server or log sees it. The token itself is in no address and
   no page: the browser has it as a cookie that scripts cannot read, as after a sign-in by hand.
@@ -51,7 +54,8 @@ you turn it on).
 ## What it does not do
 
 - It never restarts, deploys, cleans up, or changes a token. For those it only writes the text for an agent.
-- Nothing is imported on a timer. An import starts when a person clicks, here or on the hub.
+- Nothing is imported on a timer. An import starts when a person clicks, here or on the hub, or when nobody is at the Mac and
+  somebody has turned that on.
 - It does not keep the hub busy. Every 15 s it reads the end of the job log, a few milliseconds of work. The whole status,
   for which the hub reads its store, it asks for when a job began or ended, and every two minutes (every 15 s while the panel
   is open or something runs).

@@ -53,6 +53,9 @@ final class Model {
     @ObservationIgnored var patience = Duration.seconds(8)          // so long the hub may be silent before that is news
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored private var watching: Task<Void, Never>?
+    @ObservationIgnored private var tried: Date?                    // the last import from here, however it ended
+    @ObservationIgnored var idle: () -> TimeInterval = Idle.seconds
     @ObservationIgnored var glow = Duration.seconds(2)              // so long one question is seen
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var failingSince: ContinuousClock.Instant?
@@ -85,6 +88,19 @@ final class Model {
         finder.client = client
         loop()
         listen()
+        watching = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30), tolerance: .seconds(10))
+                self?.importIfNobodyIsHere()
+            }
+        }
+    }
+
+    /// Nobody has touched this Mac for three minutes (#546): what it has is sent now, and the hub indexes it. Only when somebody turned it on.
+    func importIfNobodyIsHere(now: Date = Date()) {
+        guard settings.idle, !busy, !scene.stale, scene.status != nil, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              Idle.due(idle: idle(), last: [tried, scene.here?.pushedAt].compactMap { $0 }.max(), now: now) else { return }
+        importHere(quietly: true)
     }
 
     /// One request that the hub holds until somebody asks it something (#543). Questions are over in a moment: each is shown for two
@@ -249,10 +265,11 @@ final class Model {
 
     /// `relic5 import` on this Mac: scan, extract, push; the hub does the rest by itself. It takes minutes, so the panel shows its steps
     /// and its words, some times a second and only while somebody looks.
-    func importHere() {
+    func importHere(quietly: Bool = false) {
         guard !busy else { return }
+        tried = Date()
         let start = Date(), inbox = Inbox()
-        (live, showRun) = (ImportRun(since: start), true)
+        (live, showRun) = (ImportRun(since: start), !quietly)
         importing = live
         task = .running("Importing this Mac", since: start)
         onChange()
@@ -415,6 +432,8 @@ final class Settings {
     var popup = Settings.on("popup") { didSet { Self.store.set(popup, forKey: "popup") } }
     var hotkey = Settings.on("hotkey") { didSet { Self.store.set(hotkey, forKey: "hotkey") } }
     var glow = Settings.on("glow") { didSet { Self.store.set(glow, forKey: "glow") } }
+    /// Off until somebody turns it on: it sends sessions without a click.
+    var idle = Settings.store.bool(forKey: "idle") { didSet { Self.store.set(idle, forKey: "idle") } }
     var link = Settings.on("link") { didSet { Self.store.set(link, forKey: "link") } }
     /// How long the steps of the last import took, and nothing else of it.
     var importTimes: [String: Double] {

@@ -153,4 +153,48 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(Stub.asked.count, 1)
         XCTAssertNil(m.asked)
     }
+
+    // MARK: nobody is at this Mac (#546)
+
+    func testWhenAMacIsImportedByItself() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), m = 60.0
+        func due(_ idle: Double, _ last: Double?) -> Bool { Idle.due(idle: idle * m, last: last.map { now.addingTimeInterval(-$0 * m) }, now: now) }
+        XCTAssertFalse(due(2.9, nil), "somebody is there")
+        XCTAssertTrue(due(3, nil))
+        XCTAssertFalse(due(3, 14), "a push a moment ago, by a timer or by hand")
+        XCTAssertTrue(due(3, 15))
+        XCTAssertFalse(due(33, 30), "once for one absence")
+        XCTAssertFalse(due(62, 59))
+        XCTAssertTrue(due(63, 60), "and once an hour while it goes on")
+        XCTAssertGreaterThanOrEqual(Idle.seconds(), 0)
+    }
+
+    func testItAsksTheSwitchAndTheHubFirst() async throws {
+        let places = Commands.places, was = Settings().idle
+        Commands.places = ["/nowhere"]
+        defer { Commands.places = places }
+        let m = try model(hub())
+        m.idle = { 600 }
+        defer { m.settings.idle = was }
+        m.settings.idle = true
+        m.importIfNobodyIsHere()
+        XCTAssertFalse(m.busy, "the hub has not answered yet")
+        await m.refresh()
+        m.settings.idle = false
+        let later = Date().addingTimeInterval(400 * 86400)
+        m.importIfNobodyIsHere(now: later)
+        XCTAssertFalse(m.busy, "nobody turned it on")
+        m.settings.idle = true
+        m.idle = { 20 }
+        m.importIfNobodyIsHere(now: later)
+        XCTAssertFalse(m.busy, "somebody is there")
+        m.idle = { 600 }
+        try XCTSkipIf(ProcessInfo.processInfo.isLowPowerModeEnabled)
+        m.importIfNobodyIsHere(now: later)
+        XCTAssertTrue(m.busy)
+        XCTAssertFalse(m.showRun, "quietly")
+        try await until("over") { !m.busy }
+        m.importIfNobodyIsHere()
+        XCTAssertFalse(m.busy, "not again at once")
+    }
 }

@@ -114,6 +114,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Popup while the hub works", #selector(flipPopup), on: model.settings.popup)
         add("Glow when the hub is asked", #selector(flipGlow), on: model.settings.glow)
         add(hotkeyFree ? "Open with ⌥⌘K from anywhere" : "Open with ⌥⌘K (the system does not allow it)", #selector(flipHotkey), on: model.settings.hotkey && hotkeyFree)
+        add("Import when nobody is at this Mac", #selector(flipIdle), on: model.settings.idle, tip: "After 3 minutes without the mouse and the keyboard, and then once an hour.")
         if !model.scene.isHub { add("The hub may ask this Mac to import", #selector(flipLink), on: model.settings.link, tip: linkState) }
         add("Open at login", #selector(flipLogin), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())
@@ -141,6 +142,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func flipPopup() { model.settings.popup.toggle(); popup.update() }
     @objc private func flipGlow() { model.settings.glow.toggle(); model.listen() }
     @objc private func flipHotkey() { model.settings.hotkey.toggle(); hotkeyFree = hotkey.set(model.settings.hotkey) }
+    @objc private func flipIdle() { model.settings.idle.toggle() }
     @objc private func flipLink() { model.settings.link.toggle(); changed() }
     @objc private func flipLogin() {
         do { SMAppService.mainApp.status == .enabled ? try SMAppService.mainApp.unregister() : try SMAppService.mainApp.register() } catch {
