@@ -25,12 +25,17 @@ embedder and the MCP server stay in Python, unchanged.
 | `duck-mem [8GB] [--no-save]`, `serve --duck-mem 8GB` | the hub, or Nat's tailnet | Python core (`src/relic5/hubmem.py`, #306): the hub's DuckDB memory cap (default 6GB). Read it, or set it on the running hub (DuckDB `SET memory_limit`, no restart), saved in `~/.config/relic5/hub.json` for the next start. A change needs a tokenless door (the hub itself or Nat's tailnet); `duck-mem SIZE` sends no token on purpose. Start order: `--duck-mem`, `RELIC5_DUCK_MEM`, hub.json, 6GB. Hub: `GET`/`POST /api/duck-mem`; MCP `relic_hub_memory` |
 | `occasional [--not] [machine ...]` | the hub | Python core (`src/relic5/machines.py`, #405): the machines that come and go, kept in `~/.config/relic5/hub.json`. One that has not pushed for a week is "away", never a problem (docs/MACHINES.md) |
 | `streams-off [--not] [machine:stream ...]` | the hub | Python core (`src/relic5/machines.py`, #467): the streams a machine leaves out on purpose, kept beside them. `relic5 doctor` does not ask for these (docs/MACHINES.md, "Add one") |
-| `embed`, `mcp`, `tui`, `eval`, `--help`, no arguments, an unknown command | Mac clients / anywhere | Python core |
+| `embed`, `mcp`, `tui`, `eval`, `--help`, `<command> --help`, no arguments, an unknown command | Mac clients / anywhere | Python core |
 
 A command for the core replaces the Rust process (`exec`), so its output, exit code and signals are the core's own.
 The core is found in this order: `$RELIC5_CORE`, `relic5-core` on `PATH`, beside the Rust binary,
 `~/.local/share/uv/tools/relic5/bin/relic5-core`, `~/relic5/app/.venv/bin/relic5-core`. The Rust binary never runs
 itself again.
+
+`relic5 <command> --help` (or `-h`, anywhere before a bare `--`) prints the lines of that command and does nothing else: no hub is
+asked and nothing is written (#497). The lines are those of `relic5 --help`, the text at the top of `src/relic5/cli.py`, so a new
+command gets its help by being named there. `import` and `link` have a longer one of their own in Rust. After a bare `--` it is a
+word: `relic5 search -- --help`.
 
 ## When you need `serve`, and when you don't (#311)
 

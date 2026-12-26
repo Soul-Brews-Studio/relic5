@@ -39,6 +39,12 @@ fn main() {
         }
         return;
     }
+    // the help of one command (#497), before any code of its own: the core has the text, as for `relic5 --help`, and says so when
+    // it knows no such command. `import` and `link` have a longer one here. After a bare -- it is a word to search for
+    let own = cmd == "link" || cmd == "import" && argv[1..].first().is_none_or(|a| a.starts_with('-'));
+    if !own && argv[1..].iter().take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
+        core::exec(&argv)
+    }
     // by meaning (#541): the core asks the embedder of this Mac, with the code that `relic5 mcp` uses. After a bare -- it is a word
     if cmd == "search" && argv.iter().take_while(|a| *a != "--").any(|a| a == "--semantic") {
         core::exec(&argv)
