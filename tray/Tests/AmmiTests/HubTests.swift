@@ -13,19 +13,19 @@ final class HubTests: XCTestCase {
 
     func testATokenGoesOnlyToItsOwnHub() throws {   // the cases of tests/test_hub_get.py
         let f = try files(token: "# c\n\nbare-1\nbare-2\nhttp://127.0.0.1:8799 local-2\nhttps://Relic5.example/ tunnel-3\n", hubURL: " http://Hub.example:8795/ \n")
-        XCTAssertEqual(f.token(for: "http://hub.example:8795/api/x?q=1"), "bare-1")
+        XCTAssertEqual(f.token(for: "https://hub.example.ts.net:8796/api/x?q=1"), "bare-1")
         XCTAssertEqual(f.token(for: "http://127.0.0.1:8799"), "local-2")
         XCTAssertEqual(f.token(for: "https://relic5.example:443/mcp"), "tunnel-3")
-        for other in ["https://hub.example:8795", "http://hub.example", "http://hub.example.evil:8795", "http://hub.example:8795@evil:1", "hub.example:8795", ""] { XCTAssertNil(f.token(for: other), other) }
-        XCTAssertNil(try files(token: "bare-1\n").token(for: "http://hub.example:8795"))   // no hub set: a bare token is nobody's
+        for other in ["https://hub.example:8795", "http://hub.example", "http://hub.example.evil:8795", "https://hub.example.ts.net:8796@evil:1", "hub.example:8795", ""] { XCTAssertNil(f.token(for: other), other) }
+        XCTAssertNil(try files(token: "bare-1\n").token(for: "https://hub.example.ts.net:8796"))   // no hub set: a bare token is nobody's
     }
 
     func testTheHubIsTheOneThatIsSetAndNoOther() throws {
         XCTAssertNil(try files().url)
         XCTAssertNil(try files(hubURL: "\n", env: ["RELIC5_URL": ""]).url)
         XCTAssertNil(try files(hubURL: "file:///etc/passwd\n").url)
-        XCTAssertEqual(try files(hubURL: "http://hub.example:8795\n").url?.absoluteString, "http://hub.example:8795")
-        XCTAssertEqual(try files(hubURL: "http://hub.example:8795\n", env: ["RELIC5_URL": "http://other:1"]).url?.absoluteString, "http://other:1")
+        XCTAssertEqual(try files(hubURL: "https://hub.example.ts.net:8796\n").url?.absoluteString, "https://hub.example.ts.net:8796")
+        XCTAssertEqual(try files(hubURL: "https://hub.example.ts.net:8796\n", env: ["RELIC5_URL": "http://other:1"]).url?.absoluteString, "http://other:1")
     }
 
     func testTheNameOfThisMac() throws {
@@ -49,11 +49,11 @@ final class HubTests: XCTestCase {
     }
 
     func testAQuestionCarriesTheTokenAndAChangeSaysWhatItIs() async throws {
-        let c = client(try files(token: "secret-1\n", hubURL: "http://hub.example:8795")) { _ in (200, [:], #"{"ok": true}"#) }
+        let c = client(try files(token: "secret-1\n", hubURL: "https://hub.example.ts.net:8796")) { _ in (200, [:], #"{"ok": true}"#) }
         _ = try await c.get("/api/search", ["q": "C++ & ก", "limit": "6"])
         _ = try await c.post("/api/sync", ["all": true])
         let (get, post) = (Stub.asked[0], Stub.asked[1])
-        XCTAssertEqual(get.url?.absoluteString, "http://hub.example:8795/api/search?limit=6&q=C%2B%2B%20%26%20%E0%B8%81")
+        XCTAssertEqual(get.url?.absoluteString, "https://hub.example.ts.net:8796/api/search?limit=6&q=C%2B%2B%20%26%20%E0%B8%81")
         XCTAssertEqual(get.value(forHTTPHeaderField: "Authorization"), "Bearer secret-1")
         XCTAssertNil(get.value(forHTTPHeaderField: "X-Relic5-Request"))
         XCTAssertEqual(post.httpMethod, "POST")
@@ -62,13 +62,13 @@ final class HubTests: XCTestCase {
     }
 
     func testTheTokenDoesNotFollowToAnotherHost() async throws {
-        let c = client(try files(token: "secret-1\n", hubURL: "http://hub.example:8795")) { _ in (302, ["Location": "http://evil.example/"], "") }
+        let c = client(try files(token: "secret-1\n", hubURL: "https://hub.example.ts.net:8796")) { _ in (302, ["Location": "http://evil.example/"], "") }
         do { _ = try await c.get("/api/status"); XCTFail("an answer from elsewhere") } catch let e as HubError { XCTAssertEqual(e, .http(302, "")) }
         XCTAssertEqual(Stub.asked.map { $0.url?.host() }, ["hub.example"])
     }
 
     func testEachWayToFailIsAnotherOne() async throws {
-        let f = try files(hubURL: "http://hub.example:8795")
+        let f = try files(hubURL: "https://hub.example.ts.net:8796")
         for (code, body, want) in [(401, "{}", HubError.refused(401)), (404, #"{"error": "no such route"}"#, .http(404, "no such route")), (200, "<html>", .shape), (500, "oops", .http(500, ""))] {
             do { _ = try await client(f) { _ in (code, [:], body) }.get("/api/status"); XCTFail("\(code)") } catch let e as HubError { XCTAssertEqual(e, want) }
         }

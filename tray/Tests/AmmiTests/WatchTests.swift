@@ -257,7 +257,7 @@ final class WatchTests: XCTestCase {
         }
         try FileManager.default.removeItem(atPath: m.client.files.hubURLFile)
         let none = try await says("coral")
-        XCTAssertEqual(none, "This Mac has no hub yet. Write its address into ~/.config/relic5/hub-url, one line, for example http://hub.example:8795")
+        XCTAssertEqual(none, "This Mac has no hub yet. Write its address into ~/.config/relic5/hub-url, one line, for example https://hub.example.ts.net:8796")
         await m.refresh(); await m.refresh()                            // and the panel says the same without a search
         XCTAssertEqual(HeaderView.words(m.scene, now: hub.now).0 + " " + HeaderView.words(m.scene, now: hub.now).1, none)
     }

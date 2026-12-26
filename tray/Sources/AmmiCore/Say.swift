@@ -121,7 +121,7 @@ public enum Say {
     // MARK: no answer, and what to do about it
 
     /// No address is set, or what stands there is none.
-    public static func noHub(_ f: HubFiles) -> String { "Write its address into \(f.shown(f.hubURLFile)), one line, for example http://hub.example:8795" }
+    public static func noHub(_ f: HubFiles) -> String { "Write its address into \(f.shown(f.hubURLFile)), one line, for example https://hub.example.ts.net:8796" }
     public static func wantsToken(_ machine: String, in file: String = "~/.config/relic5/token") -> String { "It wants a token for \(machine) in \(file)." }
 
     /// Why a search came back with nothing.
