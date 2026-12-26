@@ -308,4 +308,10 @@ since the hub moved to m5 and then arra, see #357). On that host only `/mcp`, `/
   log in `logs/requests/<day>.jsonl`.
 - swr.py: the heavy GET answers (status, sessions, memory, map, oracles, homes, tail, ...) come from memory and refresh
   behind the reader; a start asks them once (`RELIC5_WARM=0` turns it off).
+  - The header `Age` on these answers says how old one is, in seconds; 0 is new. A page asks again and gets the newer one;
+    **a script that asks once should look at `Age`**, and ask again a little later when it is too old for it:
+    `curl -sD - -o clients.json <hub>/api/clients | grep -i '^age:'`.
+  - An answer of an hour or more is not given: it is computed first, and that request waits for it.
+    `RELIC5_SWR_MAX_AGE=<seconds>` sets another limit.
+- A question over `/mcp` runs in a thread, as a `GET` does: other requests are answered meanwhile.
 - DuckDB has a memory limit (`RELIC5_DUCK_MEM`; without it 6 GB for serve, 8 GB for index and at most a quarter of the machine's memory); the image sets `MALLOC_ARENA_MAX=2`.

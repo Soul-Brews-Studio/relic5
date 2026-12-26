@@ -1,0 +1,15 @@
+#!/bin/sh
+# relic5 store copy: this hub's store onto another disk, as onto a case-sensitive volume (#469), and the proof that all of it is there.
+#
+#   bin/relic5-store-copy ~/relic5 /Volumes/relic5       # copy what is not there yet, then compare every file
+#   bin/relic5-store-copy -n ~/relic5 /Volumes/relic5    # compare only
+#
+# It may run while the hub does: then once more when the hub is stopped, which takes only what changed. The old store is only read. It
+# makes no volume, stops no hub and switches nothing: the whole sequence is in docs/SELF-HOSTING.md, "A store on a Mac".
+case "$0" in */*) HERE=$(dirname "$0") ;; *) HERE=$(dirname "$(command -v "$0")") ;; esac
+PYTHONPATH="$HERE/../src${PYTHONPATH:+:$PYTHONPATH}"; export PYTHONPATH
+for PY in "${RELIC5_PYTHON:-}" "$HERE/../.venv/bin/python" "$HOME/relic5/app/.venv/bin/python" "$HOME/.local/share/uv/tools/relic5/bin/python" python3; do
+  [ -n "$PY" ] && "$PY" -c 'import duckdb, pyarrow, relic5.storecopy' >/dev/null 2>&1 && exec "$PY" -m relic5.storecopy "$@"
+done
+echo "relic5-store-copy: no python here has duckdb and pyarrow: run 'uv sync' in this checkout, or name one in RELIC5_PYTHON" >&2
+exit 2
