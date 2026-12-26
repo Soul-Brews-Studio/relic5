@@ -4,7 +4,7 @@ import { get, prefetch } from "./api";
 import { usePoll } from "./api";
 import { ago, bkk, clock, copyText } from "./format";
 import type { Queries, ShowResult, Status } from "./types";
-import { NavDrawer, Palette, Sidebar, TabBar, TopNav, type Layout, type PaletteSession, type Theme, type View, VIEWS } from "./components/Shell";
+import { Brand, hubName, NavDrawer, Palette, Sidebar, TabBar, TopNav, type Layout, type PaletteSession, type Theme, type View, VIEWS } from "./components/Shell";
 import { Drawer } from "./components/Drawer";
 import { Reader, ReaderActions } from "./components/Reader";
 import { Mark, Menu as MenuIcon, Search as SearchIcon } from "./components/Icons";
@@ -117,7 +117,8 @@ export function App() {
   const recent = useMemo(() => [...new Set([...(queries.data?.searches ?? []), ...(queries.data?.last ?? []).filter(r => r.tool === "relic_search")]
     .filter(r => r.query && r.query.length < 60).map(r => r.query.trim()))], [queries.data]);
   const { items, whole } = useIncidents(s, status.error);
-  const hub = shellWords(s, status.error, items);
+  const hub = shellWords(s, status.error, items), name = hubName(s);
+  useEffect(() => { document.title = `relic5 ${name ?? "hub"}`; }, [name]);
   const machines = s ? machineNames(s).sort().filter(m => !m.endsWith("-import")) : [];
   const foot = status.error || !s ? <>{hub.long}</> : <span title={`relic5 ${s.code.version} · door ${s.you}`}>{hub.long} Read {clock(status.at)}.</span>;
   const palSessions: PaletteSession[] = (sess.data?.sessions ?? []).flatMap(x => x.uuid ? [{ sid: x.uuid, name: x.name || x.uuid.slice(0, 8), repo: shortRepo(x.repo), ts: x.endedAt ?? "" }] : []);
@@ -132,15 +133,15 @@ export function App() {
       <a href="#main" onClick={e => { e.preventDefault(); document.getElementById("main")?.focus(); }}
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-panel focus:px-4 focus:py-3 focus:text-sm">Skip to content</a>
       {layout === "side" && <Sidebar view={st.view} go={go} state={hub.state} foot={foot} theme={theme} setTheme={setTheme} badges={{ jobs: s?.jobs.running.length }}
-        onPalette={() => setPalette(true)} onLayout={() => setLayout("top")} />}
+        onPalette={() => setPalette(true)} onLayout={() => setLayout("top")} name={name} />}
       {/* the drawer on a wide screen sits beside the page and pushes it right: the page stays in view and in use */}
       <div id="main" tabIndex={-1} className={cx("h-dvh overflow-y-auto transition-[padding] duration-200 ease-out focus:outline-none", layout === "side" && "sm:pl-[232px] max-[1100px]:sm:pl-[68px]", drawer && layout !== "side" && "lg:pl-[280px]")}>
         {layout === "top" && <TopNav view={st.view} go={go} state={hub.state} foot={foot} theme={theme} setTheme={setTheme} badges={{ jobs: s?.jobs.running.length }}
-          onPalette={() => setPalette(true)} onLayout={() => setLayout("side")} onDrawer={() => setDrawer(d => !d)} version={s?.code.version} />}
+          onPalette={() => setPalette(true)} onLayout={() => setLayout("side")} onDrawer={() => setDrawer(d => !d)} name={name} version={s?.code.version} />}
         {/* phone: a slim top bar (mark, state, the palette); the views sit in the bottom bar */}
         <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] px-4 py-2.5 backdrop-blur sm:hidden">
           <button type="button" onClick={() => setDrawer(true)} aria-label="Open the menu" aria-haspopup="dialog" className="-ml-2 grid size-11 place-items-center rounded-lg text-muted"><MenuIcon size={20} /></button>
-          <Mark size={30} /><b className="text-base font-bold text-accent">relic5</b>
+          <Mark size={30} /><Brand name={name} className="max-w-[30vw] flex-none" />
           <span className={cx("flex items-center gap-1.5 truncate text-xs font-semibold", hub.state === "ok" ? "text-ok" : hub.state === "failed" ? "text-danger" : hub.state === "warning" ? "text-warning" : "text-muted")}><span className="size-2 rounded-full bg-current" />{hub.short} · {clock(status.at)}</span>
           <button type="button" onClick={() => setPalette(true)} aria-label="Search or jump" className="ml-auto grid size-11 place-items-center rounded-lg border border-line text-muted"><SearchIcon size={18} /></button>
         </header>
@@ -180,7 +181,7 @@ export function App() {
       </div>
       <TabBar view={st.view} go={go} onMore={() => setPalette(true)} />
       <Incidents items={items} whole={whole} open={() => { go("incidents"); document.getElementById("main")?.focus(); }} hidden={st.view === "incidents"} />
-      <NavDrawer open={drawer} onClose={() => setDrawer(false)} view={st.view} go={go} state={hub.state} foot={foot} badges={{ jobs: s?.jobs.running.length }} onPalette={() => setPalette(true)} />
+      <NavDrawer open={drawer} onClose={() => setDrawer(false)} view={st.view} go={go} state={hub.state} foot={foot} badges={{ jobs: s?.jobs.running.length }} onPalette={() => setPalette(true)} name={name} />
       <Palette open={palette} onClose={() => setPalette(false)} go={go} search={search} recent={recent} sessions={palSessions} openSession={openSession} />
       <Drawer open={!!reading} onClose={closeReading} title={reading ? <>{reading.x.repo ? <>{reading.x.repo} · </> : null}{reading.x.name}</> : ""}
         note={reading ? (reading.seq === undefined ? `relic5://session/${reading.x.sid} · the first messages` : `relic5://session/${reading.x.sid}#${reading.seq}`) : ""}

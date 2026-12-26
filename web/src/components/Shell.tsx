@@ -1,5 +1,6 @@
 // The hub's shell, after the old ARRA Oracle Studio: a sticky top header on desktop, a bottom tab bar on a phone, and a Cmd/Ctrl-K palette to jump or search from anywhere.
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import type { Status } from "../types";
 import { cx } from "./ui";
 import { Alert, Pulse, Asked, Clock, Close, Gear, Globe, Psi, Tree, Columns, Menu, Rows, Disk, Filter, Home, Jobs, Live, Mark, More, Moon, Note, Plug, Search, Session, Sun } from "./Icons";
 
@@ -41,11 +42,28 @@ export type HubState = "ok" | "warning" | "failed" | "unknown";
 const dot: Record<HubState, string> = { ok: "bg-ok", warning: "bg-warning", failed: "bg-danger", unknown: "bg-muted" };
 const word: Record<HubState, string> = { ok: "Hub ready", warning: "Needs a look", failed: "Failing", unknown: "Reading" };
 
+/** Which hub the page shows, in Ammi's words: two hubs look alike, and only the address told them apart (#509). */
+export const hubName = (s: Status | null): string | undefined => s?.copy ? `copy of ${s.copy.of}` : s?.hub_machine ? `hub ${s.hub_machine}` : undefined;
+/** "hub m6", the machine in the stronger ink. */
+function HubWords({ name = "hub" }: { name?: string }) {
+  const i = name.lastIndexOf(" ") + 1;
+  return i ? <>{name.slice(0, i)}<b className="font-semibold text-text">{name.slice(i)}</b></> : <>{name}</>;
+}
+/** The word relic5 with the hub's name under it: sidebar, drawer and phone. */
+export function Brand({ name, className }: { name?: string; className?: string }) {
+  return (
+    <span className={cx("min-w-0", className)}>
+      <b className="block text-lg leading-tight font-bold text-accent">relic5</b>
+      <i className="block truncate font-mono text-xs not-italic text-muted"><HubWords name={name} /></i>
+    </span>
+  );
+}
+
 /** Desktop, the other layout: relic-scan's left sidebar (icons only from 1100px down), in relic5's blue. Nat,
  *  2026-10-24: "top menu cool but sidebar too is good", so the hub offers both and remembers the pick. */
-export function Sidebar({ view, go, state, foot, theme, setTheme, badges, onPalette, onLayout }: {
+export function Sidebar({ view, go, state, foot, theme, setTheme, badges, onPalette, onLayout, name }: {
   view: View; go: (v: View) => void; state: HubState; foot: ReactNode; theme: Theme; setTheme: (t: Theme) => void;
-  badges?: Partial<Record<View, number>>; onPalette: () => void; onLayout: () => void;
+  badges?: Partial<Record<View, number>>; onPalette: () => void; onLayout: () => void; name?: string;
 }) {
   const item = (v: (typeof VIEWS)[number]) => {
     const I = v.icon, on = view === v.id;
@@ -62,12 +80,10 @@ export function Sidebar({ view, go, state, foot, theme, setTheme, badges, onPale
   };
   return (
     <aside className="fixed inset-y-0 left-0 z-20 hidden w-[232px] flex-col border-r border-line bg-rail px-3 pt-5 pb-4 sm:flex max-[1100px]:w-[68px] max-[1100px]:px-2.5">
-      <a href="#" onClick={e => { e.preventDefault(); go("home"); }} className="mb-7 flex items-center gap-3 rounded-xl px-1.5 max-[1100px]:justify-center max-[1100px]:px-0">
+      <a href="#" onClick={e => { e.preventDefault(); go("home"); }} className="mb-7 flex items-center gap-3 rounded-xl px-1.5 max-[1100px]:flex-col max-[1100px]:gap-1.5 max-[1100px]:px-0">
         <Mark size={40} />
-        <span className="max-[1100px]:hidden">
-          <b className="block text-lg leading-tight font-bold text-accent">relic5</b>
-          <i className="block font-mono text-xs not-italic tracking-[0.28em] text-muted">hub</i>
-        </span>
+        <Brand name={name} className="max-[1100px]:hidden" />
+        <b title={name} className="hidden max-w-full truncate font-mono text-xs font-semibold text-text max-[1100px]:block">{name?.replace(/^hub /, "")}</b>
       </a>
       <button type="button" onClick={onPalette} title="Search or jump (⌘K)"
         className="mb-4 flex min-h-10 items-center gap-2.5 rounded-lg border border-line bg-deep px-3 text-xs text-muted hover:border-line-strong hover:text-text max-[1100px]:justify-center max-[1100px]:px-0">
@@ -100,9 +116,9 @@ export function Sidebar({ view, go, state, foot, theme, setTheme, badges, onPale
 
 /** The left drawer (Nat, 2026-10-24: "add left drawer an optional"): with the top menu, the ☰ button slides the
  *  sidebar's list in over the page, on a phone too; Escape, the backdrop or picking a view closes it. */
-export function NavDrawer({ open, onClose, view, go, state, foot, badges, onPalette }: {
+export function NavDrawer({ open, onClose, view, go, state, foot, badges, onPalette, name }: {
   open: boolean; onClose: () => void; view: View; go: (v: View) => void; state: HubState; foot: ReactNode;
-  badges?: Partial<Record<View, number>>; onPalette: () => void;
+  badges?: Partial<Record<View, number>>; onPalette: () => void; name?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   // Nat, 2026-10-25: "when active left drawer it should main and can see and working with the right side". On a wide
@@ -143,7 +159,7 @@ export function NavDrawer({ open, onClose, view, go, state, foot, badges, onPale
       className="fixed inset-y-0 left-0 z-30 m-0 h-dvh max-h-none w-[280px] max-w-[85vw] border-0 border-r border-line bg-rail p-0 text-text shadow-[var(--shadow-pop)] backdrop:bg-black/50 lg:shadow-none">
       <div className="flex h-full flex-col px-3 pt-4 pb-4">
         <div className="mb-5 flex items-center gap-3 px-1.5">
-          <Mark size={34} /><b className="text-lg font-bold text-accent">relic5</b>
+          <Mark size={34} /><Brand name={name} />
           <button type="button" onClick={onClose} aria-label="Close the menu" className="ml-auto grid size-11 place-items-center rounded-lg text-muted hover:bg-raised hover:text-text"><Close size={18} /></button>
         </div>
         <button type="button" onClick={() => { onClose(); onPalette(); }}
@@ -209,9 +225,9 @@ function HubMenu({ view, go, badges }: { view: View; go: (v: View) => void; badg
 /** Desktop: the old ARRA Oracle Studio's header (ui-oracle apps/studio Header.tsx, 2026-04-19), not relic-scan's
  *  sidebar (Nat, 2026-10-24: "make this ui diff from relic scanner"): one sticky bar, the name in the accent, the views
  *  as text links in two groups split by a hairline, the palette, the theme and the hub's state on the right. */
-export function TopNav({ view, go, state, foot, theme, setTheme, badges, onPalette, onLayout, onDrawer, version }: {
+export function TopNav({ view, go, state, foot, theme, setTheme, badges, onPalette, onLayout, onDrawer, name, version }: {
   view: View; go: (v: View) => void; state: HubState; foot: ReactNode; theme: Theme; setTheme: (t: Theme) => void;
-  badges?: Partial<Record<View, number>>; onPalette: () => void; onLayout: () => void; onDrawer: () => void; version?: string;
+  badges?: Partial<Record<View, number>>; onPalette: () => void; onLayout: () => void; onDrawer: () => void; name?: string; version?: string;
 }) {
   const link = (v: (typeof VIEWS)[number]) => {
     const on = view === v.id;
@@ -232,10 +248,12 @@ export function TopNav({ view, go, state, foot, theme, setTheme, badges, onPalet
       <a href="#" onClick={e => { e.preventDefault(); go("home"); }} className="flex flex-none items-center gap-2.5 rounded-lg">
         <Mark size={30} />
         <b className="text-xl font-bold tracking-[-0.01em] text-accent">relic5</b>
-        {version && <span className="rounded bg-raised px-1.5 py-0.5 font-mono text-xs text-muted max-[1400px]:hidden">{version}</span>}
+        {version && <span title={`${name ?? "hub"} · ${version}`} className="max-w-44 truncate rounded border border-line-strong bg-raised px-1.5 py-0.5 font-mono text-xs text-muted min-[1400px]:max-w-none">
+          <HubWords name={name} /><span className="max-[1400px]:hidden"> · {version}</span></span>}
       </a>
       <nav aria-label="Views" className="flex min-w-0 flex-1 items-center gap-1">
-        {VIEWS.filter(v => v.group === 0).map(link)}
+        {/* a link without room goes to a second row that is not shown, not under the buttons on the right: the ☰ menu has them all */}
+        <div className="flex h-10 min-w-0 flex-wrap gap-1 overflow-hidden max-[760px]:hidden">{VIEWS.filter(v => v.group === 0).map(link)}</div>
         <HubMenu view={view} go={go} badges={badges} />
       </nav>
       <div className="flex flex-none items-center gap-2">
