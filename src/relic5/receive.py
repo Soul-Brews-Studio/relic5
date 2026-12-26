@@ -72,10 +72,13 @@ class Door:
     def hello(self) -> int:
         """Lines `name=value` that relic5-push reads, the first one as an ordinary shell answers it."""
         from . import __version__
+        from .fetch import folding
         from .skiplist import VERSION
+        fold = folding(self.root)       # which names are one to this disk (#469)
+        names = "exact" if fold is None else "case" if fold("A") == fold("a") else "accents"
         self.place(self.mine)
         for k, v in (("home", os.path.expanduser("~")), ("receive", 1), ("machine", self.m), ("parts", self.parts), ("readings", self.readings),
-                     ("skiplist", VERSION), ("version", __version__)):
+                     ("skiplist", VERSION), ("names", names), ("version", __version__)):
             print(f"\n{k}={v}" if k == "home" else f"{k}={v}")
         return 0
 

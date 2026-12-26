@@ -603,7 +603,10 @@ if out[0]:
 PY
   ) || n=""
   if [ -n "$n" ]; then
-    on_hub "cd '$target' && { [ . -ef '../$(printf %s "$MACHINE" | tr 'a-z' 'A-Z')' ] || { [ \"\$(uname)\" = Darwin ] && exit 4; }; }" >/dev/null 2>&1
+    if [ -n "$LIMITED" ]; then case "$(told names)" in case) sh -c 'exit 0' ;; accents) sh -c 'exit 4' ;; *) sh -c 'exit 1' ;; esac   # it said so in its first answer
+    else
+      on_hub "cd '$target' && { [ . -ef '../$(printf %s "$MACHINE" | tr 'a-z' 'A-Z')' ] || { [ \"\$(uname)\" = Darwin ] && exit 4; }; }" >/dev/null 2>&1
+    fi
     case $? in 0) n=${n% * *} ;; 4) n=${n#* * } ;; *) n=0 ;; esac
     case "$n" in 0*) ;; *) ONENAME=", \"one-name\": {\"files\": ${n% *}, \"differ\": ${n#* }}"
       echo "one name       ${n% *} of these files have the name of another to the hub's disk, which keeps one of each (case, accents); ${n#* } say something else than the one kept (docs/SELF-HOSTING.md)" ;;

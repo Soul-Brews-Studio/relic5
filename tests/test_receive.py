@@ -340,3 +340,31 @@ def test_a_store_in_another_place(hub, tmp_path):
                        env={"HOME": str(hub.home), "PATH": "/usr/bin:/bin", "PYTHONPATH": f"{REPO}/src", "SSH_ORIGINAL_COMMAND": receive.HELLO})
     said = dict(x.split("=", 1) for x in r.stdout.splitlines() if x)
     assert said["parts"] == f"{root}/parts" and said["readings"] == f"{root}/readings" and said["machine"] == "m5" and said["skiplist"] == str(skiplist.VERSION)
+
+
+@pytest.mark.parametrize("names, says", [("case", "2 of these files"), ("accents", ""), ("exact", "")])
+def test_a_limited_key_hears_of_names_that_are_one_there(full, tmp_path, names, says):
+    """#469: with an ordinary key the push looks for itself, here the hub's first answer says how its disk compares."""
+    e = limited(full[1], tmp_path)
+    (tmp_path / "x").touch()
+    if (tmp_path / "X").exists():
+        pytest.skip("this disk takes the two names for one, so no machine on it has such a pair")
+    for name in ("Reef", "REEF", "reef"):
+        d = os.path.join(e["HOME"], ".claude/projects", name, "memory")
+        os.makedirs(d)
+        with open(os.path.join(d, "note.md"), "w") as f:
+            f.write(name)
+    ssh, real = tmp_path / "forced/ssh", tmp_path / "forced/real"
+    ssh.rename(real)      # only the first answer is another one: rsync's own words must not go through a filter
+    ssh.write_text(f'''#!/bin/sh\ncase "$*" in *"relic5 hello"*) "{real}" "$@" | sed "s/^names=.*/names={names}/" ;; *) exec "{real}" "$@" ;; esac\n''')
+    ssh.chmod(0o755)
+    r = test_pushpaths.run(e)
+    assert r.returncode == 0, r.stderr
+    assert (says in r.stdout) if says else ("one name  " not in r.stdout)
+
+
+def test_the_first_answer_says_how_the_disk_compares(hub):
+    from relic5.fetch import folding
+    fold = folding(str(hub.root))
+    want = "exact" if fold is None else "case" if fold("A") == fold("a") else "accents"
+    assert f"names={want}" in hub(receive.HELLO).stdout.decode().splitlines()
