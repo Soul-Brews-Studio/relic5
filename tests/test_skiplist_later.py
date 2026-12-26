@@ -1140,7 +1140,7 @@ def test_the_last_look_knows_what_was_sent_again(world, monkeypatch, again):
         own, copied, cols = real(con, path, ids)
         return own, copied if copied == "false" else f"(NOT {own} AND coalesce((sid, ts) IN (SELECT (sid, ts) FROM copies), false))", cols
     monkeypatch.setattr(skiplist, "rows_of", blind)
-    with pytest.raises(skiplist.Stop, match="text/2026-10.parquet: 1 rows of a listed session are still in it"):
+    with pytest.raises(skiplist.Stop, match="text/2026-10.parquet: 1 rows of a session that stays are still in it"):
         skiplist.view(["4c1d0e5f"], str(src), str(scan / "meta"), str(src / "report"), str(src / ".push"), [])
 
 

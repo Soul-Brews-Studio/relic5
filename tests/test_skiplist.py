@@ -362,7 +362,7 @@ def test_a_machine_without_python_and_duckdb_sends_nothing_with_a_list(world, tm
     env = dict(e, PATH=f"{fb}:{e['PATH']}")
     env.pop("RELIC5_PYTHON")
     r = subprocess.run([str(alone / "relic5-push")], env=env, capture_output=True, text=True)
-    assert r.returncode == 2 and "no python here can keep them back" in r.stderr and not (hub / "relic5").exists()
+    assert r.returncode == 2 and "no python here can keep it back" in r.stderr and not (hub / "relic5").exists()
     os.remove(os.path.join(e["HOME"], ".config/relic5/skip-sessions"))
     assert subprocess.run([str(alone / "relic5-push")], env=env, capture_output=True, text=True).returncode == 0   # without a list it needs none
 
@@ -460,5 +460,5 @@ def test_the_view_is_checked_again_before_it_is_used(world, monkeypatch):
     e, src, scan, _ = world
     real = skiplist.rows_of
     monkeypatch.setattr(skiplist, "rows_of", lambda con, path, ids: ("false", "false", real(con, path, ids)[2]))
-    with pytest.raises(skiplist.Stop, match="rows of a listed session are still in it"):
+    with pytest.raises(skiplist.Stop, match="rows of a session that stays are still in it"):
         skiplist.view(["4c1d0e5f"], str(src), str(scan / "meta"), str(src / "report"), str(src / ".push"), [])

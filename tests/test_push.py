@@ -304,7 +304,8 @@ def test_a_push_that_is_stopped_says_so(env, tmp_path, how):
     ssh, hold, log = tmp_path / "fakebin/ssh", tmp_path / "hold", hub / "relic5/logs/jobs.jsonl"
     ssh.write_text(FAKE_SSH.replace("export HOME", f'case "$*" in *"rsync --server"*) while [ -e {hold} ]; do sleep 0.05; done;; esac\nexport HOME', 1))
     hold.touch()
-    p = subprocess.Popen([os.path.join(REPO, "bin/relic5-push")], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    p = subprocess.Popen([os.path.join(REPO, "bin/relic5-push")], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))      # (tests that run in the background have it ignored)
     until(lambda: log.exists() and '"start"' in log.read_text())
     if how == "nobody reads":      # whoever began it is gone, and it goes on until it says something
         p.stdout.close(), p.stderr.close()

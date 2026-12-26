@@ -208,7 +208,7 @@ fn embedded(rc: i32, out: &str) -> String {
 struct Skipped {
     sessions: i64,
     rows: Vec<i64>,   // of STREAMS
-    unmatched: i64,   // ids of the list that name nothing here
+    unmatched: i64,   // lines of the lists that name nothing here
     forks: i64,       // other sessions that took messages of theirs along
     plans: i64,       // other sessions that were begun with a plan of theirs, and are sent
     unclear: i64,     // Codex sessions that are sent, and nobody can say whose they are
@@ -233,7 +233,7 @@ fn stays(s: &Skipped) -> String {
         (s.forks, "fork of one: relic5-push -n names it", "forks of one: relic5-push -n names them"),
         (s.plans, "other session has a plan of one and is sent: relic5-push -n names it", "other sessions have a plan of one and are sent: relic5-push -n names them"),
         (s.unclear, "Codex session is sent, and nobody can say whether it is of one", "Codex sessions are sent, and nobody can say whether they are of one"),
-        (s.unmatched, "of its ids names nothing here", "of its ids name nothing here"),
+        (s.unmatched, "of its lines names nothing here", "of its lines name nothing here"),
     ] {
         if n > 0 {
             line += &format!(" · {n} {}", if n == 1 { one } else { more });
@@ -242,21 +242,36 @@ fn stays(s: &Skipped) -> String {
     line
 }
 
-/// Does this machine have a skip list? So does one whose list cannot be looked at (a link to nothing, a folder nobody may
+/// The lists that say what stays on this machine: their names in ~/.config/relic5, and what can name them elsewhere (docs/IMPORT.md).
+/// The last one says what alone may go, so it counts also when it is empty: then nothing may.
+const LISTS: [(&str, &str); 3] = [("skip-sessions", "RELIC5_SKIP_FILE"), ("skip-folders", "RELIC5_SKIP_FOLDERS"), (ONLY, "RELIC5_ONLY_FOLDERS")];
+const ONLY: &str = "only-folders";
+
+/// Does this machine have this list? So does one whose list cannot be looked at (a link to nothing, a folder nobody may
 /// enter): relic5-push stops then and says why.
-fn has_skip_list(file: &str) -> bool {
+fn has_list(name: &str, file: &str) -> bool {
     match std::fs::symlink_metadata(file) {
-        Ok(m) => m.len() > 0 || !m.is_file(),
+        Ok(m) => name == ONLY || m.len() > 0 || !m.is_file(),
         Err(e) => e.kind() != std::io::ErrorKind::NotFound,
     }
 }
 
-/// A relic5-push from before the skip list, which would send the very sessions it names: the one that this import runs, or
+/// A relic5-push from before one of these lists, which would send what is to stay: the one that this import runs, or
 /// one on PATH. relic-extract may start that one itself, when it is done (its `after` hook).
-fn too_old(push: &str, path: &str) -> Option<String> {
+fn too_old(push: &str, path: &str, list: &str) -> Option<String> {
     std::iter::once(push.to_string())
         .chain(path.split(':').map(|d| format!("{d}/relic5-push")))
-        .find(|p| std::fs::read(p).is_ok_and(|s| !String::from_utf8_lossy(&s).contains("skip-sessions")))
+        .find(|p| std::fs::read(p).is_ok_and(|s| !String::from_utf8_lossy(&s).contains(list)))
+}
+
+/// With only-folders relic-scan reads nothing else: the folders with their transcripts, as relic5-push finds them. It says why when it cannot.
+fn to_read(rc: i32, out: &str) -> Result<Vec<String>, String> {
+    let there: Vec<String> = out.lines().filter(|l| l.starts_with('/')).map(String::from).collect();
+    match (rc, there.is_empty()) {
+        (0, false) => Ok(there),
+        (0, true) => Err("only-folders names nothing to read".into()),
+        _ => Err(out.trim().lines().last().unwrap_or("relic5-push --folders said nothing").to_string()),
+    }
 }
 
 fn fmt(c: &[Option<i64>]) -> String {
@@ -632,12 +647,28 @@ pub fn main(args: &[String]) -> i32 {
     let hostname = run({ let mut x = Command::new("hostname"); x.arg("-s"); x }).1.trim().to_string();
     let hub_here = hub::ssh_is_here(&hub_ssh, &machine, &hostname, &hub::account());
     c.hub_ssh = if hub_here { "local".into() } else { hub_ssh.clone() };
-    let named = std::env::var("RELIC5_SKIP_FILE").ok().filter(|f| !f.is_empty());
-    let list = named.clone().unwrap_or_else(|| format!("{home}/.config/relic5/skip-sessions"));
-    if named.is_some() || has_skip_list(&list) {
-        if let Some(p) = too_old(&push, &c.path) {
-            eprintln!("relic5 import: {p} is too old to know the skip list {list}: it would send what is on it. Update it (docs/IMPORT.md) or take it away; nothing was sent");
+    let mut only = false;
+    for (name, var) in LISTS {
+        let named = std::env::var(var).ok().filter(|f| !f.is_empty());
+        let list = named.clone().unwrap_or_else(|| format!("{home}/.config/relic5/{name}"));
+        if named.is_none() && !has_list(name, &list) {
+            continue;
+        }
+        if let Some(p) = too_old(&push, &c.path, name) {
+            eprintln!("relic5 import: {p} is too old to know the list {list}: it would send what is to stay. Update it (docs/IMPORT.md) or take it away; nothing was sent");
             return 2;
+        }
+        only |= name == ONLY;
+    }
+    let mut folders = vec![];
+    if only {
+        let (rc, out) = c.run({ let mut x = c.cmd(&push); x.arg("--folders"); x });
+        match to_read(rc, &out) {
+            Ok(there) => folders = there,
+            Err(why) => {
+                eprintln!("relic5 import: {why}");
+                return 2;
+            }
         }
     }
     // One import at a time, now that a timer may start one (#527): the next lazy one sends too, and a person's waits for the one that runs.
@@ -664,7 +695,7 @@ pub fn main(args: &[String]) -> i32 {
     let (texts, not_read) = guarded::leave_out(&home, &guarded::unasked());
     let not_read = (!not_read.is_empty()).then(|| format!("not read: {}. macOS would first ask on the screen (docs/IMPORT.md)", not_read.join(", ")));
     let mut scan = c.cmd("relic-scan");
-    scan.arg("run").args(texts.iter().flat_map(|t| ["--exclude", t.as_str()]));
+    scan.arg("run").args(texts.iter().flat_map(|t| ["--exclude", t.as_str()])).args(folders.iter().flat_map(|f| ["--only", f.as_str()]));
     let (scan_rc, scan_out) = if lazy { c.run(scan) } else { (scan.status().map(|s| s.code().unwrap_or(1)).unwrap_or(127), String::new()) };
     // what a lazy import does when somebody's relic-scan, relic-extract or relic5-push is at work: nothing is lost, the next one sends it
     let leave = |c: &Ctx| {
@@ -1039,7 +1070,7 @@ mod tests {
         let out = "skip list      ids=2 unmatched=1 sessions=303 forks=0 text=3153 thinking=328 tools=15947 notes=10 readings=0\nstream text     files=1 sent=5\n";
         let mut sk = skipped(out).unwrap();
         assert_eq!(sk, Skipped { sessions: 303, rows: vec![3153, 328, 15947], unmatched: 1, forks: 0, plans: 0, unclear: 0 });
-        assert_eq!(stays(&sk), "skip list: 303 sessions, 19,428 rows stay on this machine · 1 of its ids names nothing here");
+        assert_eq!(stays(&sk), "skip list: 303 sessions, 19,428 rows stay on this machine · 1 of its lines names nothing here");
         assert_eq!(without(vec![Some(4000), None, Some(15947)], Some(&sk)), vec![Some(847), None, Some(0)]);
         // no list, and an older push that says nothing of one: the counts as they are
         for none in ["skip list      none (/home/x/.config/relic5/skip-sessions)\nstream text     files=1 sent=5\n", "stream text     files=1 sent=5\n", ""] {
@@ -1059,13 +1090,24 @@ mod tests {
         let d = std::env::temp_dir().join(format!("relic5-skip-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let f = |n: &str| d.join(n).to_string_lossy().to_string();
-        assert!(!has_skip_list(&f("list")));
+        let has_skip_list = |p: &str| has_list("skip-sessions", p);
+        assert!(!has_skip_list(&f("list")) && !has_list(ONLY, &f("list")));
         std::fs::write(f("list"), "").unwrap();
-        assert!(!has_skip_list(&f("list")));
+        assert!(!has_skip_list(&f("list")) && has_list(ONLY, &f("list")));      // only what it names may go, and it names nothing
         std::fs::write(f("list"), "4c1d0e5f\n").unwrap();
         assert!(has_skip_list(&f("list")));
         std::os::unix::fs::symlink(f("gone"), f("link")).unwrap();
         assert!(has_skip_list(&f("link")) && has_skip_list(&f("list/in a file")) && has_skip_list("/dev/null"));   // nobody knows what it should have said
+        for (list, _) in LISTS {
+            a_push_knows(list, &d);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn a_push_knows(list: &str, d: &std::path::Path) {
+        let f = |n: &str| d.join(n).to_string_lossy().to_string();
+        let too_old = |push: &str, path: &str| super::too_old(push, path, list);
+        let _ = std::fs::remove_file(f("relic5-push"));
         // the one that is run knows it, and one on PATH does not
         let (path, old) = (format!("/nowhere:{}", d.display()), "#!/bin/sh\n# caf\u{e9}\nrsync ...\n");
         std::fs::write(f("mine"), include_str!("../../bin/relic5-push")).unwrap();
@@ -1076,7 +1118,14 @@ mod tests {
         assert_eq!(too_old(&f("mine"), &path), None);
         std::fs::write(f("mine"), old).unwrap();
         assert_eq!(too_old(&f("mine"), &path), Some(f("mine")));
-        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn with_only_folders_nothing_else_is_read() {
+        assert_eq!(to_read(0, "/home/x/.claude/projects/-a b\n/home/x/.codex/sessions\n"), Ok(vec!["/home/x/.claude/projects/-a b".into(), "/home/x/.codex/sessions".into()]));
+        // never everything instead
+        assert!(to_read(0, "").is_err() && to_read(0, "a warning\n").is_err());
+        assert_eq!(to_read(2, "/home/x/y\nfolders: no folder; nothing was sent\n"), Err("folders: no folder; nothing was sent".into()));
     }
 
     #[test]

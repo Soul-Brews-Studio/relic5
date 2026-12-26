@@ -354,16 +354,17 @@ def importer(hub, tmp_path):
     """A machine whose scan, cut and push write down that they were called, and a hub that writes down who asks. -> (start, called, asked)"""
     b, called = tmp_path / "home/.local/bin", tmp_path / "called"
     b.mkdir(parents=True)
-    for name, text in (("relic-scan", 'echo "scan" >> "$CALLED"; echo "$SCAN_SAYS" >&2; exit ${SCAN_RC:-0}'),
+    for name, text in (("relic-scan", 'shift; echo "scan${*:+ $*}" >> "$CALLED"; echo "$SCAN_SAYS" >&2; exit ${SCAN_RC:-0}'),
                        ("relic-extract", """[ "$1" = run ] && echo "1 part(s) cut in 0.1s · 3 chunks" || echo '{"streams": {"text": {"chunks": 3}}}'"""),
-                       ("relic5-push", 'echo "push lazy=$RELIC5_PUSH_LAZY" >> "$CALLED"; while [ -n "$HOLD" ] && [ -e "$HOLD" ]; do sleep 0.05; done\n'
+                       ("relic5-push", '# knows skip-sessions, skip-folders and only-folders\n[ "$1" != --folders ] || { printf "$FOLDERS"; exit ${FOLDERS_RC:-0}; }\n'
+                                       'echo "push lazy=$RELIC5_PUSH_LAZY" >> "$CALLED"; while [ -n "$HOLD" ] && [ -e "$HOLD" ]; do sleep 0.05; done\n'
                                        'echo "stream text     files=1 sent=2000000"; [ -z "$PUSH_SAYS" ] || echo "$PUSH_SAYS" >&2; exit ${PUSH_RC:-0}')):
         (b / name).write_text(f"#!/bin/sh\n{text}\n")
         (b / name).chmod(0o755)
     srv, url, asked = stub(200, json.dumps({"home": "/x", "hub_machine": "far", "rows": {}, "queue": {"auto": True}}), "application/json")
     env = {k: v for k, v in hub.items() if k not in ("RELIC5_ROOT", "RELIC5_TOKEN_FILE", "RELIC5_HUB_URL_FILE")} | {
         "HOME": str(tmp_path / "home"), "RELIC5_URL": url, "RELIC5_MACHINE": "box", "RELIC5_PUSH_BIN": str(b / "relic5-push"), "RELIC5_GUARDED": "",
-        "RELIC_CHAIN_LOG": str(tmp_path / "chain.log"), "RELIC5_HUB_SSH": "me@127.0.0.1", "CALLED": str(called)}
+        "RELIC_CHAIN_LOG": str(tmp_path / "chain.log"), "RELIC5_HUB_SSH": "me@127.0.0.1", "CALLED": str(called), "PATH": "/usr/bin:/bin"}
 
     def start(*args, **more):
         return subprocess.Popen([RUST, "import", *args], env=env | more, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -405,6 +406,34 @@ def test_a_lazy_import_that_fails_says_why_in_its_line(importer):
     assert rc == 1 and "push FAILED rc=1: cannot reach me@hub: ssh: connect to host hub port 22: Operation timed out · total " in out and len(out.splitlines()) == 1, out
     rc, out, _ = end(start("--lazy", SCAN_RC="1", SCAN_SAYS="relic-scan: no space left on device"))
     assert rc == 1 and "scan FAILED rc=1: relic-scan: no space left on device" in out and called()[-1] == "push lazy=1", out   # what was cut before goes out
+
+
+def test_only_the_folders_on_the_list_are_read(importer, tmp_path):
+    """#528: with only-folders relic-scan is told what to read. When nobody can say what that is, it reads nothing, and never everything."""
+    start, called, _ = importer
+    only = tmp_path / "home/.config/relic5/only-folders"
+    only.parent.mkdir(parents=True, exist_ok=True)
+    rc, out, err = end(start("--lazy", FOLDERS="/not/asked\n"))
+    assert rc == 0 and called()[0] == "scan", (out, err)
+    only.write_text("/x/acme/widget\n")
+    rc, out, err = end(start("--lazy", FOLDERS="/h/.claude/projects/-x-acme-widget\n/h/.codex/sessions\n"))
+    assert rc == 0 and called()[2:] == ["scan --only /h/.claude/projects/-x-acme-widget --only /h/.codex/sessions", "push lazy=1"], (out, err, called())
+    for says, code in (("folders: cannot read it; nothing was sent\n", "2"), ("", "0")):
+        rc, out, err = end(start("--lazy", FOLDERS=says, FOLDERS_RC=code))
+        assert rc == 2 and called()[4:] == [] and (says.strip() or "names nothing to read") in err, (out, err, called())
+    only.write_text("")      # an empty one names nothing, so nothing may go
+    assert end(start(FOLDERS=""))[0] == 2 and called()[4:] == []
+
+
+@pytest.mark.parametrize("name", ["skip-sessions", "skip-folders", "only-folders"])
+def test_a_push_that_does_not_know_a_list_is_not_run(importer, tmp_path, name):
+    start, called, _ = importer
+    f, push = tmp_path / "home/.config/relic5" / name, tmp_path / "home/.local/bin/relic5-push"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("/x/acme/widget\n")
+    push.write_text(push.read_text().replace(name, "nothing of it"))
+    rc, out, err = end(start("--lazy", FOLDERS="/h/x\n"))
+    assert rc == 2 and f"{push} is too old to know the list {f}" in err and called() == [], (out, err)
 
 
 def test_one_import_at_a_time(importer, tmp_path):

@@ -8,7 +8,8 @@ teaches the script a new thing to send, and say so in the README's Privacy secti
 Patterns are relative to the hub's data dir (`~/relic5` by default; the push's DEST is its `parts` folder). `*` is one
 path segment's characters, `**` any number of segments, `{machine}` the machine's name. Nothing outside this list is
 sent: not settings.json, .env*, *.pem, ~/.ssh, ~/.claude/.credentials*, the browser or any database. Of what the list
-allows, the sessions named in ~/.config/relic5/skip-sessions stay behind (skiplist.py).
+allows, the sessions named in ~/.config/relic5/skip-sessions stay behind (skiplist.py), and with skip-folders or
+only-folders beside it whole folders, with all that is of them (folders.py).
 """
 import re
 

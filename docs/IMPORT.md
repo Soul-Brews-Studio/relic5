@@ -245,6 +245,42 @@ To send a session after all, take its line out. The next push sends its months w
 there twice and counts once, so that folder can stay. Move it away only when no session is on the list any more and this
 machine still has those months: it holds the rows of every session that was ever listed.
 
+## Whole folders
+
+Two more lists beside the skip list say it for whole folders, and for **everything** that a push sends: sessions, Claude Code's
+memory notes, CLAUDE.md, AGENTS.md and skills, the commit lists of repos, the notes of vaults (#528).
+
+- `~/.config/relic5/skip-folders` (`RELIC5_SKIP_FOLDERS`): what lies in one of these, or below it, stays. The rest goes.
+- `~/.config/relic5/only-folders` (`RELIC5_ONLY_FOLDERS`): **only** what lies in one of these goes, a new folder never by itself.
+  An empty list, or one that cannot be read, sends nothing.
+
+With more than one list, a thing goes only when all of them let it. One folder a line, `#` begins a remark:
+
+```
+/opt/Code/github.com/acme/widget           # its path; ~/Code/widget too
+-opt-Code-github-com-acme-widget           # or its name below ~/.claude/projects
+/opt/Code/github.com/acme/widget-*         # a star: any characters of one folder's name. */acme/widget: wherever it lies
+```
+
+It is the whole name: `widget` is not `widget-tools`, and in only-folders not `widget/web` either.
+
+**Then look at what goes, before you send:** `bin/relic5-push -n` names each folder with its number of sessions, the lines that
+name nothing here (a typing error), and how much of the notes, rule files and commit lists goes. The first line of every push
+says which lists were in force.
+
+- **A session** belongs to the folder where it began. Its transcript has to lie in that project too: a link to a session of
+  another folder does not go. Its subagents go and stay with it.
+- **A session in skip-folders counts like one on the skip list:** what a fork elsewhere took along of it stays, and so does a note
+  that names it. It is remembered while the line stands.
+- **What nobody can place stays,** with either list: a session that does not say where it began, a note of a vault that is gone, the
+  notes of a project whose name can be two folders (`widget-tools` and `widget/tools` are called alike below
+  `~/.claude/projects`; the name itself on a line lets both go).
+- **With only-folders** the account's own CLAUDE.md and skills go only with a line `~/.claude`, and Codex sessions only with
+  `~/.codex/sessions` as well: Codex keeps its transcripts by day. Discord and the readings of whole hours stay.
+  `relic5 import` lets relic-scan read nothing but these folders (it still notes which vaults there are).
+- **What the hub has already stays there,** as with the skip list. Rule files and commit lists that it has are not taken away either.
+- **Every `relic5-push` of the machine has to know the lists.** `relic5 import` does not start while there is an older one.
+
 ## Folders that macOS guards: Desktop, Documents, Downloads
 
 macOS lets a program into these only after a person has said yes. It asks on the screen when an app's first program opens one, and

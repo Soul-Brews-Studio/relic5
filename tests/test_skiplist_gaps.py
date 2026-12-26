@@ -730,7 +730,7 @@ def test_the_last_look_knows_the_sessions_under_a_listed_one(world, monkeypatch)
         _, copied, cols = real(con, path, ids)
         return skiplist._says(cols, ids), copied, cols
     monkeypatch.setattr(skiplist, "rows_of", blind)
-    with pytest.raises(skiplist.Stop, match="rows of a listed session are still in it"):
+    with pytest.raises(skiplist.Stop, match="rows of a session that stays are still in it"):
         skiplist.view(["4c1d0e5f"], str(src), str(scan / "meta"), str(src / "report"), str(src / ".push"), [])
 
 
