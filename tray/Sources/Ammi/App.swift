@@ -114,7 +114,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Popup while the hub works", #selector(flipPopup), on: model.settings.popup)
         add("Glow when the hub is asked", #selector(flipGlow), on: model.settings.glow)
         add(hotkeyFree ? "Open with ⌥⌘K from anywhere" : "Open with ⌥⌘K (the system does not allow it)", #selector(flipHotkey), on: model.settings.hotkey && hotkeyFree)
-        add("Import when nobody is at this Mac", #selector(flipIdle), on: model.settings.idle, tip: "After 3 minutes without the mouse and the keyboard, and then once an hour.")
+        if model.scene.isHub { add("Sync all when nobody is at this Mac", #selector(flipIdle), on: model.settings.idle, tip: "After 45 seconds without the mouse and the keyboard, and then once an hour.") }
         if !model.scene.isHub { add("The hub may ask this Mac to import", #selector(flipLink), on: model.settings.link, tip: linkState) }
         add("Open at login", #selector(flipLogin), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())

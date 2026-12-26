@@ -90,17 +90,19 @@ final class Model {
         listen()
         watching = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30), tolerance: .seconds(10))
-                self?.importIfNobodyIsHere()
+                try? await Task.sleep(for: .seconds(15), tolerance: .seconds(5))
+                self?.collectIfNobodyIsHere()
             }
         }
     }
 
-    /// Nobody has touched this Mac for three minutes (#546): what it has is sent now, and the hub indexes it. Only when somebody turned it on.
-    func importIfNobodyIsHere(now: Date = Date()) {
-        guard settings.idle, !busy, !scene.stale, scene.status != nil, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+    /// Nobody has touched the hub's Mac for 45 seconds (#546, #548): it calls every machine, itself too, and the hub indexes what comes.
+    /// Only there: the index is made there, and a Mac that is not the hub starts nothing by itself. Only when somebody turned it on.
+    func collectIfNobodyIsHere(now: Date = Date()) {
+        guard settings.idle, scene.isHub, !busy, !scene.stale, !ProcessInfo.processInfo.isLowPowerModeEnabled,
               Idle.due(idle: idle(), last: [tried, scene.here?.pushedAt].compactMap { $0 }.max(), now: now) else { return }
-        importHere(quietly: true)
+        tried = now
+        if scene.canCall { syncAll() } else { importHere(quietly: true) }
     }
 
     /// One request that the hub holds until somebody asks it something (#543). Questions are over in a moment: each is shown for two
