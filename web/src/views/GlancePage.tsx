@@ -10,12 +10,13 @@ import { QueueCard } from "../components/Queue";
 import { Resources } from "../components/Resources";
 import { HourBars, Latency } from "../components/AskedCharts";
 import { cx, Stat as Kpi } from "../components/ui";
-import { over, said } from "../jobs";
+import { about, over, said } from "../jobs";
 import type { AskedStats, HomeRow, JobEvent, MachineFresh, Queries, Status } from "../types";
 
 /* Home: the glance page inside the hub's shell. The direction contract for the whole hub is in web/index.html. */
 
-export interface Check { key: string; title: string; level: Level; text: string; command?: string; big?: ReactNode; icon: ComponentType<{ size?: number }> }
+/** `what`: the names of what failed, where one check looks after several things. */
+export interface Check { key: string; title: string; level: Level; text: string; command?: string; what?: string[]; big?: ReactNode; icon: ComponentType<{ size?: number }> }
 
 // one manual pass on a machine (docs/IMPORT.md), under the name the hub has for it. mba and white run relic-chain, which sends
 // its check only with the push after: that could make a red one stale, never green, so there it is `relic5 import`
@@ -73,6 +74,7 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
     command: few && d < 20 ? "relic5 gc" : undefined });
   const sv = s.seals?.verify, sealedN = Object.values(s.seals?.machines ?? {}).reduce((a, x) => a + x.sealed, 0);
   out.push({ key: "seals", title: "Sealed months", icon: Shield, level: !sv ? "unknown" : sv.problems.length ? "failed" : "ok",
+    what: sv?.problems.map(p => p.split(": ")[0]),   // "m5 2026-11 text: part missing"
     big: sv ? `${sv.checked - sv.problems.length}/${sv.checked}` : "none",
     text: !sv ? "No machine has sent a seal yet." :
       sv.problems.length ? `${sv.problems.length} sealed month(s) changed on the hub: ${sv.problems.slice(0, 3).join("; ")}${sv.problems.length > 3 ? " …" : ""}` :
@@ -80,7 +82,7 @@ export function checks(s: Status, evs: JobEvent[]): Check[] {
     command: sv?.problems.length ? "relic5 seals --verify" : undefined });
   const day = evs.filter(e => Date.now() - Date.parse(e.at) < 86400e3), failed = day.filter(e => e.state === "error");
   const open = failed.filter(f => !over(f, day));
-  out.push({ key: "jobs", title: "Jobs, 24 h", icon: Pulse, level: open.length ? "failed" : evs.length ? "ok" : "unknown",
+  out.push({ key: "jobs", title: "Jobs, 24 h", icon: Pulse, level: open.length ? "failed" : evs.length ? "ok" : "unknown", what: [...new Set(open.map(about))],
     big: `${day.length - failed.length}/${day.length}`,
     text: open.length ? `${open.length} failed; the newest: ${open[0].verb} at ${bkk(open[0].at)}. ${said(open[0])}` :
       `Pushes, index runs, embeds and backups all finished${failed.length ? ` (${failed.length} failed, then ran fine again: ${failed[0].verb} at ${bkk(failed[0].at)}, ${said(failed[0]) || failed[0].host || ""})` : ""}.${s.jobs.running.length ? ` Running now: ${s.jobs.running.map(j => j.verb).join(", ")}.` : ""}` });

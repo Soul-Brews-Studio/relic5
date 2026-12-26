@@ -22,6 +22,8 @@ struct Scene: Equatable {
     var isHub: Bool { status.map { !$0.hub.isEmpty && $0.hub == machine } ?? false }
     /// The hub takes a call for another machine from its own Mac only (docs/SYNC.md).
     var canCall: Bool { isHub && !linked.isEmpty }
+    /// What is counted below the rest. What needs somebody stands above and is no second time in it: together it is the number on the hub's page.
+    var warnings: String { Num.count(notes.count, needs.isEmpty ? "warning" : "more warning") }
     /// Old numbers stay on the screen when the hub is away, but grey.
     var stale: Bool { mood == .down || mood == .signedOut }
 }
@@ -31,9 +33,9 @@ final class Model {
     var scene = Scene()
     var finder: Finder
     var task = Commands.State.idle           // what this Mac does because somebody clicked
-    var panelOpen = false { didSet { if panelOpen != oldValue { loop() } } }
+    var panelOpen = false { didSet { if panelOpen != oldValue { showNotes = false; loop() } } }
     var popupOpen = false                    // the popup is on the screen: its picture may move
-    var showNotes = false
+    var showNotes = false                    // the list below, by a click, for as long as this panel is open
     var copied: String?                      // the need whose text was copied last
     var web: URL?
     var room: CGFloat = 1000                 // how high the panel may be on the screen where it opens
@@ -68,13 +70,13 @@ final class Model {
 
     func start() {
         finder.client = client
-        Task { await findWeb() }
         loop()
     }
 
     /// One loop: every 15 s, every 5 s while somebody looks or something runs. Opening the panel starts it anew, so that the first
     /// thing seen is not 15 s old.
     func loop() {
+        Task { await findWeb() }   // here, for tailscale may start after this app
         poll?.cancel()
         poll = Task { [weak self] in
             while !Task.isCancelled {
@@ -118,8 +120,9 @@ final class Model {
 
     private func show(_ new: Scene) {
         var next = new
-        next.address = WebAddress.shown(client.files.url, web: webOf == client.files.url ? web : nil)   // the name may come after the hub's answer
+        next.address = WebAddress.shown(client.files.url, web: settings.web ?? (webOf == client.files.url ? web : nil))   // the name may come after the hub's answer
         if next != scene { scene = next }
+        if next.notes.isEmpty { showNotes = false }
         onChange()
     }
 

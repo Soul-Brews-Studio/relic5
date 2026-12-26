@@ -171,7 +171,7 @@ test("the shell says what Home says", async () => {
 test("warnings are counted in their colour on every page and open by a click; only what failed opens by itself (#476, #495)", () => {
   const load = (n: number) => `load: ${n} over 15 min on 12 cpus`;
   const s = (warnings: string[], f: MachineFresh = m({ state: "ok" }, 0)) => hub({ m5: f }, { warnings });
-  const corner = (x: Status, hidden = false) => renderToStaticMarkup(<Incidents items={openItems(x, [], null)} open={() => {}} hidden={hidden} />);
+  const corner = (x: Status, hidden = false) => renderToStaticMarkup(<Incidents items={openItems(x, [], null)} whole open={() => {}} hidden={hidden} />);
   // five notes stood on every page as "5 open incidents, needs a look", and then as a grey word on Home alone
   const noted = s([load(11.2), "month recap missing for 2026-11 (bin/relic5-month-recap 2026-11)"]);
   const shut = corner(noted);
@@ -199,7 +199,7 @@ test("warnings are counted in their colour on every page and open by a click; on
   expect(shell(bad).short).toBe("1 needs you");
   // closed, it stays closed when the load is another one: it opened again at every change
   const before = g.localStorage;   // of this file or of another one that ran first
-  g.localStorage = { getItem: (k: string) => k === "relic5-incidents" ? "m-m5" : null, setItem: () => {} };
+  g.localStorage = { getItem: (k: string) => k === "relic5-incidents" ? '{"m-m5":0}' : null, setItem: () => {} };
   try {
     for (const n of [11.2, 9.8]) {
       const again = corner(s([load(n)], bad.freshness.machines.m5));

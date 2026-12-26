@@ -19,7 +19,7 @@ in the app. The buttons run this Mac's own `relic5`, so that has to be there too
   ⌘return opens all results, esc clears and then closes. The same words said several times in one session are one row, with
   their number.
 - **How the hub is**, in words. If something needs a person, it says what, and **Copy** puts a text on the clipboard that an
-  agent can work with. What nobody has to act on is counted below ("5 warnings"), and a click shows it.
+  agent can work with. What nobody has to act on is counted below ("5 warnings", or "5 more warnings" under what needs you), and a click shows it.
 - **The machines:** when each one sent last. The button on a row asks that machine for what is new: it reads its own sessions and
   sends the rows; the index and the embeddings are made on the hub. A machine has a button when it stays in touch with the
   hub, which this app does by itself on every Mac that is not the hub (`relic5 link`, #473). Only the hub's own Mac may call,

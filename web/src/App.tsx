@@ -116,7 +116,7 @@ export function App() {
   const search = (q: string) => { setSt(v => ({ ...v, view: "search", search: { ...v.search, q } })); setFocusKey(k => k + 1); };
   const recent = useMemo(() => [...new Set([...(queries.data?.searches ?? []), ...(queries.data?.last ?? []).filter(r => r.tool === "relic_search")]
     .filter(r => r.query && r.query.length < 60).map(r => r.query.trim()))], [queries.data]);
-  const items = useIncidents(s, status.error);
+  const { items, whole } = useIncidents(s, status.error);
   const hub = shellWords(s, status.error, items);
   const machines = s ? machineNames(s).sort().filter(m => !m.endsWith("-import")) : [];
   const foot = status.error || !s ? <>{hub.long}</> : <span title={`relic5 ${s.code.version} · door ${s.you}`}>{hub.long} Read {clock(status.at)}.</span>;
@@ -179,7 +179,7 @@ export function App() {
         </main>
       </div>
       <TabBar view={st.view} go={go} onMore={() => setPalette(true)} />
-      <Incidents items={items} open={() => go("incidents")} hidden={st.view === "incidents"} />
+      <Incidents items={items} whole={whole} open={() => { go("incidents"); document.getElementById("main")?.focus(); }} hidden={st.view === "incidents"} />
       <NavDrawer open={drawer} onClose={() => setDrawer(false)} view={st.view} go={go} state={hub.state} foot={foot} badges={{ jobs: s?.jobs.running.length }} onPalette={() => setPalette(true)} />
       <Palette open={palette} onClose={() => setPalette(false)} go={go} search={search} recent={recent} sessions={palSessions} openSession={openSession} />
       <Drawer open={!!reading} onClose={closeReading} title={reading ? <>{reading.x.repo ? <>{reading.x.repo} · </> : null}{reading.x.name}</> : ""}
