@@ -285,6 +285,18 @@ def test_a_machine_without_git_pushes_the_rest(env, tmp_path, missing):
     assert sent == {"home/claude/CLAUDE.md"} | ({"ghq/github.com/acme/CLAUDE.md"} if missing == "git" else set())
 
 
+def test_every_ssh_of_a_push_gives_up_on_a_silent_hub(env, tmp_path):
+    """#527: a timer starts no second push while one stands still, so one that waits for ever would be the last."""
+    src, hub, e = env
+    ssh, log = tmp_path / "fakebin/ssh", tmp_path / "ssh.log"
+    ssh.write_text(FAKE_SSH.replace("#!/bin/sh\n", f'#!/bin/sh\necho "$@" | head -1 >> {log}\n', 1))
+    assert push(e).returncode == 0
+    calls = log.read_text().splitlines()
+    assert sum(" rsync --server" in c for c in calls) > 1 and sum(" rsync --server" not in c for c in calls) > 1, calls
+    for c in calls:
+        assert all(f"-o {o}" in c for o in ("BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=4")), c
+
+
 def test_git_repo_paths_always_carry_the_host(env, tmp_path):
     """mba's ghq root is ~/Code/github.com: its repos still land as github.com/<org>/<repo>.log."""
     src, hub, e = env

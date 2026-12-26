@@ -97,7 +97,10 @@ if [ -z "${RELIC5_LOCKED:-}" ] && { [ -n "$SKIP" ] || [ -e "$SRC/.lock" ]; }; th
     flock($f, ($only ? LOCK_EX : LOCK_SH) | LOCK_NB) or do { print STDERR "relic-extract is running", ($only ? ", or another push" : ""), "; push later\n"; exit 75 };
     exec @ARGV or die "exec: $!\n"' "$SKIP" "$SRC/.lock" "$ME" "$@"
 fi
-SSH="ssh -o BatchMode=yes -o ConnectTimeout=10"
+# An ssh gives up when the other side has said nothing for a minute, as after a lid that was closed: a timer starts no second push while one
+# stands still. rsync's own ssh does the same.
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+export RSYNC_RSH="${RSYNC_RSH:-$SSH}"
 # A target that names this machine (its machine name or short hostname) is this machine: push without ssh. Unless it names another
 # account: a hub in an account of its own has its store there, and what lies in ours is an old one, or nobody's (#500).
 case "$HUB" in local|s3://*) ;; *) hh=${HUB##*@}; hh=$(printf %s "${hh%%.*}" | tr 'A-Z' 'a-z'); hu=$(id -un)

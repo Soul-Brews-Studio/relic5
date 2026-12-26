@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- For a Mac that shall send its history by itself, every 10 minutes while somebody is logged in (docs/IMPORT.md, "A machine that sends by
+     itself"). Its owner decides that. Run `relic5 import` by hand first, and look at what it sends.
+     Start:  cp deploy/launchd/studio.soulbrews.relic5-import.plist ~/Library/LaunchAgents/
+             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/studio.soulbrews.relic5-import.plist
+     Off:    launchctl disable gui/$(id -u)/studio.soulbrews.relic5-import && launchctl bootout gui/$(id -u)/studio.soulbrews.relic5-import
+             `bootout` alone lasts only until the next login, which loads this file again.
+     On:     launchctl enable gui/$(id -u)/studio.soulbrews.relic5-import, then the line with bootstrap
+     Log:    ~/Library/Logs/relic5-import.log, one line a run; the details are in ~/Library/Logs/relic-chain.log
+     A login shell, for the settings of ~/.zshenv and ~/.zprofile. Background: nobody waits for it, so it comes after all other work. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>studio.soulbrews.relic5-import</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/zsh</string><string>-lc</string>
+    <string>PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; exec relic5 import --lazy >> "$HOME/Library/Logs/relic5-import.log" 2>&amp;1</string>
+  </array>
+  <key>ProcessType</key><string>Background</string>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>600</integer>
+</dict></plist>
