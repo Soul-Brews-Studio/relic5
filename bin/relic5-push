@@ -127,9 +127,7 @@ known() {   # does the hub hold this machine already?
 # A machine the hub has never seen is a new folder for good: only on purpose (RELIC5_NEW_MACHINE=1), never by a
 # hostname fallback.
 if [ -z "${RELIC5_NEW_MACHINE:-}" ] && ! known; then
-  echo "refuse: the hub has no machine '$MACHINE' yet. Name this machine (RELIC5_MACHINE=<name>, or put the name in $NAMEFILE)," >&2
-  echo "        or start a new one on purpose with RELIC5_NEW_MACHINE=1." >&2
-  exit 2
+  no "the hub has no machine '$MACHINE' yet: write the name that this one has there to $NAMEFILE, or start a new one on purpose with RELIC5_NEW_MACHINE=1"
 fi
 real=$(on_hub "mkdir -p '$target' && realpath '$target'") || exit 1
 [ "$real" = "$target" ] || { echo "refuse: on $HUB $target resolves to $real" >&2; exit 1; }
@@ -200,6 +198,11 @@ for f in r["flagged_parts"][:20]: print("  %s: %d of %d rows" % (f["part"], f["r
   fi
 fi
 jobev start
+# Stopped, or nobody reads what it says any more: it still writes its last line. Without one the hub takes it for a push that runs, and
+# indexes for no machine, for ten minutes (autoindex.py PUSHING; #533).
+# (A Mac's shell keeps what it could not say, and would say it into the job log: so first it goes nowhere.)
+stopped() { trap '' HUP INT TERM PIPE; exec >/dev/null 2>&1; echo; jobev error '"rc": 143'; exit 143; }
+trap stopped HUP INT TERM PIPE
 rc=0
 whole=1   # 0 = part files did not all arrive: this push does not renew the machine's push time (_versions.json) then
 t0=$(date +%s)
@@ -570,6 +573,7 @@ PY
   printf 's3 %s: %s files changed, sent\n' "$S3HUB/parts/$MACHINE" "$up"
   HUB="$S3HUB"; target="parts/$MACHINE"
 fi
+trap - HUP INT TERM PIPE
 if [ $rc -eq 0 ]; then jobev done "\"rc\": 0, \"done\": $sent_total, \"unit\": \"bytes\""; else jobev error "\"rc\": $rc"; fi
 printf '%s relic5 push %s -> %s:%s rc=%s %ss%s\n' "$(date '+%F %T')" "$MACHINE" "$HUB" "$target" "$rc" \
   "$(( $(date +%s) - t0 ))" "${DRY:+ (dry run)}"

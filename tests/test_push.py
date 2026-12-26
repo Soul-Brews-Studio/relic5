@@ -1,5 +1,5 @@
 """bin/relic5-push against a fake hub: ssh runs the command here with HOME = the hub's home; rsync is real."""
-import os, shutil, subprocess
+import json, os, shutil, signal, subprocess, time
 
 import pytest
 
@@ -297,6 +297,33 @@ def test_every_ssh_of_a_push_gives_up_on_a_silent_hub(env, tmp_path):
         assert all(f"-o {o}" in c for o in ("BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=4")), c
 
 
+@pytest.mark.parametrize("how", ["TERM", "INT", "HUP", "nobody reads"])
+def test_a_push_that_is_stopped_says_so(env, tmp_path, how):
+    """#533: without a last line the hub takes it for one that runs, and indexes for no machine, for ten minutes."""
+    src, hub, e = env
+    ssh, hold, log = tmp_path / "fakebin/ssh", tmp_path / "hold", hub / "relic5/logs/jobs.jsonl"
+    ssh.write_text(FAKE_SSH.replace("export HOME", f'case "$*" in *"rsync --server"*) while [ -e {hold} ]; do sleep 0.05; done;; esac\nexport HOME', 1))
+    hold.touch()
+    p = subprocess.Popen([os.path.join(REPO, "bin/relic5-push")], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    until(lambda: log.exists() and '"start"' in log.read_text())
+    if how == "nobody reads":      # whoever began it is gone, and it goes on until it says something
+        p.stdout.close(), p.stderr.close()
+        hold.unlink()
+    else:
+        time.sleep(0.3)      # rsync is at work
+        os.killpg(p.pid, getattr(signal, f"SIG{how}"))
+    assert p.wait(timeout=20) == 143
+    last = [json.loads(x) for x in log.read_text().splitlines()]
+    assert [(x["state"], x.get("rc")) for x in last] == [("start", None), ("error", 143)] and last[0]["job"] == last[1]["job"], last
+
+
+def until(true, most=20.0):
+    t = time.time()
+    while not true():
+        assert time.time() - t < most, "that did not happen"
+        time.sleep(0.05)
+
+
 def test_git_repo_paths_always_carry_the_host(env, tmp_path):
     """mba's ghq root is ~/Code/github.com: its repos still land as github.com/<org>/<repo>.log."""
     src, hub, e = env
@@ -317,7 +344,9 @@ def test_an_unknown_machine_name_is_refused_unless_new_on_purpose(env, tmp_path)
     src, hub, e = env
     e = {k: v for k, v in e.items() if k not in ("RELIC5_NEW_MACHINE", "RELIC5_MACHINE")}
     r = push(e)
-    assert r.returncode == 2 and "has no machine" in r.stderr and not (hub / "relic5/parts").exists()
+    assert r.returncode == 2 and not (hub / "relic5/parts").exists()
+    last = r.stderr.splitlines()[-1]      # an import shows no other line
+    assert last.startswith("refuse: the hub has no machine '") and "RELIC5_NEW_MACHINE=1" in last, r.stderr
     name = tmp_path / "machine"
     name.write_text("mba\n")
     e["RELIC5_MACHINE_FILE"] = str(name)
