@@ -165,7 +165,7 @@ bar app (Swift, `tray/`), `relic5 eval` and `relic5 tui` keep the same rule.
 ## Search options (#316, #317, #319)
 
 `relic5 search <words>` takes `--with --limit --role --since --until --repo --session --horizon --cursor --sort --cwd
---branch --home --title --tier --recency` (the relic_search arguments) plus `--json --local --hub --root`. Any other `--word` is
+--branch --home --title --tier --recency` (the relic_search arguments) plus `--semantic --json --local --hub --root`. Any other `--word` is
 refused (exit 2); a literal `--word` is searched after a bare `--`. With more hits than `--limit`, the text view ends
 with the next page as a command: `N hits (more: relic5 search … --cursor …)`. Each hit's `text_snippet` is cut about 40 characters before the earliest query term and 80 after it, and
 `snippet_marks` lists `[start, end)` offsets of every term inside it: the Search page draws them, `relic5 search` bolds
@@ -183,6 +183,12 @@ A command called without what it needs
 `--with tools` and `--with all` leave out relic's own MCP calls (`relic_search`, `relic_found`, ...), so a search does not
 find earlier searches (#357). `--with self` searches them. An index built before this is rebuilt for the tools layer once,
 by the next `relic5 index`. A `relic5 search` typed in a shell is an ordinary command and stays in `tools`.
+
+**By meaning: `relic5 search "how do we keep a session at home" --semantic`** (#541). The embedder that runs on this Mac already
+(ANEEmbedBar, `ane-embed`) makes the query's vector and the hub searches with it. relic5 loads no model for it, and it asks only an
+embedder whose `/health` names the vector space of the stored vectors. When none answers you get hits by words, and the last line
+says why. Search this way for what something was about; for an id, a file name or an error leave it out. Every Mac needs its own
+embedder: one that is not at port 11435 or 11445 is named by `ane_url` under `[embed]` in `~/.config/relic5/config.toml`.
 
 ## Start every session where the last one left off (#352)
 

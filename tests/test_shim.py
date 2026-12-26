@@ -91,11 +91,11 @@ def test_hub_keeps_both_notes(root):
     assert ok and r["note"].startswith("semantic needs the query embedded")
 
 
-def test_a_query_tries_the_neural_engine_in_process_first(tmp_path, monkeypatch):
-    """Default order: ane2-ane (packages in this process), then the ANEEmbedBar app, then the GPU; the first that answers wins."""
+def test_a_query_asks_the_embedder_that_runs_first(tmp_path, monkeypatch):
+    """Default order (#538): the embedder that is up already, then ane2-ane (packages in this process), then the GPU; the first that answers wins."""
     import relic5.encode as E, relic5.worker as W
     monkeypatch.setattr(W, "CONFIG", str(tmp_path / "none.toml"))   # the defaults, not this machine's config
-    assert W.policy()["query"] == ["ane2-ane", "ane", "mps"]
+    assert W.policy()["query"] == ["running", "ane2-ane", "mps"]
     tried = []
     def enc(texts, model, engine):
         tried.append(engine)
@@ -105,10 +105,10 @@ def test_a_query_tries_the_neural_engine_in_process_first(tmp_path, monkeypatch)
     monkeypatch.setattr(E, "encode", enc)
     m = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "relic_search", "arguments": {"query": "x", "semantic": True}}}
     assert shim.add_vector(m)["params"]["arguments"]["vector"] == [0.6, 0.8]
-    assert tried == ["ane2-ane", "ane", "mps"]
+    assert tried == ["running", "ane2-ane", "mps"]
     tried.clear()
     monkeypatch.setattr(E, "encode", lambda texts, model, engine: tried.append(engine) or [[1.0, 0.0]])
-    assert shim.add_vector(m)["params"]["arguments"]["vector"] == [1.0, 0.0] and tried == ["ane2-ane"]
+    assert shim.add_vector(m)["params"]["arguments"]["vector"] == [1.0, 0.0] and tried == ["running"]
 
 
 def test_forward_sends_this_hubs_token_only(monkeypatch, tmp_path):

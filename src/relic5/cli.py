@@ -33,7 +33,7 @@
   relic5 serve [--root ~/relic5] [--host 127.0.0.1,<tailnet address>] [--port 8795] [--duck-mem 6GB]
   relic5 duck-mem [8GB] [--no-save]   the hub's DuckDB memory cap: read it, or set it live (saved for the next start);
                                   a change only from the hub itself or Nat's tailnet (no token is sent)
-  relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--json]     any machine, over tailscale
+  relic5 search <words> [--with tools] [--limit 20] [--since 7d] [--repo R] [--sort newest] [--cursor C] [--semantic] [--json]     any machine, over tailscale
   relic5 recap <session> [--limit 20|0] [--json]   what happened: turns asked, tools, files edited, how it ended
   relic5 show <uid | relic5://… | relic5://<YYYY-MM>/<msgkey>#<seq> | relic3://…> [--before 2] [--after 2]   one hit in full, with its neighbours
   relic5 open [<path> | <words>] [--print]   the page in the browser, signed in with this machine's token (or a search for the
@@ -240,6 +240,35 @@ def call(path: str, params: dict[str, str], timeout: float = 60) -> Json:
     if path == "/api/status" and local.local_first("/api/search"):
         MODE["reads"] = "local"   # status asked the hub; the other reads answer from the store
     return out
+
+
+def semantic(query: str, params: dict[str, str]) -> Json:
+    """A search by meaning (#541): the embedder that runs on this Mac makes the vector, the hub searches. It loads no model
+    of its own for one question: when no embedder answers, the hub gives hits by words, and the note says why. Without the
+    hub the store here answers, by words too (call)."""
+    import io
+    from . import local, shim
+    from .routes import args_of
+    if local.forced() or not URL:
+        return call("/api/search", {"q": query, "semantic": "1", **params})
+    ask: Json = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                 "params": {"name": "relic_search", "arguments": args_of(params.items()) | {"query": query, "semantic": True}}}
+    msg = shim.add_vector(ask, engines=["running"])
+    failed = msg.pop("_embed_failed", None)
+    try:
+        out = shim.forward(URL, msg)
+    except urllib.error.HTTPError:
+        raise
+    except urllib.error.URLError:   # nobody there: call() knows whether a store here may answer
+        return call("/api/search", {"q": query, "semantic": "1", **params})
+    got: Json = (out.get("result") if isinstance(out, dict) else None) or {"isError": True, "content": [{"text": str(out)}]}
+    said = got["content"][0]["text"]
+    if got.get("isError"):   # as /api/search words it
+        raise urllib.error.HTTPError(URL, 400, "", None, io.BytesIO(json.dumps({"error": said}, ensure_ascii=False).encode()))  # type: ignore[arg-type]
+    r: Json = json.loads(said)
+    if failed:
+        r["note"] = "searched by words, not by meaning: " + "; ".join(failed).removeprefix("running: RuntimeError: ")
+    return r
 
 
 def _local(path: str, params: dict[str, str], why: str, refused: int = 0) -> Json:
@@ -600,15 +629,17 @@ def _main(argv: list[str] | None = None) -> None:
         lit = rest[rest.index("--") + 1:] if "--" in rest else []   # after a bare --, every word is searched as is
         rest = rest[:rest.index("--")] if "--" in rest else rest
         params = {k: o for k in SEARCH_FLAGS if (o := _opt(rest, "--" + k))}
+        by_meaning = "--semantic" in rest
+        rest = [w for w in rest if w != "--semantic"]
         if bad := [w for w in rest if w.startswith("--") and len(w) > 2]:   # #316: never search a flag as a word
-            print(f"relic5: unknown option {bad[0]} for search (known: {' '.join('--' + k for k in SEARCH_FLAGS)} --json --local "
+            print(f"relic5: unknown option {bad[0]} for search (known: {' '.join('--' + k for k in SEARCH_FLAGS)} --semantic --json --local "
                   f"--hub --root; search a literal --word after --)", file=sys.stderr)
             sys.exit(EXIT_USAGE)
         words = rest + lit
         if not " ".join(words).strip():   # #319
             print(f"usage: {USAGE['search']}", file=sys.stderr)
             sys.exit(EXIT_USAGE)
-        r = call("/api/search", {"q": " ".join(words), **params})
+        r = semantic(" ".join(words), params) if by_meaning else call("/api/search", {"q": " ".join(words), **params})
         if as_json:
             print(json.dumps(r, ensure_ascii=False, indent=1))
         else:
@@ -619,7 +650,7 @@ def _main(argv: list[str] | None = None) -> None:
             more = ""
             if r.get("next_cursor"):   # #317: the next page, as a command to run
                 import shlex
-                again = [*words] + [x for k, v in params.items() if k != "cursor" for x in ("--" + k, v)] + ["--cursor", r["next_cursor"]]
+                again = [*words, *["--semantic"] * by_meaning] + [x for k, v in params.items() if k != "cursor" for x in ("--" + k, v)] + ["--cursor", r["next_cursor"]]
                 more = " (more: relic5 search " + " ".join(shlex.quote(x) for x in again) + ")"
             print(f"{len(r['hits'])} hits" + more)
             if r.get("note"):

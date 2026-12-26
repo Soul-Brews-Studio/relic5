@@ -34,8 +34,8 @@ def forward(url: str, msg: object) -> object:
     return json.loads(body) if body else None
 
 
-def add_vector(msg: Json, encode: Encoder | None = None) -> Json:
-    """A semantic relic_search with no vector gets one; anything else is returned as is."""
+def add_vector(msg: Json, encode: Encoder | None = None, engines: list[str] | None = None) -> Json:
+    """A semantic relic_search with no vector gets one; anything else is returned as is. `engines`: only these are tried."""
     p = msg.get("params") or {}
     a = p.get("arguments") or {}
     if msg.get("method") != "tools/call" or p.get("name") != "relic_search" or not a.get("semantic") or "vector" in a:
@@ -47,13 +47,14 @@ def add_vector(msg: Json, encode: Encoder | None = None) -> Json:
     else:   # query engines in policy order (Nat: "can we do query embed ane too?"): ANE, then MPS, then keyword
         from .encode import encode as enc
         from .worker import policy
-        for eng in policy()["query"]:
+        for eng in engines or policy()["query"]:
             try:
                 vec = enc([a.get("query", "")], a.get("model") or MODEL, engine=eng)[0]
                 break
             except Exception as ex:
                 failed.append(f"{eng}: {type(ex).__name__}: {str(ex)[:120]}")
-                print(f"relic5 mcp: query embedding on {eng} failed ({type(ex).__name__}: {ex})", file=sys.stderr)
+                if not engines:   # who named them tells it in words of its own
+                    print(f"relic5 mcp: query embedding on {eng} failed ({type(ex).__name__}: {ex})", file=sys.stderr)
     if vec is None:   # no engine answered: the hub answers by keyword; the reply says why (issue #25 follow-up)
         return msg | {"_embed_failed": failed or ["no query engine"]}
     a = {k: v for k, v in a.items() if k != "model"} | {"vector": vec}
