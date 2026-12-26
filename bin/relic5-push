@@ -23,7 +23,7 @@ case "$0" in */*) ME=$0 ;; *) if [ -f "./$0" ]; then ME=./$0; else ME=$(command 
 HERE=$(dirname "$ME")
 # What this push sends, as a number: bumped only when the behaviour changes (streams, meta files, _sync.json, local
 # hub...). relic_status compares this, not the git hash, which differs after every commit (relic4-scan, 2026-10-23).
-PUSH_FORMAT=14
+PUSH_FORMAT=15
 # The hub, from ONE place: RELIC5_HUB_SSH, else RELIC5_HUB when it is a target (user@host, local, s3://...), else the
 # first line of ~/.config/relic5/hub-ssh (RELIC5_HUB_SSH_FILE; beside hub-url). There is no built-in hub: a push
 # with no target stops (2026-12-18: an unset variable sent m5's parts to the old hub). RELIC5_HUB may be the hub's
@@ -301,6 +301,7 @@ fi
 # RELIC5_MEMORY_ROOTS (space-separated) adds homes this account does not own, e.g. another user's export
 # (/Users/Shared/nat-export/.claude, 2026-10-24: nat's notes, m5-nat retired). Their folder on the hub is
 # <parent>-<home> (nat-export-claude), so they never land on top of this account's "claude".
+NAMED=""   # what goes under names that people chose: a folder on the hub, the one here, line by line ("One name for two files" below)
 for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do
   [ -d "$H/projects" ] || continue
   name=$(basename "$H" | sed 's/^\.//')
@@ -314,6 +315,7 @@ for H in "$HOME"/.claude "$HOME"/.claude-* ${RELIC5_MEMORY_ROOTS:-}; do
   out=$(rsync -a $DRY --timeout=120 --stats --prune-empty-dirs --include='/*/' --include='/*/memory/' --include='/*/memory/*.md' --exclude='*' \
     "$FROM/" "$(to "$R$target/memory/$name/")" 2>&1) || { echo "$out" >&2; rc=1; continue; }
   report "memory:$name" "$out"
+  NAMED="${NAMED}memory/$name$nl$FROM$nl"
 done
 # Config files, raw (relic5 config.py makes them the "config" search layer, issue #269): where a rule is enforced, not
 # only remembered. Per account: ~/.claude*/CLAUDE.md and AGENTS.md, ~/.codex/AGENTS.md, every SKILL.md under
@@ -464,6 +466,7 @@ PY
     if [ -n "$DRY" ] || on_hub "mkdir -p '$target/config/$CUSER'"; then
       out=$(rsync -a $DRY --timeout=120 --stats "$CSTAGE/" "$(to "$R$target/config/$CUSER/")" 2>&1) || { echo "$out" >&2; rc=1; }
       report "config:$CUSER" "$out"
+      NAMED="${NAMED}config/$CUSER$nl$CSTAGE$nl"
     fi
   else rc=1; fi ;;
   esac
@@ -505,6 +508,7 @@ if [ "${RELIC5_GIT:-1}" != 0 ] && command -v ghq >/dev/null 2>&1; then
     out=$(rsync -a $DRY --timeout=120 --stats --exclude='.*' --include='*/' --include='*.log' --exclude='*' --prune-empty-dirs "$GITC/" "$(to "$R$target/git/")" 2>&1) \
       || { echo "$out" >&2; rc=1; }
     report git "$out"
+    NAMED="${NAMED}git$nl$GITC$nl"
   fi
 fi
 # Discord backups, text only (relic5 discord.py makes them the "discord" layer, kept off the public MCP): the servers
@@ -538,6 +542,43 @@ if [ -z "$S3HUB" ] && [ "${RELIC5_PUSH_READINGS:-1}" != 0 ]; then
     report session-readings "$out"
   fi
 fi
+# One name for two files (#469): a Mac's disk takes DustBoy.md and Dustboy.md for one, unless it was made to tell them apart, and any
+# Mac's disk does so with two ways to write an accent (é, or e and its accent), also one that tells case apart. Of such a pair the hub
+# keeps the file that came last, and nobody heard of it. Counted from the names here: the hub is asked only when there is a pair, and
+# shows its own folder for it, under a name in capitals, so nothing is written there. NFD + casefold is how APFS compares, tried 2026-12-26.
+ONENAME=""
+if [ -n "$NAMED" ] && command -v python3 >/dev/null 2>&1; then
+  n=$(python3 - "$NAMED" 2>/dev/null <<'PY'
+import filecmp, glob, os, sys, unicodedata
+said, files = sys.argv[1].split("\n"), []
+for to, top in zip(said[::2], said[1::2]):
+    if to.startswith("memory/"):   # beside the notes lie all transcripts: not walked
+        found = glob.glob(os.path.join(glob.escape(top), "*", "memory", "*.md"))
+    else:
+        found = [os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs if to != "git" or f.endswith(".log")]
+    files += [(to + p[len(top):], p) for p in found]
+accent = lambda s: unicodedata.normalize("NFD", s)
+out = []
+for fold in (lambda s: accent(accent(s).casefold()), accent):
+    first, same, other = {}, 0, 0
+    for rel, p in sorted(files):
+        q = first.setdefault(fold(rel), p)
+        if q != p:
+            same += 1
+            other += not filecmp.cmp(q, p, shallow=False)
+    out += [same, other]
+if out[0]:
+    print(*out)   # files that lose their name and how many of them say something else: by case and accents, by accents alone
+PY
+  ) || n=""
+  if [ -n "$n" ]; then
+    on_hub "cd '$target' && { [ . -ef '../$(printf %s "$MACHINE" | tr 'a-z' 'A-Z')' ] || { [ \"\$(uname)\" = Darwin ] && exit 4; }; }" >/dev/null 2>&1
+    case $? in 0) n=${n% * *} ;; 4) n=${n#* * } ;; *) n=0 ;; esac
+    case "$n" in 0*) ;; *) ONENAME=", \"one-name\": {\"files\": ${n% *}, \"differ\": ${n#* }}"
+      echo "one name       ${n% *} of these files have the name of another to the hub's disk, which keeps one of each (case, accents); ${n#* } say something else than the one kept (docs/SELF-HOSTING.md)" ;;
+    esac
+  fi
+fi
 # What this machine runs, so the hub can tell when machines differ (relic_status warns on a mismatch).
 # Over a non-login ssh (white pushing to itself, 2026-10-29) ~/.local/bin and ~/.cargo/bin are not on PATH: look there too,
 # or a machine that runs both tools reports "none" (relic-extract and relic4-scan, room relic5, 2026-10-31).
@@ -547,8 +588,8 @@ ver() {
   [ -n "$b" ] && "$b" --version 2>/dev/null | head -1 | sed 's/^[^ ]* //' || echo none
 }
 here=${STAMP:-$(cd "$HERE" && git log -1 --format=%h -- relic5-push 2>/dev/null)}; here=${here:-unknown}   # the commit that last changed this file
-printf '{"machine": "%s", "at": "%s", "relic-scan": "%s", "relic-extract": "%s", "relic5-push": "%s", "push-format": %s, "os": "%s"%s}\n' \
-  "$MACHINE" "$(date '+%FT%T%z')" "$(ver relic-scan)" "$(ver relic-extract)" "$here" "$PUSH_FORMAT" "$(uname -sm)" \
+printf '{"machine": "%s", "at": "%s", "relic-scan": "%s", "relic-extract": "%s", "relic5-push": "%s", "push-format": %s, "os": "%s"%s%s}\n' \
+  "$MACHINE" "$(date '+%FT%T%z')" "$(ver relic-scan)" "$(ver relic-extract)" "$here" "$PUSH_FORMAT" "$(uname -sm)" "$ONENAME" \
   "${SKIP:+, \"skipped\": $(cat "$VIEW/.skipped.json" 2>/dev/null || echo null)}" > "${TMPDIR:-/tmp}/relic5-versions.$$"
 # Its time is the machine's push time on the hub, and an older MISMATCH counts as stale from then on (#405): so not after
 # a push that lost part files.
