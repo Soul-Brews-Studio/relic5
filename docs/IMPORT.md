@@ -112,7 +112,8 @@ begins a remark. There is no such file by default.
 **First bring every `relic5-push` of that machine up to date**: one that does not know the list sends everything. This prints
 the old ones, and `relic5 import` does not start while there is one. (relic-extract's `after` hook, where it is in use, may name
 one in another place: renew that too.) The hub needs no new version to keep a session at home, but an older hub counts what it
-has put aside twice once the session is off the list again.
+has put aside twice once the session is off the list again. (With a [limited key](LIMITED-KEYS.md) the hub uses its own copy of the program for
+this, and a push stops when that one has another rule than the machine's.)
 
 ```sh
 grep -sL skip-sessions bin/relic5-push $(which -a relic5-push)

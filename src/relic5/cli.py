@@ -18,6 +18,8 @@
                                   from its parts (the old meta kept as sessions.parquet.bak-<stamp>)
   relic5 import relic3 [--weeks 2026W40-2026-09-28,...] [--all] [--out ~/.relic-import/relic3]
                                   old relic3 weeks -> relic-scan month files of the sessions no machine holds
+  relic5 receive <machine> [--root ~/relic5]   on the hub, only as the command of that machine's key in authorized_keys: the key
+                                  can push this machine and open no shell (docs/LIMITED-KEYS.md)
   relic5 passkey list | revoke <name>
                                   on the hub: the page's passkeys (passkeys.json, 0600); add one in Settings, Passkeys
   relic5 tui                      the hub in a terminal: status, live, search (+ show), jobs, queries
@@ -442,6 +444,9 @@ def _main(argv: list[str] | None = None) -> None:
             os.environ["RELIC5_HUB"] = "1"
         if (r_ := _opt(rest, "--root")) is not None:
             os.environ["RELIC5_ROOT"] = r_
+    if cmd == "receive":   # the one command of a machine's limited key (#502)
+        from .receive import main as receive
+        receive(rest)
     if cmd == "local-worker":   # relic5 mcp's embedded reader, in a child it can end when idle (local.Worker)
         from .local import worker_main
         return worker_main()

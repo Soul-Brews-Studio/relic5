@@ -180,6 +180,7 @@ rows in m5's store, 2026-12-21), so earlier search results do not. Default searc
 - `docs/RETIRED.md`: the trinity rule (cease as active, keep as record, name what succeeded it) and the ledger of
   everything relic5 retired. Read it before you unload, remove or move anything.
 - `docs/APPS.md`: every session-history app, with its verdict (keep, merge, retire).
+- `docs/LIMITED-KEYS.md`: an ssh key that can push one machine and open no shell on the hub (`relic5 receive`).
 - `docs/SELF-HOSTING.md`: running relic5 on your own machines: what you bring, and every setting whose default names
   the owner's hosts (#286).
 - `docs/PARTS.md`: the parquet files the hub reads (layout, columns, a minimal extractor), kept honest by
