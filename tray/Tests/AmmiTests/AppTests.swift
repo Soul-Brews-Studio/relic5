@@ -86,19 +86,19 @@ final class AppTests: XCTestCase {
     // MARK: how it is
 
     func testOneLostAnswerIsNoNews() async throws {
-        let m = try model(hub())
-        await m.refresh()
+        let m = try model(hub()), now = When.parse("2026-12-25T15:00:00Z")!              // the sample's own evening: by a real clock its backup is too old after three days
+        await m.refresh(now: now)
         XCTAssertEqual(m.scene.mood, .fine)
         XCTAssertEqual(m.scene.status?.hub, "reef")
         Stub.answer = { _ in (0, [:], "") }
-        await m.refresh()
+        await m.refresh(now: now)
         XCTAssertEqual(m.scene.mood, .fine)
-        await m.refresh()
+        await m.refresh(now: now)
         XCTAssertEqual(m.scene.mood, .down)
         XCTAssertEqual(m.scene.status?.hub, "reef")                                      // what it said last stays on the screen, dimmed
         XCTAssertTrue(m.scene.stale)
         Stub.answer = hub()
-        await m.refresh()
+        await m.refresh(now: now)
         XCTAssertEqual(m.scene.mood, .fine)
         XCTAssertFalse(m.scene.stale)
     }
