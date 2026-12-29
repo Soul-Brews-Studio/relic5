@@ -23,6 +23,7 @@ _BUSY: dict[str, threading.Event] = {}
 _LOCK = threading.Lock()
 MAX = 512
 MAX_AGE_S = 3600.0
+ERROR_S = 5.0
 AGES: "contextvars.ContextVar[list[float] | None]" = contextvars.ContextVar("relic5_ages", default=None)
 STATS = {"hit": 0, "stale": 0, "miss": 0}
 
@@ -42,10 +43,17 @@ def _told(v: Any, age: float = 0.0) -> Any:
     return v
 
 
+def _failed(v: Any) -> bool:
+    """An error, as a route answers it (a status of 400 or more) or a tool (ok, answer)."""
+    return getattr(v, "status_code", 200) >= 400 or (isinstance(v, tuple) and len(v) == 2 and v[0] is False)
+
+
 def _compute(key: str, fn: Callable[[], Any], ev: threading.Event) -> Any:
     try:
         v = fn()
         with _LOCK:
+            if _failed(v) and (old := _VAL.get(key)) and not _failed(old[1]):
+                return v      # an error does not take the place of an answer
             _VAL[key] = (time.time(), v)
             if len(_VAL) > MAX:   # the oldest out
                 for k in sorted(_VAL, key=lambda k: _VAL[k][0])[: len(_VAL) - MAX]:
@@ -63,6 +71,9 @@ def get(key: str, ttl: float, fn: Callable[[], Any]) -> Any:
     oldest = max_age()
     with _LOCK:
         have = _VAL.get(key)
+        # an error counts for a few seconds: "no vectors on the hub yet" stayed on the Map for minutes after they had come
+        if have and _failed(have[1]):
+            oldest = min(oldest, ERROR_S)
         busy = _BUSY.get(key)
         age = time.time() - have[0] if have else 0.0
         if have and age < min(ttl, oldest):

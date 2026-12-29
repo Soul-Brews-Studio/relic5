@@ -406,7 +406,7 @@ export function SearchView({ st, setSt, machine, setMachine, machines, recent, t
     <>
       <header className="mb-5">
         <h1 className="m-0 text-xl font-extrabold tracking-[-0.02em] text-text">Search</h1>
-        <p className="m-0 mt-1.5 text-sm text-muted">Every session on {machines.length ? machines.join(", ") : "every machine"}, each message counted once. Thai works inside words.</p>
+        <p className="m-0 mt-1.5 text-sm text-muted">Every session on {machines.length ? machines.join(", ") : "every machine"}, each message counted once. Thai is split into words.</p>
       </header>
       <form onSubmit={e => { e.preventDefault(); go(draft); }} className="mb-4 flex gap-3">
         <label className="relative flex min-w-0 flex-1 items-center">
