@@ -9,7 +9,7 @@ R=$HOME/.local/bin/relic5
 
 | agent | add it | see it |
 |---|---|---|
-| Claude Code | `claude mcp add -s user relic5 -- "$R" mcp` | `claude mcp get relic5` says Connected. (The command starts. The hub may still be off) |
+| Claude Code | `claude mcp add -s user relic5 -- "$R" mcp` | `claude mcp get relic5` says Connected. (The command starts. The hub may still be off. "Not checked": ask from a folder that Claude Code trusts) |
 | Claude Code with GLM (z.ai) | the same line. With another `CLAUDE_CONFIG_DIR`, set that first | the same |
 | Codex | `codex mcp add relic5 -- "$R" mcp` | `codex mcp get relic5`. (`codex mcp list` says Auth "Unsupported". That is right: the command signs in by itself) |
 | Antigravity (`agy`) | the file below | `/mcp` in a session |
