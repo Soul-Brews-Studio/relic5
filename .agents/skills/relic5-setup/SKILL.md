@@ -97,8 +97,8 @@ The web page shows the hub by its computer's own name; NAME is in the list of ma
 Say this to the person, with the real numbers, and wait for a yes:
 
 > relic5 will read N session files here and send the whole conversations, with thinking and tool calls, to HUB. Along go Claude's memory
-> notes, the notes of ψ vaults, all CLAUDE.md, AGENTS.md and SKILL.md files, and the commit messages of every repository that `ghq list`
-> names. Texts are not
+> notes, the notes of ψ vaults, all CLAUDE.md, AGENTS.md and SKILL.md files, and the commits (message, author, e-mail
+> address, no code) of every repository that `ghq list` names. Discord backups and readings too, where this machine has any. Texts are not
 > redacted. Is there a session, a folder or a kind that must stay here?
 
 **Your own session is one of the N.** Did you see a text that has to stay, in a listing or a file? Then put the id of this session on the list
@@ -109,7 +109,9 @@ folders; it looks below the home and in `/opt/Code`.
 
 What must stay goes into a file **before** the import, one a line: session ids into `~/.config/relic5/skip-sessions`, folders into
 `~/.config/relic5/skip-folders`. Or the other way round: with `~/.config/relic5/only-folders` nothing goes but what belongs to
-these folders, their notes, rule files and commits too. No commits at all: `export RELIC5_GIT=0`. Copies from old computers, or `/opt/Code`: a text in
+these folders, their notes, rule files and commits too. A whole kind stays with `export` of `RELIC5_GIT=0`
+(commits), `RELIC5_CONFIG=0` (rule files, skills), `RELIC5_DISCORD=0` or `RELIC5_PUSH_READINGS=0`, now and for every later import. Memory notes
+have no such switch: they stay with their session or folder. Copies from old computers, or `/opt/Code`: a text in
 `~/.relic-scan/_config.json`, `{"exclude": ["/old-laptop/"]}`, leaves them out (`scan` does not read this file, `run --dry-run` does). More: [docs/IMPORT.md](../../../docs/IMPORT.md).
 
 See what would go. The first two write on this machine only, `-n` sends nothing. Its line `skip list` must say `unmatched=0`: a number there is
@@ -126,7 +128,9 @@ RELIC5_NEW_MACHINE=1 relic5 import --wait       # RELIC5_NEW_MACHINE=1 only this
 ```
 
 **You must see `sync OK`** in the box at the end. A hub without an embedder also says "the hub has no embedder: N texts wait for a
-vector" and ends with exit code 1. With `sync OK` that is fine: search by words works, search by meaning waits for one. Later, after new sessions: `relic5 import`.
+vector" and ends with exit code 1. With `sync OK` that is fine: search by words works, search by meaning waits for one. "new 0" in the box after a preview is right: the
+preview has read the files already, and what was sent stands in the line `text … · thinking … · tools …`. Later, after new sessions:
+`relic5 import`.
 
 ## 5. Prove it
 
@@ -139,7 +143,12 @@ relic5 recap <the session id of a hit>          # the 8 characters shown are eno
 relic5 open                                     # the web page, signed in. It opens a browser: no screen? --print gives the link
 ```
 
-Something was to stay at home? Search a word of it as well, three times: plain, `--with thinking`, `--with tools`. Each must say `0 hits`.
+Something was to stay at home?
+
+- `relic5 recap <its id>` must say that there is no such session.
+- On a machine that is its own hub, also search a word of it, **without `--hub`**: plain, then `--with thinking`, `--with tools`, `--with memory`.
+  Each must say `0 hits`. (A plain search does not look into those kinds.)
+- On a machine that joined a hub do not search a secret word: the hub keeps a list of all questions, and the word would stand there.
 
 ## 6. Connect the agents
 

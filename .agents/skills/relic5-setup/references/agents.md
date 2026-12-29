@@ -14,7 +14,7 @@ R=$HOME/.local/bin/relic5
 | Codex | `codex mcp add relic5 -- "$R" mcp` | `codex mcp get relic5`. (`codex mcp list` says Auth "Unsupported". That is right: the command signs in by itself) |
 | Antigravity (`agy`) | the file below | `/mcp` in a session |
 
-Antigravity reads `~/.gemini/config/mcp_config.json`. Add this entry and leave the others in the file as they are:
+Antigravity reads `~/.gemini/config/mcp_config.json`. (So its own program says; Codex and Claude Code were tried, this one not yet.) Add this entry and leave the others in the file as they are:
 
 ```json
 { "mcpServers": { "relic5": { "command": "/Users/you/.local/bin/relic5", "args": ["mcp"] } } }
