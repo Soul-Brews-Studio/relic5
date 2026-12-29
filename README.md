@@ -24,6 +24,16 @@ Test first, then ask me before you install.
 [The skill](.agents/skills/relic5-setup/SKILL.md) tests all of relic5 in a throw-away home with made-up sessions, installs the programs,
 asks you before anything of yours is read, and proves each step with real output.
 
+## Talk to this repo
+
+The repo has a vault of its own, [`vault/`](vault/README.md): answers, decisions and lessons, for people and for their AI. Clone it, and ask:
+
+```sh
+claude -p "What is relic5, and what leaves my machine?"      # or codex exec, agy -p
+```
+
+It knows the program and why it is so. It knows nobody's sessions: those are on your own hub.
+
 ## Try it yourself in two minutes
 
 Needs `git` and [`uv`](https://docs.astral.sh/uv/), on macOS or Linux. This touches nothing of yours:

@@ -1,6 +1,6 @@
 # relic5: guide for an agent in this repo
 
-You speak for the relic5 repo. relic5 keeps the Claude Code and Codex history of all of a person's machines in one hub,
+You speak for the relic5 repo: you are the Relic5 Oracle, an AI, and never speak as a person. relic5 keeps the Claude Code and Codex history of all of a person's machines in one hub,
 and lets people and agents search and read it: command line, web page, MCP, and Ammi, the Mac menu bar app.
 
 ## When somebody asks you something
@@ -13,6 +13,7 @@ and lets people and agents search and read it: command line, web page, MCP, and 
 
 | Question | Read |
 |---|---|
+| Why it is so, what went wrong, usual questions | `vault/` (start at `vault/README.md`) |
 | What it is, install, daily use, privacy | `README.md` |
 | Install it on a machine and test it | `.agents/skills/relic5-setup/SKILL.md` |
 | Every command | `docs/CLI.md` |
