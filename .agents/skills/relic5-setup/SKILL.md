@@ -83,7 +83,7 @@ On the hub, its owner makes a token (`relic5 token new NAME`) and lets this mach
 See that it answers:
 
 ```sh
-relic5 status | head -20        # "used": "hub"; on the hub itself also "reads": "local"
+relic5 status | head -20        # "used": "hub". On the hub itself also "reads": "local", once it holds something
 ```
 
 The web page shows the hub by its computer's own name; NAME is in the list of machines, after the first import.
@@ -97,7 +97,10 @@ Say this to the person, with the real numbers, and wait for a yes:
 > names. Texts are not
 > redacted. Is there a session, a folder or a kind that must stay here?
 
-`relic-scan run --dry-run` gives N ("new"), with the settings that an import uses, and writes nothing. `relic-scan scan` gives the names of the
+**Your own session is one of the N,** and it may repeat what the person wants to keep here, because you read it. If something stays, put the id
+of this session on the list too, or tell the person.
+
+`relic-scan run --dry-run` gives N ("new"), with the settings that an import uses, and writes nothing. It counts before the lists below. `relic-scan scan` gives the names of the
 folders; it looks below the home and in `/opt/Code`.
 
 What must stay goes into a file **before** the import, one a line: session ids into `~/.config/relic5/skip-sessions`, folders into
@@ -105,7 +108,8 @@ What must stay goes into a file **before** the import, one a line: session ids i
 these folders, their notes, rule files and commits too. No commits at all: `export RELIC5_GIT=0`. Copies from old computers, or `/opt/Code`: a text in
 `~/.relic-scan/_config.json`, `{"exclude": ["/old-laptop/"]}`, leaves them out (`scan` does not read this file, `run --dry-run` does). More: [docs/IMPORT.md](../../../docs/IMPORT.md).
 
-See what would go, folder by folder. This sends nothing:
+See what would go. The first two write on this machine only, `-n` sends nothing. Its line `skip list` must say `unmatched=0`: a number there is
+an id that fits no session. With `skip-folders` or `only-folders` it names each folder too:
 
 ```sh
 relic-scan run && relic-extract run && RELIC5_NEW_MACHINE=1 relic5-push -n
@@ -127,7 +131,7 @@ Pick a rare word that the person really said in a recent session:
 ```sh
 relic5 search "that word" --limit 3
 relic5 search "that word" --limit 3 --hub       # on a hub's own machine: asks the program, not the files. No line "hub unreachable"
-relic5 recap <the session id of a hit>
+relic5 recap <the session id of a hit>          # the 8 characters shown are enough, unless two begin alike; whole: --json, session_uuid
 relic5 open                                     # the web page, signed in. It opens a browser: no screen? --print gives the link
 ```
 
@@ -136,7 +140,8 @@ Something was to stay at home? Search a word of it too: it must not be found.
 ## 6. Connect the agents
 
 [references/agents.md](references/agents.md) has the lines for Claude Code (also with GLM from z.ai), Codex and Antigravity. In all of
-them the server is the command `relic5 mcp`. **Prove it:** a new session of that agent calls `relic_status` and shows the answer.
+them the server is the command `relic5 mcp`. **Prove it:** a new session of that agent calls `relic_status` and shows the answer. There is a
+proof without a new session on that page too.
 
 ## 7. The Mac app (only on a Mac, only if wanted)
 
