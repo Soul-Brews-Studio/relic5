@@ -110,7 +110,7 @@ def tool(name):
 
 def rust():
     for p in (REPO / "cli/target/native/relic5", REPO / "cli/target/release/relic5", *tools("relic5")):   # `uv run` puts the core first on the PATH
-        if Path(p).exists() and "(engine" in subprocess.run([str(p), "--version"], capture_output=True, text=True, timeout=60).stdout:
+        if Path(p).exists() and open(p, "rb").read(2) != b"#!":   # the core is a script of Python's; a small build does not say "(engine rs)"
             return str(p)
 
 
@@ -291,7 +291,7 @@ try:
     @check("tools", "relic5, the Rust command")
     def _():
         if not RUST:
-            raise Skip("not installed: `just cli`. The core alone does everything but import, link, searched and trace")
+            raise Skip("not installed: `setup.sh tools --go`. The core alone does everything but import, link, searched and trace")
         return run([RUST, "--version"], hubenv).stdout.strip()
 
     @check("tools", "relic-scan and relic-extract")

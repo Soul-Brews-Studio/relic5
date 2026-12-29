@@ -37,7 +37,7 @@ look() {
   for f in machine hub-ssh hub-url; do say "$(printf '%-13s' "$f") $(first "$CONF/$f")"; done
   [ -s "$CONF/token" ] && say "token         there (never print it)" || say "token         none"
   [ -d "$HOME/relic5/parts" ] && say "store         ~/relic5 holds: $(ls "$HOME/relic5/parts" | tr '\n' ' ')" || say "store         none"
-  for d in "$HOME/.claude/projects" "$HOME/.codex/sessions"; do [ -d "$d" ] && say "sessions      $d: $(find "$d" -name '*.jsonl' | wc -l | tr -d ' ') files" || true; done
+  for d in "$HOME/.claude/projects" "$HOME/.codex/sessions"; do [ -d "$d" ] && say "sessions      $d: $(find "$d" -name '*.jsonl' ! -name '._*' | wc -l | tr -d ' ') files" || true; done
 }
 
 old_extract() { have relic-extract >/dev/null && ! relic-extract status --help 2>/dev/null | grep -q -- --json; }   # its version number did not change with this

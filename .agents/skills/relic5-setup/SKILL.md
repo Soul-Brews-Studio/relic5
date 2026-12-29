@@ -83,7 +83,7 @@ On the hub, its owner makes a token (`relic5 token new NAME`) and lets this mach
 See that it answers:
 
 ```sh
-relic5 status | head -20        # "used": "hub"  (or "local" on the hub itself)
+relic5 status | head -20        # "used": "hub"; on the hub itself also "reads": "local"
 ```
 
 The web page shows the hub by its computer's own name; NAME is in the list of machines, after the first import.
@@ -92,14 +92,26 @@ The web page shows the hub by its computer's own name; NAME is in the list of ma
 
 Say this to the person, with the real numbers, and wait for a yes:
 
-> relic5 will read the session files that `relic-scan scan` lists here (N files in these folders: …) and send the whole conversations, with
-> thinking and tool calls, to HUB. Along go Claude's memory notes, the CLAUDE.md, AGENTS.md and SKILL.md files, and the messages of your own
-> git commits. Texts are not redacted. Is there a session or a folder that must stay here?
+> relic5 will read N session files here and send the whole conversations, with thinking and tool calls, to HUB. Along go Claude's memory
+> notes, the notes of ψ vaults, all CLAUDE.md, AGENTS.md and SKILL.md files, and the commit messages of every repository that `ghq list`
+> names. Texts are not
+> redacted. Is there a session, a folder or a kind that must stay here?
+
+`relic-scan run --dry-run` gives N ("new"), with the settings that an import uses, and writes nothing. `relic-scan scan` gives the names of the
+folders; it looks below the home and in `/opt/Code`.
 
 What must stay goes into a file **before** the import, one a line: session ids into `~/.config/relic5/skip-sessions`, folders into
-`~/.config/relic5/skip-folders`. Or the other way round: with `~/.config/relic5/only-folders` nothing but these folders goes, and no commits
-and no settings files. `relic-scan` also finds copies from old computers and looks in `/opt/Code`: a text in
-`~/.relic-scan/_config.json`, `{"exclude": ["/old-laptop/"]}`, leaves such places out. More: [docs/IMPORT.md](../../../docs/IMPORT.md).
+`~/.config/relic5/skip-folders`. Or the other way round: with `~/.config/relic5/only-folders` nothing goes but what belongs to
+these folders, their notes, rule files and commits too. No commits at all: `export RELIC5_GIT=0`. Copies from old computers, or `/opt/Code`: a text in
+`~/.relic-scan/_config.json`, `{"exclude": ["/old-laptop/"]}`, leaves them out (`scan` does not read this file, `run --dry-run` does). More: [docs/IMPORT.md](../../../docs/IMPORT.md).
+
+See what would go, folder by folder. This sends nothing:
+
+```sh
+relic-scan run && relic-extract run && RELIC5_NEW_MACHINE=1 relic5-push -n
+```
+
+Then send:
 
 ```sh
 RELIC5_NEW_MACHINE=1 relic5 import --wait       # RELIC5_NEW_MACHINE=1 only this first time
@@ -114,6 +126,7 @@ Pick a rare word that the person really said in a recent session:
 
 ```sh
 relic5 search "that word" --limit 3
+relic5 search "that word" --limit 3 --hub       # on a hub's own machine: asks the program, not the files. No line "hub unreachable"
 relic5 recap <the session id of a hit>
 relic5 open                                     # the web page, signed in. It opens a browser: no screen? --print gives the link
 ```
