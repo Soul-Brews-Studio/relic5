@@ -11,10 +11,11 @@ real output. Never write "should work".**
 ## Rules
 
 1. **Nothing leaves this machine before the person has said yes** to the first import (step 4). It sends whole conversations.
-2. **Ask before** you start a service that stays, change a hub address that is already set, or put a program over another one.
-3. **Never print a token,** never put one into a command, a chat or a file in a repository.
-4. **One hub.** If `look` (step 1) shows a `hub-url`, this machine belongs to a hub. Join that one (step 3 b), never start a second.
-5. You yourself use no `sudo`, no `--force` and no `rm -rf`. (`setup.sh` and `check.py` clear up only what they made.) If a step fails, read
+2. **Never open or quote a session that must stay here.** Your own conversation is sent too, and it takes along what you read. It has happened.
+3. **Ask before** you install, start a service that stays, change a hub address that is already set, or put a program over another one.
+4. **Never print a token,** never put one into a command, a chat or a file in a repository.
+5. **One hub.** If `look` (step 1) shows a `hub-url`, this machine belongs to a hub. Join that one (step 3 b), never start a second.
+6. You yourself use no `sudo`, no `--force` and no `rm -rf`. (`setup.sh` and `check.py` clear up only what they made.) If a step fails, read
    "When it fails" below, then report what you saw.
 
 ## 1. Get it, and look
@@ -49,7 +50,8 @@ Only a test was asked for? Report the table now, and stop here.
 
 ## 3. Install
 
-The programs. Without `--go` it only says what it would do. Show that to the person first:
+The programs. Without `--go` it only says what it would do. Show that to the person, say that it takes about 3 GB (most of it is PyTorch, for
+search by meaning on a Mac) and some minutes, and wait for a yes:
 
 ```sh
 sh .agents/skills/relic5-setup/scripts/setup.sh tools
@@ -68,7 +70,9 @@ sh .agents/skills/relic5-setup/scripts/setup.sh one NAME --go
 .venv/bin/relic5 serve --root ~/relic5 --port $RELIC5_PORT        # leave it running, in a pane or in the background
 ```
 
-To start it at every login (ask first): `setup.sh service --go`. It prints how to turn that off.
+To stop it: end that process (`kill`, no `-9`). To start it at every login (ask first): `setup.sh service --go`. It prints how to turn that off.
+Do other people use this computer? Every account on it can ask this hub. Start it with `RELIC5_DOORS=token` before the command, and give this
+machine a token too ([docs/SELF-HOSTING.md](../../../docs/SELF-HOSTING.md)).
 
 **b) A hub runs elsewhere:** the person gives you its ssh name and address.
 
@@ -97,8 +101,8 @@ Say this to the person, with the real numbers, and wait for a yes:
 > names. Texts are not
 > redacted. Is there a session, a folder or a kind that must stay here?
 
-**Your own session is one of the N,** and it may repeat what the person wants to keep here, because you read it. If something stays, put the id
-of this session on the list too, or tell the person.
+**Your own session is one of the N.** Did you see a text that has to stay, in a listing or a file? Then put the id of this session on the list
+too, or tell the person.
 
 `relic-scan run --dry-run` gives N ("new"), with the settings that an import uses, and writes nothing. It counts before the lists below. `relic-scan scan` gives the names of the
 folders; it looks below the home and in `/opt/Code`.
@@ -135,7 +139,7 @@ relic5 recap <the session id of a hit>          # the 8 characters shown are eno
 relic5 open                                     # the web page, signed in. It opens a browser: no screen? --print gives the link
 ```
 
-Something was to stay at home? Search a word of it too: it must not be found.
+Something was to stay at home? Search a word of it as well, three times: plain, `--with thinking`, `--with tools`. Each must say `0 hits`.
 
 ## 6. Connect the agents
 
@@ -161,7 +165,7 @@ End with this, filled in from real output:
 relic5 <version> on <system>
 check:    <n> passed, <n> failed, <n> skipped (<why>)
 mode:     one machine | joined <hub>
-import:   <n> sessions, sync OK | not done: <why>
+import:   <n> sessions sent, <n> stayed here, sync OK | not done: <why>
 search:   "<word>" -> <n> hits
 agents:   <which>, relic_status answered yes/no
 open:     <what the person still has to decide>
@@ -180,6 +184,9 @@ open:     <what the person still has to decide>
 | `SYNC MISMATCH` | the hub holds other counts than were sent | wait a minute, `relic5 import --wait` again; still so: report both lines |
 | a search finds nothing that was just said | not imported, or not indexed yet | `relic5 import --wait`, then `relic5 pending` |
 | a Thai word is not found | Thai is split by a dictionary: `ชามะลิ` is one word, `มะลิ` alone does not find it | search the longer word |
+| `relic5 doctor` on a new hub: a missing backup, texts without a vector | the state of every new hub, no broken install | tell the person about the backup |
+| `400 no vectors on the hub yet` | `--semantic` before the first vectors were made | search by words; an embedder |
+| `status` says "used": "local", "hub unreachable" | the hub does not run | start it (step 3) |
 | `--semantic` finds nothing | it leaves out texts under 80 characters, and needs vectors | search by words; [docs/EMBED-ENGINES.md](../../../docs/EMBED-ENGINES.md) |
 | `relic5-core not found` | only the small half is installed | `setup.sh tools --go` |
 

@@ -9,7 +9,7 @@ R=$HOME/.local/bin/relic5
 
 | agent | add it | see it |
 |---|---|---|
-| Claude Code | `claude mcp add -s user relic5 -- "$R" mcp` | `claude mcp get relic5` says Connected |
+| Claude Code | `claude mcp add -s user relic5 -- "$R" mcp` | `claude mcp get relic5` says Connected. (The command starts. The hub may still be off) |
 | Claude Code with GLM (z.ai) | the same line. With another `CLAUDE_CONFIG_DIR`, set that first | the same |
 | Codex | `codex mcp add relic5 -- "$R" mcp` | `codex mcp get relic5`. (`codex mcp list` says Auth "Unsupported". That is right: the command signs in by itself) |
 | Antigravity (`agy`) | the file below | `/mcp` in a session |
@@ -24,7 +24,11 @@ An entry named `relic5` is there already? Look where it points (`claude mcp get 
 
 Then start a **new** session of the agent and ask: "Call relic_status of the MCP server relic5 and tell me how many machines the hub has." An
 old session does not see a server that was added later. The agent may ask the person whether it may call the tool. Started without a person
-(`codex exec`), it may cancel the call instead; that says nothing about relic5.
+it cancels the call instead, and that says nothing about relic5. For Claude Code there is a way:
+
+```sh
+claude -p "Call relic_status and tell me how many machines the hub has." --allowedTools mcp__relic5__relic_status
+```
 
 Without an agent, the same server and the same question:
 

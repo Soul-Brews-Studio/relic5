@@ -47,6 +47,8 @@ sh $S one mymac --go             # this machine is the hub and sends to itself
 .venv/bin/relic5 serve           # the hub: http://127.0.0.1:8795
 ```
 
+The programs take about 3 GB; most of it is PyTorch, for search by meaning on a Mac.
+
 Then the first import. **It sends your whole conversations to the hub,** so first name the sessions that must stay at home in
 `~/.config/relic5/skip-sessions`, one id a line ([docs/IMPORT.md](docs/IMPORT.md)):
 
