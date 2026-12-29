@@ -9,12 +9,12 @@ R=$HOME/.local/bin/relic5
 
 | agent | add it | see it |
 |---|---|---|
-| Claude Code | `claude mcp add -s user relic5 -- "$R" mcp` | `claude mcp get relic5` says Connected |
+| Claude Code | `claude mcp add -s user relic5 -- "$R" mcp` | `claude mcp get relic5` says Connected. (The command starts. The hub may still be off) |
 | Claude Code with GLM (z.ai) | the same line. With another `CLAUDE_CONFIG_DIR`, set that first | the same |
-| Codex | `codex mcp add relic5 -- "$R" mcp` | `codex mcp get relic5` (Auth "Unsupported" is right: the command signs in by itself) |
+| Codex | `codex mcp add relic5 -- "$R" mcp` | `codex mcp get relic5`. (`codex mcp list` says Auth "Unsupported". That is right: the command signs in by itself) |
 | Antigravity (`agy`) | the file below | `/mcp` in a session |
 
-Antigravity reads `~/.gemini/config/mcp_config.json`. Add this entry and leave the others in the file as they are:
+Antigravity reads `~/.gemini/config/mcp_config.json`. (So its own program says; Codex and Claude Code were tried, this one not yet.) Add this entry and leave the others in the file as they are:
 
 ```json
 { "mcpServers": { "relic5": { "command": "/Users/you/.local/bin/relic5", "args": ["mcp"] } } }
@@ -22,8 +22,22 @@ Antigravity reads `~/.gemini/config/mcp_config.json`. Add this entry and leave t
 
 An entry named `relic5` is there already? Look where it points (`claude mcp get relic5`, `codex mcp get relic5`). Do not add a second.
 
-Then start a **new** session of the agent and ask: "Call relic_status and tell me how many machines the hub has." An old session does
-not see a server that was added later.
+Then start a **new** session of the agent and ask: "Call relic_status of the MCP server relic5 and tell me how many machines the hub has." An
+old session does not see a server that was added later. The agent may ask the person whether it may call the tool. Started without a person
+it cancels the call instead, and that says nothing about relic5. For Claude Code there is a way:
+
+```sh
+claude -p "Call relic_status and tell me how many machines the hub has." --allowedTools mcp__relic5__relic_status
+```
+
+Without an agent, the same server and the same question:
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"try","version":"1"}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"relic_status","arguments":{}}}' | "$R" mcp | tail -1 | cut -c1-300
+```
+
+It must begin with `{"jsonrpc": "2.0", "id": 2, "result"`.
 
 ## This skill, for each agent
 
