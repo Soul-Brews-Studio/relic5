@@ -146,7 +146,8 @@ relic5 open                                     # the web page, signed in. It op
 Something was to stay at home?
 
 - `relic5 recap <its id>` must say that there is no such session.
-- On a machine that is its own hub, also search a word of it, **without `--hub`**: plain, then `--with thinking`, `--with tools`, `--with memory`.
+- On a machine that is its own hub, also search a rare word that only this session has. **The person names it: do not open the session to
+  find one.** Without `--hub`: plain, then `--with thinking`, `--with tools`, `--with memory`.
   Each must say `0 hits`. (A plain search does not look into those kinds.)
 - On a machine that joined a hub do not search a secret word: the hub keeps a list of all questions, and the word would stand there.
 
