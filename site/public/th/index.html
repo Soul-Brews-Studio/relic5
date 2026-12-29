@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>relic5 — ค้นทุกอย่างที่เคยคุยกับ AI จากทุกเครื่องในที่เดียว</title>
+<meta name="description" content="วิธีให้ AI ติดตั้ง relic5 ให้ วิธีลองเองใน 2 นาที และคำสั่งที่ใช้บ่อย">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<style>
+  @font-face { font-family: "Bricolage"; src: url("../fonts/BricolageGrotesque.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+  @font-face { font-family: "JBM"; src: url("../fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+  :root {
+    --bg: #0a0a0f; --panel: #0f0f14; --raised: #181820; --deep: #08080c;
+    --line: rgb(255 255 255 / .11); --line-strong: rgb(255 255 255 / .19);
+    --text: #f0f2f7; --soft: #d6dbe5; --muted: #aab2c3; --faint: #9099ac;
+    --accent: #64b5f6; --on-accent: #06121f; --accent-wash: rgb(100 181 246 / .10);
+    --amber: #f5b73b; --ok: #6fd6a0; --violet: #b79bf0; --rose: #f28fad;
+    --display: "Bricolage", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+    --mono: "JBM", ui-monospace, "SF Mono", Menlo, monospace;
+    --wrap: 1120px;
+  }
+  * { box-sizing: border-box; }
+  html, body { overflow-x: clip; }
+  body { margin: 0; background: var(--bg); color: var(--soft); font: 17px/1.65 var(--body); -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+  code, pre, .mono { font-family: var(--mono); }
+  code { font-size: .88em; color: var(--text); background: var(--raised); padding: .1em .4em; border-radius: 5px; }
+  .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+  h1, h2, h3 { font-family: var(--display); color: var(--text); font-style: normal; letter-spacing: -.02em; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+  header.top { position: sticky; top: 0; z-index: 5; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(10px); }
+  header.top .wrap { display: flex; align-items: center; gap: 20px; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+  .brand b { font: 700 22px/1 var(--display); color: var(--accent); }
+  .brand .v { font: 12px var(--mono); color: var(--muted); background: var(--raised); padding: 3px 7px; border-radius: 5px; }
+  nav.links { margin-left: auto; display: flex; gap: 4px; }
+  nav.links a { color: var(--soft); text-decoration: none; font-size: 15px; padding: 8px 12px; border-radius: 8px; white-space: nowrap; }
+  nav.links a:hover { background: var(--raised); color: var(--text); }
+  @media (max-width: 720px) { nav.links { display: none; } .brand .v { display: none; } }
+
+  .hero { padding: 88px 0 56px; }
+  .hero .grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+  .hero h1 { font-size: clamp(40px, 5.4vw, 66px); line-height: 1.02; font-weight: 750; }
+  .hero h1 .accent { color: var(--accent); }
+  .hero p.lede { font-size: 20px; color: var(--soft); max-width: 34em; margin: 24px 0 0; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+  .btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: 10px; font-weight: 650; font-size: 16px; text-decoration: none; white-space: nowrap; border: 1px solid var(--line-strong); color: var(--text); background: var(--raised); }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .note { margin-top: 18px; font-size: 14px; color: var(--muted); }
+  @media (max-width: 900px) { .hero { padding: 56px 0 32px; } .hero .grid { grid-template-columns: minmax(0, 1fr); gap: 36px; } }
+
+  figure.shot { margin: 0; border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at 50% 40%, var(--raised) 0%, var(--deep) 75%); overflow: hidden; }
+  figure.shot svg { display: block; width: 100%; height: auto; }
+  figure.shot figcaption { border-top: 1px solid var(--line); padding: 10px 16px; font: 12px var(--mono); color: var(--faint); }
+
+  section.band { padding: 72px 0; border-top: 1px solid var(--line); }
+  section.band h2 { font-size: clamp(30px, 3.6vw, 42px); line-height: 1.1; font-weight: 700; max-width: 20em; text-wrap: balance; }
+  section.band p.sub { font-size: 18px; max-width: 40em; margin: 14px 0 0; color: var(--muted); }
+
+  .flow { margin-top: 40px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; counter-reset: s; }
+  .flow li { list-style: none; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 20px; position: relative; }
+  .flow li::before { counter-increment: s; content: counter(s); font: 600 13px var(--mono); color: var(--accent); }
+  .flow h3 { font-size: 19px; margin: 8px 0 6px; }
+  .flow p { margin: 0; font-size: 15.5px; color: var(--muted); }
+  .flow { padding: 0; }
+  @media (max-width: 900px) { .flow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  @media (max-width: 560px) { .flow { grid-template-columns: minmax(0, 1fr); } }
+
+  .feat { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; margin-top: 56px; }
+  .feat.flip > :first-child { order: 2; }
+  .feat h3 { font-size: 26px; font-weight: 700; }
+  .feat p { margin: 12px 0 0; color: var(--muted); }
+  .feat ul { margin: 16px 0 0; padding-left: 20px; color: var(--soft); }
+  .feat li { margin: 6px 0; }
+  .feat li::marker { color: var(--accent); }
+  @media (max-width: 900px) { .feat, .feat.flip { grid-template-columns: minmax(0, 1fr); gap: 24px; } .feat.flip > :first-child { order: 0; } }
+
+  pre.call { margin: 0; padding: 20px 22px; background: var(--deep); border: 1px solid var(--line); border-radius: 16px; overflow-x: auto; font-size: 14px; line-height: 1.7; color: var(--soft); }
+  pre.call .k { color: var(--accent); } pre.call .s { color: var(--ok); } pre.call .c { color: var(--faint); }
+
+  .tools { margin-top: 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .tools div { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: var(--panel); }
+  .tools b { display: block; font: 600 15px var(--mono); color: var(--text); }
+  .tools span { font-size: 15px; color: var(--muted); }
+
+  .priv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 36px; }
+  .priv div { border-left: 2px solid var(--accent); padding: 4px 0 4px 18px; }
+  .priv b { display: block; color: var(--text); font-size: 17px; }
+  .priv span { font-size: 15.5px; color: var(--muted); }
+  @media (max-width: 800px) { .priv { grid-template-columns: minmax(0, 1fr); } }
+
+  .status { margin-top: 32px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--panel); padding: 28px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; }
+  .status p { margin: 8px 0 0; color: var(--muted); }
+  @media (max-width: 720px) { .status { grid-template-columns: minmax(0, 1fr); } }
+
+  .steps { margin-top: 40px; display: grid; gap: 18px; counter-reset: u; }
+  .step { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 28px; align-items: start; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); padding: 24px; }
+  .step h3 { font-size: 21px; font-weight: 700; }
+  .step h3::before { counter-increment: u; content: counter(u) " "; font: 600 14px var(--mono); color: var(--accent); margin-right: 6px; }
+  .step p { margin: 8px 0 0; font-size: 15.5px; color: var(--muted); }
+  .step pre.call { font-size: 13.5px; }
+  @media (max-width: 900px) { .step { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+  .twin { margin-top: 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .twin div { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 22px; }
+  .twin h3 { font-size: 20px; margin-bottom: 8px; }
+  .twin p { margin: 0; font-size: 15.5px; color: var(--muted); }
+  @media (max-width: 900px) { .twin { grid-template-columns: minmax(0, 1fr); } }
+  .pics { margin-top: 36px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .pics.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pics img { display: block; width: 100%; height: auto; }
+  @media (max-width: 800px) { .pics, .pics.two { grid-template-columns: minmax(0, 1fr); } }
+  .stack { margin-top: 40px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .stack div { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 22px; }
+  .stack b { display: block; font: 700 20px var(--display); color: var(--text); }
+  .stack i { display: block; font: normal 12px var(--mono); color: var(--accent); margin: 4px 0 10px; }
+  .stack p { margin: 0; font-size: 15px; color: var(--muted); }
+  @media (max-width: 1000px) { .stack { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  @media (max-width: 560px) { .stack { grid-template-columns: minmax(0, 1fr); } }
+  footer { border-top: 1px solid var(--line); padding: 36px 0 48px; font-size: 14px; color: var(--faint); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+  footer a { color: var(--muted); }
+  @media (prefers-reduced-motion: no-preference) { .orbit { animation: spin 90s linear infinite; transform-origin: 300px 210px; } @keyframes spin { to { transform: rotate(360deg); } } }
+</style>
+<style>:root{--display:"Sukhumvit Set","Noto Sans Thai",system-ui,sans-serif;--mono:"JBM",ui-monospace,Menlo,"Sukhumvit Set","Noto Sans Thai",monospace} body{line-height:1.8} h1,h2,h3{line-height:1.35!important;letter-spacing:0} .hero h1{font-size:clamp(34px,4.6vw,54px)} table{width:100%;border-collapse:collapse;margin-top:28px} td,th{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top} th{color:var(--text)} .scroll{overflow-x:auto}</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../" aria-label="relic5 หน้าแรก"><b>relic5</b></a>
+  <nav class="links" aria-label="ในหน้านี้"><a href="#agent">ให้ AI ติดตั้ง</a><a href="#try">ลองเอง</a><a href="#use">วิธีใช้</a><a href="#know">ควรรู้</a><a href="../" lang="en">English</a></nav>
+</div></header>
+<main id="top">
+  <section class="hero"><div class="wrap">
+    <h1>ทุกอย่างที่คุยกับ AI <span class="accent">ค้นเจอในที่เดียว</span></h1>
+    <p class="lede">Claude Code และ Codex เก็บทุกบทสนทนาไว้ในเครื่องที่ใช้คุย relic5 รวมไฟล์พวกนั้นจากทุกเครื่องมาไว้ที่เครื่องของคุณเครื่องหนึ่ง แล้วค้นได้จาก terminal หน้าเว็บ หรือ menu bar ของ Mac ส่วน AI ก็ค้นเองได้ผ่าน MCP งานใหม่จึงรู้ว่างานเก่าตัดสินใจอะไรไว้</p>
+    <div class="cta"><a class="btn primary" href="#agent">ให้ AI ติดตั้งให้</a><a class="btn" href="https://github.com/Soul-Brews-Studio/relic5">GitHub</a></div>
+    <p class="note">โอเพนซอร์ส AGPL-3.0 · รุ่น alpha · macOS และ Linux · ข้อมูลอยู่ในเครื่องของคุณ</p>
+  </div></section>
+
+  <section class="band" id="agent"><div class="wrap">
+    <h2>วิธีที่ง่ายที่สุด: ให้ AI ติดตั้งให้</h2>
+    <p class="sub">ใช้ได้กับ AI ทุกตัวที่สั่งงานใน terminal ได้ เช่น Claude Code, Codex หรือ Antigravity วางข้อความนี้ให้มัน</p>
+    <pre class="call" style="margin-top:28px">โคลน https://github.com/Soul-Brews-Studio/relic5
+แล้วทำตาม .agents/skills/relic5-setup/SKILL.md
+ทดสอบก่อน แล้วค่อยถามฉันก่อนติดตั้งจริง</pre>
+    <p class="note">AI จะทดสอบกับข้อมูลสมมติก่อน และต้องถามคุณก่อนอ่านหรือส่งบทสนทนาจริง <a href="../skill.md">อ่าน skill</a></p>
+  </div></section>
+
+  <section class="band" id="try"><div class="wrap">
+    <h2>ลองเองใน 2 นาที</h2>
+    <p class="sub">ต้องมี git และ <a href="https://docs.astral.sh/uv/">uv</a> คำสั่งนี้เปิด hub จำลอง ลองทุกส่วน แล้วเก็บกวาดให้เอง ไม่แตะข้อมูลของคุณ</p>
+    <pre class="call" style="margin-top:28px">git clone https://github.com/Soul-Brews-Studio/relic5
+cd relic5 && uv sync --frozen
+<span class="k">uv run --frozen python .agents/skills/relic5-setup/scripts/check.py</span></pre>
+    <p class="note">บรรทัดท้ายต้องบอกว่า <code>0 failed</code></p>
+    <div class="pics two">
+      <figure class="shot"><img src="../img/search.png" width="1950" height="1110" loading="lazy" alt="หน้าค้นหา"><figcaption>หน้าค้นหา · ข้อมูลสมมติ</figcaption></figure>
+      <figure class="shot"><img src="../img/map.png" width="1950" height="1230" loading="lazy" alt="แผนที่ของทุกบทสนทนา"><figcaption>แผนที่: เรื่องเดียวกันอยู่ใกล้กัน · ข้อมูลสมมติ</figcaption></figure>
+    </div>
+  </div></section>
+
+  <section class="band" id="use"><div class="wrap">
+    <h2>คำสั่งที่ใช้บ่อย</h2>
+    <div class="scroll"><table>
+      <tr><th>อยากทำอะไร</th><th>พิมพ์</th></tr>
+      <tr><td>ค้นด้วยคำ เช่น ชื่อไฟล์ หรือ error</td><td><code>relic5 search "คำที่จำได้"</code></td></tr>
+      <tr><td>จำคำไม่ได้ จำได้แค่เรื่อง</td><td><code>relic5 search "ทำไมนาฬิกาหยุดเร็ว" --semantic</code></td></tr>
+      <tr><td>สรุปว่าครั้งนั้นทำอะไรไปบ้าง</td><td><code>relic5 recap &lt;session&gt;</code></td></tr>
+      <tr><td>ส่งงานต่อให้ AI ตัวใหม่</td><td><code>relic5 handoff &lt;session&gt;</code></td></tr>
+      <tr><td>งานใน repo นี้ค้างถึงไหน</td><td><code>relic5 context</code></td></tr>
+      <tr><td>ส่งบทสนทนาใหม่ขึ้น hub</td><td><code>relic5 import</code></td></tr>
+      <tr><td>เปิดหน้าเว็บ</td><td><code>relic5 open</code></td></tr>
+      <tr><td>มีอะไรต้องแก้ไหม</td><td><code>relic5 doctor</code></td></tr>
+    </table></div>
+  </div></section>
+
+  <section class="band" id="know"><div class="wrap">
+    <h2>ควรรู้ก่อนใช้จริง</h2>
+    <div class="priv">
+      <div><b>ส่งทั้งบทสนทนา ไม่มีการปิดบังข้อความ</b><span>ถ้ามีเรื่องที่ไม่อยากให้ออกจากเครื่อง ใส่ id ของ session นั้นใน <code>~/.config/relic5/skip-sessions</code> ก่อน import ครั้งแรก</span></div>
+      <div><b>ค้นตามความหมายต้องมีตัวช่วยเพิ่ม</b><span>ต้องมี embedder ในเครื่อง ถ้าไม่มีก็ยังค้นด้วยคำได้ตามปกติ ข้อความที่สั้นกว่า 80 ตัวอักษรจะไม่อยู่ในผลค้นแบบนี้</span></div>
+      <div><b>คำไทยตัดด้วยพจนานุกรม</b><span>"ชามะลิ" นับเป็นคำเดียว ค้นแค่ "มะลิ" จะไม่เจอ ให้ค้นคำเต็ม</span></div>
+    </div>
+    <p class="note">มีหลายเครื่อง ใช้ token หรือย้าย hub: อ่าน <a href="https://github.com/Soul-Brews-Studio/relic5#readme">README</a> (ภาษาอังกฤษ) หรือ <a href="https://github.com/Soul-Brews-Studio/relic5/wiki">wiki</a></p>
+  </div></section>
+</main>
+<footer><div class="wrap"><span>relic5 · Soul Brews Studio · AGPL-3.0</span><span>ภาพทั้งหมดใช้ข้อมูลสมมติ</span></div></footer>
+</body>
+</html>

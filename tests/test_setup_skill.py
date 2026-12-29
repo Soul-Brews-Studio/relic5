@@ -64,7 +64,7 @@ def test_claude_finds_the_same_skill():
 def test_the_self_test_of_the_skill_passes(tmp_path):
     out = tmp_path / "check.json"
     env = {k: v for k, v in os.environ.items() if not k.startswith("RELIC5_")}
-    r = subprocess.run([sys.executable, f"{SKILL}/scripts/check.py", "--json", str(out)], env=env, cwd=REPO, capture_output=True, text=True, timeout=900)
+    r = subprocess.run([sys.executable, f"{SKILL}/scripts/check.py", "--bare", "--json", str(out)], env=env, cwd=REPO, capture_output=True, text=True, timeout=900)
     d = json.loads(out.read_text())
     assert r.returncode == 0, [c for c in d["checks"] if c["result"] == "FAIL"]
     assert d["count"]["PASS"] > 90

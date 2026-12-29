@@ -202,7 +202,7 @@ This is the one statement; PRODUCT.md and docs/PARTS.md point here.
 | [HINDSIGHT](docs/HINDSIGHT.md) · [TIME-TRAVEL](docs/TIME-TRAVEL.md) · [APPS](docs/APPS.md) · [RETIRED](docs/RETIRED.md) | side projects and the record |
 
 The [wiki](https://github.com/Soul-Brews-Studio/relic5/wiki) has short guides in English and Thai, the
-[website](https://relic5.buildwithoracle.com) a tour.
+[website](https://soul-brews-studio.github.io/relic5/) a tour.
 
 ## Work on it
 

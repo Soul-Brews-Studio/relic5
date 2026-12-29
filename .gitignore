@@ -14,3 +14,4 @@ tests/eval/runs/
 .claude/PSI_CARETAKER
 .DS_Store
 .env
+site/public/skill.md

@@ -11,7 +11,7 @@ R=$HOME/.local/bin/relic5
 |---|---|---|
 | Claude Code | `claude mcp add -s user relic5 -- "$R" mcp` | `claude mcp get relic5` says Connected |
 | Claude Code with GLM (z.ai) | the same line. With another `CLAUDE_CONFIG_DIR`, set that first | the same |
-| Codex | `codex mcp add relic5 -- "$R" mcp` | `codex mcp list` |
+| Codex | `codex mcp add relic5 -- "$R" mcp` | `codex mcp get relic5` (Auth "Unsupported" is right: the command signs in by itself) |
 | Antigravity (`agy`) | the file below | `/mcp` in a session |
 
 Antigravity reads `~/.gemini/config/mcp_config.json`. Add this entry and leave the others in the file as they are:
@@ -20,7 +20,7 @@ Antigravity reads `~/.gemini/config/mcp_config.json`. Add this entry and leave t
 { "mcpServers": { "relic5": { "command": "/Users/you/.local/bin/relic5", "args": ["mcp"] } } }
 ```
 
-An entry named `relic5` is there already? Look where it points (`claude mcp get relic5`). Do not add a second.
+An entry named `relic5` is there already? Look where it points (`claude mcp get relic5`, `codex mcp get relic5`). Do not add a second.
 
 Then start a **new** session of the agent and ask: "Call relic_status and tell me how many machines the hub has." An old session does
 not see a server that was added later.

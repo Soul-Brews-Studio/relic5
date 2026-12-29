@@ -14,7 +14,8 @@ real output. Never write "should work".**
 2. **Ask before** you start a service that stays, change a hub address that is already set, or put a program over another one.
 3. **Never print a token,** never put one into a command, a chat or a file in a repository.
 4. **One hub.** If `look` (step 1) shows a `hub-url`, this machine belongs to a hub. Join that one (step 3 b), never start a second.
-5. No `sudo`, no `--force`, no `rm -rf`. If a step fails, read "When it fails" below, then report what you saw.
+5. You yourself use no `sudo`, no `--force` and no `rm -rf`. (`setup.sh` and `check.py` clear up only what they made.) If a step fails, read
+   "When it fails" below, then report what you saw.
 
 ## 1. Get it, and look
 
@@ -31,16 +32,18 @@ sh .agents/skills/relic5-setup/scripts/setup.sh look
 ## 2. Test all of it, without touching anything
 
 ```sh
-uv run --frozen python .agents/skills/relic5-setup/scripts/check.py --json /tmp/relic5-check.json
+uv run --frozen python .agents/skills/relic5-setup/scripts/check.py --json ~/relic5-check.json
 ```
 
 It makes a throw-away home with made-up sessions, runs a hub of its own on a free port, and tries the commands, the web page, all MCP
 tools, search by words and by meaning, tokens, the skip list and a second machine. Then it stops the hub and removes the home. About a
-minute. **You must see `0 failed`** as the last line and exit code 0.
+minute, on a busy machine a few. **You must see `0 failed`** in the totals at the end, and exit code 0.
 
-- `SKIP` is not a failure: the line says which program is missing. After step 3 run it again, and those run too.
+- `SKIP` is not a failure: the line says which program is missing. Run it once more when step 3 is
+  done, and those run too. Let it end before you import or change a setting: it watches that your settings stay as they are.
 - On a Mac, `--app` also builds and tests Ammi, the menu bar app (needs Xcode or its command line tools; some minutes).
-- `--keep` leaves the throw-away home to look around in; `--only web,mcp` tries some groups.
+  It opens no window.
+- `--keep` leaves the throw-away home to look around in, and prints where (move it away before a real import, if it lies in your home); `--only web,mcp` tries some groups.
 
 Only a test was asked for? Report the table now, and stop here.
 
@@ -60,8 +63,9 @@ Then **one** of these. `NAME` is what the hub calls this machine: a-z, 0-9 and `
 **a) This machine alone:** it is the hub and sends to itself.
 
 ```sh
+export RELIC5_PORT=8795        # another number if this one is taken; the same in every shell of this setup
 sh .agents/skills/relic5-setup/scripts/setup.sh one NAME --go
-.venv/bin/relic5 serve --root ~/relic5 --port 8795        # leave it running, in a pane or in the background
+.venv/bin/relic5 serve --root ~/relic5 --port $RELIC5_PORT        # leave it running, in a pane or in the background
 ```
 
 To start it at every login (ask first): `setup.sh service --go`. It prints how to turn that off.
@@ -82,16 +86,20 @@ See that it answers:
 relic5 status | head -20        # "used": "hub"  (or "local" on the hub itself)
 ```
 
+The web page shows the hub by its computer's own name; NAME is in the list of machines, after the first import.
+
 ## 4. The first import: ask first
 
 Say this to the person, with the real numbers, and wait for a yes:
 
-> relic5 will read N session files from ~/.claude and ~/.codex and send the whole conversations, with thinking and tool calls, to HUB.
-> Texts are not redacted. Is there a session or a folder that must stay here?
+> relic5 will read the session files that `relic-scan scan` lists here (N files in these folders: …) and send the whole conversations, with
+> thinking and tool calls, to HUB. Along go Claude's memory notes, the CLAUDE.md, AGENTS.md and SKILL.md files, and the messages of your own
+> git commits. Texts are not redacted. Is there a session or a folder that must stay here?
 
 What must stay goes into a file **before** the import, one a line: session ids into `~/.config/relic5/skip-sessions`, folders into
-`~/.config/relic5/skip-folders`. `relic-scan` also looks in other places (`/opt/Code`, copies from old computers);
-`relic-scan scan` lists what it finds and stores nothing.
+`~/.config/relic5/skip-folders`. Or the other way round: with `~/.config/relic5/only-folders` nothing but these folders goes, and no commits
+and no settings files. `relic-scan` also finds copies from old computers and looks in `/opt/Code`: a text in
+`~/.relic-scan/_config.json`, `{"exclude": ["/old-laptop/"]}`, leaves such places out. More: [docs/IMPORT.md](../../../docs/IMPORT.md).
 
 ```sh
 RELIC5_NEW_MACHINE=1 relic5 import --wait       # RELIC5_NEW_MACHINE=1 only this first time
@@ -107,8 +115,10 @@ Pick a rare word that the person really said in a recent session:
 ```sh
 relic5 search "that word" --limit 3
 relic5 recap <the session id of a hit>
-relic5 open                                     # the web page, signed in
+relic5 open                                     # the web page, signed in. It opens a browser: no screen? --print gives the link
 ```
+
+Something was to stay at home? Search a word of it too: it must not be found.
 
 ## 6. Connect the agents
 
@@ -116,6 +126,8 @@ relic5 open                                     # the web page, signed in
 them the server is the command `relic5 mcp`. **Prove it:** a new session of that agent calls `relic_status` and shows the answer.
 
 ## 7. The Mac app (only on a Mac, only if wanted)
+
+This opens an app. Only to build and test it, `check.py --app` is enough.
 
 ```sh
 zsh tray/make_app.sh ~/Applications && open ~/Applications/Ammi.app

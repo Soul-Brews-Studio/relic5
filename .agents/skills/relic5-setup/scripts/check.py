@@ -58,7 +58,7 @@ def find_checkout(given):
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--checkout"), ap.add_argument("--only", default=""), ap.add_argument("--json")
-ap.add_argument("--app", action="store_true"), ap.add_argument("--keep", action="store_true")
+ap.add_argument("--app", action="store_true"), ap.add_argument("--bare", action="store_true", help="as on a machine without relic-scan, relic-extract and the Rust relic5"), ap.add_argument("--keep", action="store_true")
 opt = ap.parse_args()
 only = [g for g in opt.only.split(",") if g]
 if set(only) - set(GROUPS):
@@ -206,7 +206,7 @@ HUB = BOX / "hub"                                  # the account that the hub ru
 (HUB / ".config/relic5").mkdir(parents=True)
 STORE = HUB / "relic5"
 STORE.mkdir()
-SCAN, EXTRACT, RUST = tool("relic-scan"), tool("relic-extract"), rust()
+SCAN, EXTRACT, RUST = (None, None, None) if opt.bare else (tool("relic-scan"), tool("relic-extract"), rust())
 hubenv = env(HUB, RELIC5_ROOT=str(STORE), RELIC5_LOCAL="1")
 serve = None
 
@@ -310,20 +310,25 @@ try:
             for i, t in enumerate(texts):
                 who, ts = ("user", "assistant")[i % 2], stamp(age - i)
                 rs.append([hashlib.blake2b(t.encode(), digest_size=16).hexdigest(), hashlib.md5(f"{sid}{i}".encode()).hexdigest(), 0, sid, ts, "claude", who, who, None, None, proj, t])
-        code = """import duckdb,json,os,sys
+        code = '''import duckdb,json,os,sys
 rows,out=json.load(sys.stdin),sys.argv[1]
 c=duckdb.connect(); c.execute("CREATE TABLE t(key VARCHAR,msgkey VARCHAR,chunk BIGINT,sid VARCHAR,ts VARCHAR,engine VARCHAR,role VARCHAR,type VARCHAR,kind VARCHAR,name VARCHAR,cat VARCHAR,text VARCHAR)")
 c.executemany("INSERT INTO t VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",rows)
 c.execute("CREATE TABLE u AS SELECT *, strftime(ts::TIMESTAMPTZ AT TIME ZONE 'Asia/Bangkok','%Y-%m-%dT%H:%M:%S.%g+07:00') ts_th, strftime(ts::TIMESTAMPTZ AT TIME ZONE 'Asia/Bangkok','%Y-%m') AS month FROM t")
 os.makedirs(out,exist_ok=True)
 for (m,) in c.execute("SELECT DISTINCT month FROM u").fetchall(): c.execute(f"COPY (SELECT * FROM u WHERE month='{m}') TO '{out}/{m}.parquet' (FORMAT parquet)")
-"""
-        run([REPO / ".venv/bin/python", "-c", code, Path(home) / ".relic-extract/text"], env(home), stdin=json.dumps(rs))
+meta=sys.argv[2]; os.makedirs(meta,exist_ok=True)
+c.execute(f"""COPY (SELECT sid, sid||'.jsonl' AS base, 'main' AS tier, NULL::VARCHAR AS parent_sid, engine, '-work-'||cat AS proj, cat, min(ts) AS first_ts, max(ts) AS last_ts,
+  count(*) AS n_rows, list(DISTINCT month) AS months, count(*) AS text_rows, count(*) AS text_msgs, count(*) FILTER (role='user') AS user_text, count(*) FILTER (role='assistant') AS assistant_text,
+  0::BIGINT AS thinking, 0::BIGINT AS tool_calls, 0::BIGINT AS tool_results, 0::BIGINT AS tool_errors, '/work/'||cat AS cwd, arg_min(text, ts) AS title
+  FROM u GROUP BY sid, engine, cat) TO '{meta}/sessions.parquet' (FORMAT parquet)""")
+'''
+        run([REPO / ".venv/bin/python", "-c", code, Path(home) / ".relic-extract/text", Path(home) / ".relic-scan/meta"], env(home), stdin=json.dumps(rs))
 
     @check("data", "find and cut the made-up sessions")
     def _():
         if not (SCAN and EXTRACT):
-            parts_by_hand(LAPTOP, "laptop", ["tea", "old", "stays"]), parts_by_hand(DESK, "desk", ["tea", "garden"])
+            parts_by_hand(LAPTOP, "laptop", ["tea", "old"]), parts_by_hand(DESK, "desk", ["tea", "garden"])
             return "written by hand"
         for home in (LAPTOP, DESK):
             run([SCAN, "run", "--root", home], env(home))
@@ -341,6 +346,9 @@ for (m,) in c.execute("SELECT DISTINCT month FROM u").fetchall(): c.execute(f"CO
 
     @check("push", "a session on the skip list stays at home")
     def _():
+        if not SCAN:   # a push with a skip list looks into relic-scan's own files, to find forks of the session
+            push(LAPTOP, RELIC5_NEW_MACHINE="1")
+            raise Skip("needs relic-scan. The laptop sent the rest")
         (LAPTOP / ".config/relic5/skip-sessions").write_text(f"{HOMEONLY}   # the diary\n")
         out = push(LAPTOP, RELIC5_NEW_MACHINE="1")
         need("skip list" in out, out[-300:])
@@ -377,6 +385,8 @@ for (m,) in c.execute("SELECT DISTINCT month FROM u").fetchall(): c.execute(f"CO
 
     @check("index", "what stays at home is not on the hub")
     def _():
+        if not SCAN:
+            raise Skip("needs relic-scan")
         need(not search("blue-heron-stays-home"), "the hub has it")
 
     @check("index", "Thai")

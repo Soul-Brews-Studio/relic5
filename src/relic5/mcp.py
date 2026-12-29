@@ -20,7 +20,7 @@ from .types_ import Json
 SERVER_INFO: Json = {"name": "relic5", "title": "relic5", "version": __version__}
 _PUB = os.environ.get("RELIC5_PUBLIC_URL", "").split(",")[0].strip().rstrip("/")
 if _PUB:   # the icon a client such as claude.ai shows beside the connector (MCP Implementation.icons)
-    SERVER_INFO |= {"websiteUrl": "https://relic5.buildwithoracle.com", "icons": [
+    SERVER_INFO |= {"websiteUrl": "https://soul-brews-studio.github.io/relic5/", "icons": [
         {"src": f"{_PUB}/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"]},
         {"src": f"{_PUB}/favicon.svg", "mimeType": "image/svg+xml", "sizes": ["any"]}]}
 SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"]
@@ -28,7 +28,7 @@ SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"]
 STR = {"type": "string"}
 INT = {"type": "integer", "minimum": 0}
 SEARCH_PROPS = {
-    "query": {**STR, "description": "BM25 (ICU tokens, Thai inside words works): ANY term matches and hits are ranked, so "
+    "query": {**STR, "description": "BM25 (ICU tokens: Thai is split into words by a dictionary): ANY term matches and hits are ranked, so "
               "every extra word widens the result. BM25 finds TOPICS, not facts: for 'did I already do X' search the most unique "
               "literal string (an id, a filename, an error), not topic words (relic3's measured advice). With semantic: meaning."},
     "recency": {"type": "number", "minimum": 0, "maximum": 10, "description": "recency weight: score x (1 + w * 0.5^(age/30d)); 0 (default) is off"},

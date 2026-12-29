@@ -1,0 +1,10 @@
+# relic5
+
+> One searchable history of every Claude Code and Codex session on a person's own machines: command line, web page, MCP server, Mac menu bar app. Self-hosted, AGPL-3.0.
+
+To install or test it: clone https://github.com/Soul-Brews-Studio/relic5 and follow .agents/skills/relic5-setup/SKILL.md in it. Test first (nothing of the person's is touched), then ask the person before you install, and again before the first import: it sends whole conversations.
+
+- [The skill](https://soul-brews-studio.github.io/relic5/skill.md): the steps, with what you must see after each
+- [README](https://raw.githubusercontent.com/Soul-Brews-Studio/relic5/alpha/README.md): what it does, every common command
+- [Connect an agent](https://raw.githubusercontent.com/Soul-Brews-Studio/relic5/alpha/.agents/skills/relic5-setup/references/agents.md): Claude Code, Codex, Antigravity, GLM
+- [Self-hosting](https://raw.githubusercontent.com/Soul-Brews-Studio/relic5/alpha/docs/SELF-HOSTING.md): tokens, a second machine, moving a hub
