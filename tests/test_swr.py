@@ -147,3 +147,19 @@ def test_without_swr_every_answer_is_new(clock, client, monkeypatch):
     for _ in range(2):
         assert client.get("/api/clients", headers=H).headers["age"] == "0"
         clock[0] += 100
+
+
+def test_an_error_is_kept_for_seconds_only(clock):
+    from starlette.responses import JSONResponse
+    said = [JSONResponse({"error": "no vectors yet"}, status_code=400), {"points": 3}]
+    first = swr.get("map", 120, lambda: said[0])
+    assert first.status_code == 400
+    clock[0] += 6
+    assert swr.get("map", 120, lambda: said[1]) == {"points": 3}      # not the error again, for two minutes
+    clock[0] += 121
+    assert swr.get("map", 120, lambda: said[0]) == {"points": 3}      # the good one is given while a new one is asked for
+    refreshed()
+    assert swr.get("map", 120, lambda: said[0]) == {"points": 3}      # and an error does not take its place
+    assert swr.get("tool", 60, lambda: (False, {"error": "x"})) == (False, {"error": "x"})
+    clock[0] += 6
+    assert swr.get("tool", 60, lambda: (True, {})) == (True, {})

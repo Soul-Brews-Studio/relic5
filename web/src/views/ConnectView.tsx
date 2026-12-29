@@ -181,9 +181,8 @@ function WhatToAsk() {
   );
 }
 
-export function ConnectView({ repo }: { repo?: string }) {
+export function ConnectView() {
   const url = `${location.protocol}//${location.host}/mcp`;
-  const shim = `${repo ?? "/opt/Code/github.com/Soul-Brews-Studio/relic5"}/.venv/bin/relic5`;
   const [test, setTest] = useState<{ ok: boolean; tools?: Tool[]; door?: string; error?: string } | null>(null);
   async function run() {
     setTest(null);
@@ -206,10 +205,10 @@ export function ConnectView({ repo }: { repo?: string }) {
       </PageHead>
       {test && <p className={cx("m-0 mb-6 text-sm", test.ok ? "text-ok" : "text-danger")}>{test.ok ? `Connected through the ${test.door} door · ${test.tools?.length} tools: ${test.tools?.map(t => t.name).join(", ")}` : `Failed: ${test.error}`}</p>}
       <div className="grid gap-4 xl:grid-cols-2">
-      <Cmd title="Claude Code, over HTTP" why="From any machine on the tailnet. Keyword search (BM25, Thai-aware); semantic needs the shim below."
+      <Cmd title="Claude Code, over HTTP" why="From any machine on the tailnet. Keyword search (BM25, Thai-aware); search by meaning needs the relic5 command, beside this."
         cmd={`claude mcp add --transport http relic5 ${url}`} />
-      <Cmd title="Claude Code on a Mac, with semantic search" why="The relic5 shim runs on the Mac, embeds a semantic query on its ANE (or MPS), and forwards everything to the hub. Needs the relic5 checkout on that Mac."
-        cmd={`claude mcp add relic5 --env RELIC5_URL=${url.replace(/\/mcp$/, "")} -- ${shim} mcp`} />
+      <Cmd title="Claude Code on a Mac, with semantic search" why="For a machine with the relic5 command. It reads this hub's address and the machine's token from ~/.config/relic5, and makes the vector of a question itself when an embedder runs there. Codex: codex mcp add relic5 -- relic5 mcp"
+        cmd={"claude mcp add -s user relic5 -- ~/.local/bin/relic5 mcp"} />
       <Cmd title="Codex" why="Same address over HTTP. With a token: put it in an environment variable and pass its name."
         cmd={`codex mcp add relic5 --url ${url}\n# with a token (outside the tailnet):\ncodex mcp add relic5 --url ${url} --bearer-token-env-var RELIC5_TOKEN`} />
       <Cmd title="From outside the tailnet (a token)" why="Make a token on the hub, then pass it as a header. Tokens can be rotated or revoked: relic5 token list | rotate | revoke."

@@ -1,14 +1,16 @@
-# relic5's public page
+# relic5's website
 
-https://relic5.buildwithoracle.com/ — one static `public/index.html` (no JavaScript, no network calls, fonts in
-`public/fonts`, SIL OFL) served by the `relic5-site` Worker. Same shape as relic-scan's page
-(relic4-scan `site/`, relic.buildwithoracle.com).
+https://soul-brews-studio.github.io/relic5/ : `public/` as it is, on GitHub Pages. `.github/workflows/pages.yml` publishes it when a change
+reaches alpha. No JavaScript, no calls to other sites, fonts in `public/fonts` (SIL OFL).
 
-The page is public; the hub is private. So it carries no real counts, machine names, session titles, addresses or
-screenshots: the pictures are hand-drawn SVG with made-up points, and the page says so.
+| file | what |
+|---|---|
+| `public/index.html` | the tour, in English |
+| `public/th/index.html` | how to install and use it, in Thai |
+| `public/llms.txt` | for an agent that was given only the address |
+| `public/skill.md` | made while publishing, from `.agents/skills/relic5-setup/SKILL.md` |
 
-Deploy from this folder on m5 (its Cloudflare login; `custom_domain` makes the DNS record and certificate):
+**Everybody can read it.** So it has no real counts, machine names, session titles or addresses. The pictures are drawings, or taken of a
+hub with made-up sessions. Look at it: `cd site/public && python3 -m http.server 8000 --bind 127.0.0.1`.
 
-    npx -y wrangler@4 deploy
-
-First deployed 2026-10-24 23:14 +07 (version 5f6d35ce), with Nat's go.
+Until 28 November 2026 it was a Cloudflare Worker on two domains; its settings are in `attic/site/`.

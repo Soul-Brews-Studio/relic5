@@ -109,6 +109,8 @@ def probe(url: str, model: str, n: int = 200, engine: str = "mps") -> Probe:
     mine = encode([r["text"] for r in rows], model, kind="document", engine=engine)
     secs = time.time() - t
     cos = sorted(sum(a * b for a, b in zip(m, r["vector"])) for m, r in zip(mine, rows))
+    if not cos:   # a new hub: no vector there yet, or none for a text long enough. Nothing contradicts this engine
+        return {"n": 0, "min": 0.0, "p05": 0.0, "mean": 0.0, "texts_per_s": None}
     return {"n": len(cos), "min": round(cos[0], 4), "p05": round(cos[len(cos) // 20], 4), "mean": round(sum(cos) / len(cos), 4),
             "texts_per_s": round(len(cos) / secs, 1) if secs else None}
 
@@ -191,6 +193,9 @@ def main(args: list[str]) -> None:
     if "--probe" in args:
         engine = "mps" if engine == "auto" else engine
         r = probe(URL, model, int(_opt(args, "--n", "200")), engine)
+        if not r["n"]:
+            print(f"parity {model} on {engine}: nothing to compare with, the hub has no vectors for it yet")
+            return
         print(f"parity {model} on {engine} ({r['texts_per_s']} texts/s) vs stored: n={r['n']} min={r['min']} p05={r['p05']} mean={r['mean']} "
               f"({'OK, > 0.99' if r['p05'] > 0.99 else 'NOT OK: these vectors need their own model@hash'})")
         return

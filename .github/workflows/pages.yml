@@ -1,0 +1,33 @@
+# relic5's website: site/public as it is, on GitHub Pages. (Until 28 November 2026 it was a Cloudflare Worker, docs/RETIRED.md.)
+name: pages
+on:
+  push:
+    branches: [alpha]
+    paths: [site/**, .agents/skills/relic5-setup/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.go.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # the skill as one page, with links that work from there
+      - run: |
+          sed -E 's#\]\(\.\./\.\./\.\./#](https://github.com/Soul-Brews-Studio/relic5/blob/alpha/#g; s#\]\(references/#](https://github.com/Soul-Brews-Studio/relic5/blob/alpha/.agents/skills/relic5-setup/references/#g' \
+            .agents/skills/relic5-setup/SKILL.md > site/public/skill.md
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/public
+      - id: go
+        uses: actions/deploy-pages@v4
