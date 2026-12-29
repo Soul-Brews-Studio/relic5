@@ -41,8 +41,8 @@ tools, search by words and by meaning, tokens, the skip list and a second machin
 minute, on a busy machine a few. **You must see `0 failed`** in the totals at the end, and exit code 0.
 
 - `SKIP` is not a failure: the line says which program is missing. Run it once more when step 3 is
-  done, and those run too. Let it end before you import or change a setting: it watches that your settings stay as they are.
-- On a Mac, `--app` also builds and tests Ammi, the menu bar app (needs Xcode or its command line tools; some minutes).
+  done (with another name for the JSON), and those run too, with some twenty that the first table does not list. Let it end before you import or change a setting: it watches that your settings stay as they are.
+- On a Mac, `check.py --app` also builds and tests Ammi, the menu bar app (needs Xcode or its command line tools; some minutes).
   It opens no window.
 - `--keep` leaves the throw-away home to look around in, and prints where (move it away before a real import, if it lies in your home); `--only web,mcp` tries some groups.
 
@@ -56,6 +56,7 @@ search by meaning on a Mac) and some minutes, and wait for a yes:
 ```sh
 sh .agents/skills/relic5-setup/scripts/setup.sh tools
 sh .agents/skills/relic5-setup/scripts/setup.sh tools --go
+export PATH="$HOME/.local/bin:$PATH"          # for this shell, if it said that the folder is not on your PATH
 ```
 
 On an Apple-silicon Mac two of them are downloads, checked by sha256. The rest is built with `cargo` (some minutes; Rust: https://rustup.rs).
@@ -67,7 +68,7 @@ Then **one** of these. `NAME` is what the hub calls this machine: a-z, 0-9 and `
 ```sh
 export RELIC5_PORT=8795        # another number if this one is taken; the same in every shell of this setup
 sh .agents/skills/relic5-setup/scripts/setup.sh one NAME --go
-.venv/bin/relic5 serve --root ~/relic5 --port $RELIC5_PORT        # leave it running, in a pane or in the background
+~/relic5-src/.venv/bin/relic5 serve --root ~/relic5 --port $RELIC5_PORT        # leave it running, in a pane or in the background
 ```
 
 To stop it: end that process (`kill`, no `-9`). To start it at every login (ask first): `setup.sh service --go`. It prints how to turn that off.
@@ -101,11 +102,11 @@ Say this to the person, with the real numbers, and wait for a yes:
 > address, no code) of every repository that `ghq list` names. Discord backups and readings too, where this machine has any. Texts are not
 > redacted. Is there a session, a folder or a kind that must stay here?
 
-**Your own session is one of the N.** Did you see a text that has to stay, in a listing or a file? Then put the id of this session on the list
-too, or tell the person.
+**Claude Code and Codex: your own session is one of the N.** If anything has to stay here, put the id of your own session on the list as well, before the import. You
+cannot be sure what it holds: listings and outputs count too. To send it after all is the person's decision.
 
 `relic-scan run --dry-run` gives N ("new"), with the settings that an import uses, and writes nothing. It counts before the lists below. `relic-scan scan` gives the names of the
-folders; it looks below the home and in `/opt/Code`.
+folders, also of those that `~/.relic-scan/_config.json` leaves out; it looks below the home and in `/opt/Code`. N does not need it.
 
 What must stay goes into a file **before** the import, one a line: session ids into `~/.config/relic5/skip-sessions`, folders into
 `~/.config/relic5/skip-folders`. Or the other way round: with `~/.config/relic5/only-folders` nothing goes but what belongs to
@@ -129,7 +130,9 @@ RELIC5_NEW_MACHINE=1 relic5 import --wait       # RELIC5_NEW_MACHINE=1 only this
 
 **You must see `sync OK`** in the box at the end. A hub without an embedder also says "the hub has no embedder: N texts wait for a
 vector" and ends with exit code 1. With `sync OK` that is fine: search by words works, search by meaning waits for one. "new 0" in the box after a preview is right: the
-preview has read the files already, and what was sent stands in the line `text … · thinking … · tools …`. Later, after new sessions:
+preview has read the files already, and what was sent stands in the line `text … · thinking … · tools …`. The import also draws a spinner into a
+file; read the end of it: `… | tail -c 1500`. Until the hub has an embedder, every import ends like this. (PyTorch does not
+change that: it serves `relic5 embed` by hand. By itself a hub asks only embedders that `relic5 embedders add` named.) Later, after new sessions:
 `relic5 import`.
 
 ## 5. Prove it
@@ -145,10 +148,10 @@ relic5 open                                     # the web page, signed in. It op
 
 Something was to stay at home?
 
-- `relic5 recap <its id>` must say that there is no such session.
+- `relic5 recap <its id>` must say `404 … no session` (exit code 2).
 - On a machine that is its own hub, also search a rare word that only this session has. **The person names it: do not open the session to
-  find one.** Without `--hub`: plain, then `--with thinking`, `--with tools`, `--with memory`.
-  Each must say `0 hits`. (A plain search does not look into those kinds.)
+  find one.** No word was named? Leave this out and write it under `open:`. Without `--hub`: plain, then `--with thinking`, `--with tools`, `--with memory`.
+  Each must say `0 hits`. (An ordinary word has hits in other sessions, and they mean nothing. A plain search does not look into those kinds.)
 - On a machine that joined a hub do not search a secret word: the hub keeps a list of all questions, and the word would stand there.
 
 ## 6. Connect the agents
@@ -173,9 +176,10 @@ End with this, filled in from real output:
 
 ```
 relic5 <version> on <system>
-check:    <n> passed, <n> failed, <n> skipped (<why>)
+check:    <n> passed, <n> failed, <n> skipped (<why>)      the last run
 mode:     one machine | joined <hub>
 import:   <n> sessions sent, <n> stayed here, sync OK | not done: <why>
+          embedder: none | <name> · my own session: sent | stayed
 search:   "<word>" -> <n> hits
 agents:   <which>, relic_status answered yes/no
 open:     <what the person still has to decide>

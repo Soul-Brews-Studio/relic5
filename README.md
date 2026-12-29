@@ -131,9 +131,10 @@ machines, usage, and settings with tokens and passkeys.
 ```sh
 claude mcp add -s user relic5 -- ~/.local/bin/relic5 mcp       # Claude Code, also with GLM from z.ai
 codex mcp add relic5 -- ~/.local/bin/relic5 mcp                # Codex
+agy mcp add relic5 ~/.local/bin/relic5 mcp                     # Antigravity
 ```
 
-Antigravity and others: [agents.md](.agents/skills/relic5-setup/references/agents.md). Begin with `relic_search`, `relic_show`,
+How to see that it works, and others: [agents.md](.agents/skills/relic5-setup/references/agents.md). Begin with `relic_search`, `relic_show`,
 `relic_recap`, `relic_handoff`, `relic_context` and `relic_status`. Results carry a trace id. An agent that passes it on, and ends with
 `relic_found`, leaves the next one the question together with its answer ([docs/HUB.md](docs/HUB.md)).
 
