@@ -1,0 +1,19 @@
+{ "api": 1,
+  "name": "relic5",
+  "about": { "th": "คลังบทสนทนาของทุกเครื่อง: มีเท่าไร ถูกค้นบ่อยแค่ไหน แต่ละเครื่องส่งล่าสุดเมื่อไร", "en": "The history of all your machines: how much, how often it is asked, when each machine sent last" },
+  "icon": "archivebox",
+  "colour": "blue",
+  "size": "wide",
+  "places": ["tile", "page"],
+  "fresh": 10800,
+  "tools": [
+    { "name": "set", "about": "What the hub holds now, from relic5 status",
+      "input": { "type": "object", "required": ["messages", "searches", "machines"], "additionalProperties": false, "properties": {
+        "messages": { "type": "integer", "minimum": 0 },
+        "sessions": { "type": "integer", "minimum": 0 },
+        "searches": { "type": "array", "maxItems": 24, "items": { "type": "integer" }, "description": "each hour, now last" },
+        "machines": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "name": { "type": "string" }, "sent": { "type": "integer" } } } },
+        "backup": { "type": "integer", "description": "seconds since 1970" },
+        "waiting": { "type": "integer", "minimum": 0 },
+        "version": { "type": "string" } } } } ],
+  "sample": [{ "tool": "set", "input": { "messages": 48210, "sessions": 1312, "searches": [0,0,0,0,1,0,2,6,9,14,11,7,5,12,16,9,8,6,4,3,5,2,1,3], "machines": [{ "name": "laptop", "sent": 1798610000 }, { "name": "desktop", "sent": 1798590000 }], "backup": 1798560000, "waiting": 0, "version": "1.0" } }] }

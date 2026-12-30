@@ -155,6 +155,10 @@ How to see that it works, and others: [agents.md](.agents/skills/relic5-setup/re
 ⌥⌘K searches from any app. One line says how the hub is, a button sends what is new. `just tray` builds and opens it.
 [docs/TRAY.md](docs/TRAY.md)
 
+### In Oracle Desk
+
+[`desk/`](desk/README.md) is an app for Oracle Desk: a tile with the messages kept, the searches of a day, and how old the backup is.
+
 ## Good to know
 
 - **Search by meaning needs an embedder,** a program that turns texts into vectors ([docs/EMBED-ENGINES.md](docs/EMBED-ENGINES.md)).
