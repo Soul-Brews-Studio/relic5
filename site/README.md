@@ -1,7 +1,10 @@
 # relic5's website
 
-https://soul-brews-studio.github.io/relic5/ : `public/` as it is, on GitHub Pages. `.github/workflows/pages.yml` publishes it when a change
+https://relic5.buildwithoracle.com/ : `public/` as it is, on GitHub Pages. `.github/workflows/pages.yml` publishes it when a change
 reaches alpha. No JavaScript, no calls to other sites, fonts in `public/fonts` (SIL OFL).
+
+The name is a DNS-only `CNAME relic5` to `soul-brews-studio.github.io` in the zone buildwithoracle.com, and the custom domain in this repo's Pages
+settings. The old github.io address forwards to it.
 
 | file | what |
 |---|---|
