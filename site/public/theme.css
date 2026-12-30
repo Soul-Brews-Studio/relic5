@@ -1,7 +1,7 @@
 /* Both looks of the site: night and paper. The first colour of each pair is paper, the second is night.
-   Without a choice the system decides; the button in the header writes the choice to data-theme (theme.js). */
+   Paper is what everybody sees first; the button in the header writes the choice to data-theme (theme.js). */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: light-dark(#f6f1e6, #0a0a0f);
   --panel: light-dark(#fdfaf3, #0f0f14);
   --raised: light-dark(#ebe4d4, #181820);
@@ -19,7 +19,6 @@
   --violet: light-dark(#6444a8, #b79bf0);
   --rose: light-dark(#a8345a, #f28fad);
 }
-:root[data-theme="paper"] { color-scheme: light; }
 :root[data-theme="night"] { color-scheme: dark; }
 .look { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--raised); color: var(--text); font: 600 14px/1 var(--body); cursor: pointer; white-space: nowrap; }
