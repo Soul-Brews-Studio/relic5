@@ -127,7 +127,7 @@
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="../" aria-label="relic5 หน้าแรก"><b>relic5</b></a>
-  <nav class="links" aria-label="ในหน้านี้"><a href="#agent">ให้ AI ติดตั้ง</a><a href="#try">ลองเอง</a><a href="#use">วิธีใช้</a><a href="#know">ควรรู้</a></nav>
+  <nav class="links" aria-label="ในหน้านี้"><a href="#agent">ให้ AI ติดตั้ง</a><a href="#ask">ถาม repo</a><a href="#try">ลองเอง</a><a href="#use">วิธีใช้</a><a href="#know">ควรรู้</a></nav>
     <a class="lang" href="../" lang="en">English</a>
     <button class="look" type="button" hidden data-paper="แบบกระดาษ" data-night="แบบกลางคืน"><i aria-hidden="true"></i><span></span></button>
 </div></header>
@@ -148,6 +148,13 @@
     <p class="note">AI จะทดสอบกับข้อมูลสมมติก่อน และต้องถามคุณก่อนอ่านหรือส่งบทสนทนาจริง <a href="../skill.md">อ่าน skill</a></p>
   </div></section>
 
+  <section class="band" id="ask"><div class="wrap">
+    <h2>สงสัยอะไร ให้ AI ของคุณถาม repo ได้เลย</h2>
+    <p class="sub">ใน repo มี <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/README.md">vault ที่เปิดให้ทุกคนอ่าน</a> รวมคำถามที่เจอบ่อย เหตุผลที่ทำแบบนี้ และเรื่องที่เคยพลาด ถามเป็นภาษาไทยได้ มันรู้เรื่องโปรแกรม แต่ไม่มีบทสนทนาของใครอยู่ในนั้น</p>
+    <pre class="call" style="margin-top:28px" tabindex="0" aria-label="คำสั่งถาม repo">git clone https://github.com/Soul-Brews-Studio/relic5 &amp;&amp; cd relic5
+claude -p "relic5 คืออะไร และส่งอะไรออกจากเครื่องฉันบ้าง"</pre>
+    <p class="note">ใช้ <code>codex exec</code> หรือ <code>agy -p</code> แทนได้ · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/answers.md">คำตอบ</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/decisions.md">การตัดสินใจ</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/lessons.md">บทเรียน</a></p>
+  </div></section>
   <section class="band" id="try"><div class="wrap">
     <h2>ลองเองใน 2 นาที</h2>
     <p class="sub">ต้องมี git และ <a href="https://docs.astral.sh/uv/">uv</a> คำสั่งนี้เปิด hub จำลอง ลองทุกส่วน แล้วเก็บกวาดให้เอง ไม่แตะข้อมูลของคุณ</p>
@@ -186,6 +193,6 @@ cd relic5 && uv sync --frozen
     <p class="note">มีหลายเครื่อง ใช้ token หรือย้าย hub: อ่าน <a href="https://github.com/Soul-Brews-Studio/relic5#readme">README</a> (ภาษาอังกฤษ) หรือ <a href="https://github.com/Soul-Brews-Studio/relic5/wiki">wiki</a></p>
   </div></section>
 </main>
-<footer><div class="wrap"><span>relic5 · Soul Brews Studio · AGPL-3.0</span><span>ภาพทั้งหมดใช้ข้อมูลสมมติ</span></div></footer>
+<footer><div class="wrap"><span>relic5 · Soul Brews Studio · AGPL-3.0</span><span>ภาพทั้งหมดใช้ข้อมูลสมมติ</span><nav aria-label="ทุกอย่างเกี่ยวกับ relic5"><a href="../" lang="en">English</a> · <a href="https://github.com/Soul-Brews-Studio/relic5">GitHub</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/wiki">Wiki</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/README.md">Vault</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/tree/alpha/docs">เอกสาร</a> · <a href="../skill.md">Skill สำหรับ AI</a></nav></div></footer>
 </body>
 </html>

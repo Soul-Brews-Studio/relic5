@@ -9,7 +9,8 @@ A person can read it. An AI can read it and answer for the repo: then it is the 
 | [decisions.md](decisions.md) | what was decided, and why |
 | [lessons.md](lessons.md) | what went wrong, and what we do since |
 
-The manuals are in [`docs/`](../docs/). A note here points to them and does not repeat them.
+Around it: the [website](https://relic5.buildwithoracle.com/) ([ไทย](https://relic5.buildwithoracle.com/th/)), the [wiki](https://github.com/Soul-Brews-Studio/relic5/wiki)
+and the [README](../README.md). The manuals are in [`docs/`](../docs/). A note here points to them and does not repeat them.
 
 ## Talk to it
 
