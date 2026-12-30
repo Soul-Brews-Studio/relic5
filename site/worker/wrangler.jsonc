@@ -1,4 +1,4 @@
-// Deploy, only when index.js or this file changes: npx wrangler deploy   (in this folder; CLOUDFLARE_ACCOUNT_ID names the account)
+// Deploy, only when this folder changes: npx wrangler deploy   (in this folder; CLOUDFLARE_ACCOUNT_ID names the account)
 // custom_domain: Cloudflare makes the DNS record and the certificate for the name.
 {
   "name": "relic5-front",
@@ -6,5 +6,10 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": false,
   "preview_urls": false,
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  // one room for each pairing of a reader's page with their AI (helper.js); it stores nothing but its own end
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "HelperRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HelperRoom"] }],
+  "observability": { "enabled": false },
   "routes": [{ "pattern": "relic5.buildwithoracle.com", "custom_domain": true }]
 }

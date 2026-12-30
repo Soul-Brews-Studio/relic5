@@ -15,3 +15,7 @@ tests/eval/runs/
 .DS_Store
 .env
 site/public/skill.md
+
+# wrangler writes these while it runs: home paths, and where this machine is
+.wrangler/
+.dev.vars
