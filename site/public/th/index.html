@@ -5,16 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>relic5 — ค้นทุกอย่างที่เคยคุยกับ AI จากทุกเครื่องในที่เดียว</title>
 <meta name="description" content="วิธีให้ AI ติดตั้ง relic5 ให้ วิธีลองเองใน 2 นาที และคำสั่งที่ใช้บ่อย">
+<meta name="theme-color" content="#f6f1e6">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../theme.css"><script src="../theme.js"></script>
 <style>
   @font-face { font-family: "Bricolage"; src: url("../fonts/BricolageGrotesque.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
   @font-face { font-family: "JBM"; src: url("../fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
   :root {
-    --bg: #0a0a0f; --panel: #0f0f14; --raised: #181820; --deep: #08080c;
-    --line: rgb(255 255 255 / .11); --line-strong: rgb(255 255 255 / .19);
-    --text: #f0f2f7; --soft: #d6dbe5; --muted: #aab2c3; --faint: #9099ac;
-    --accent: #64b5f6; --on-accent: #06121f; --accent-wash: rgb(100 181 246 / .10);
-    --amber: #f5b73b; --ok: #6fd6a0; --violet: #b79bf0; --rose: #f28fad;
     --display: "Bricolage", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
     --mono: "JBM", ui-monospace, "SF Mono", Menlo, monospace;
@@ -38,7 +35,7 @@
   nav.links { margin-left: auto; display: flex; gap: 4px; }
   nav.links a { color: var(--soft); text-decoration: none; font-size: 15px; padding: 8px 12px; border-radius: 8px; white-space: nowrap; }
   nav.links a:hover { background: var(--raised); color: var(--text); }
-  @media (max-width: 720px) { nav.links { display: none; } .brand .v { display: none; } }
+  @media (max-width: 1080px) { nav.links { display: none; } } @media (max-width: 480px) { .brand .v { display: none; } }
 
   .hero { padding: 88px 0 56px; }
   .hero .grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }
@@ -130,7 +127,9 @@
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="../" aria-label="relic5 หน้าแรก"><b>relic5</b></a>
-  <nav class="links" aria-label="ในหน้านี้"><a href="#agent">ให้ AI ติดตั้ง</a><a href="#try">ลองเอง</a><a href="#use">วิธีใช้</a><a href="#know">ควรรู้</a><a href="../" lang="en">English</a></nav>
+  <nav class="links" aria-label="ในหน้านี้"><a href="#agent">ให้ AI ติดตั้ง</a><a href="#ask">ถาม repo</a><a href="#try">ลองเอง</a><a href="#use">วิธีใช้</a><a href="#know">ควรรู้</a></nav>
+    <a class="lang" href="../" lang="en">English</a>
+    <button class="look" type="button" hidden data-paper="แบบกระดาษ" data-night="แบบกลางคืน"><i aria-hidden="true"></i><span></span></button>
 </div></header>
 <main id="top">
   <section class="hero"><div class="wrap">
@@ -149,6 +148,13 @@
     <p class="note">AI จะทดสอบกับข้อมูลสมมติก่อน และต้องถามคุณก่อนอ่านหรือส่งบทสนทนาจริง <a href="../skill.md">อ่าน skill</a></p>
   </div></section>
 
+  <section class="band" id="ask"><div class="wrap">
+    <h2>สงสัยอะไร ให้ AI ของคุณถาม repo ได้เลย</h2>
+    <p class="sub">ใน repo มี <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/README.md">vault ที่เปิดให้ทุกคนอ่าน</a> รวมคำถามที่เจอบ่อย เหตุผลที่ทำแบบนี้ และเรื่องที่เคยพลาด ถามเป็นภาษาไทยได้ มันรู้เรื่องโปรแกรม แต่ไม่มีบทสนทนาของใครอยู่ในนั้น</p>
+    <pre class="call" style="margin-top:28px" tabindex="0" aria-label="คำสั่งถาม repo">git clone https://github.com/Soul-Brews-Studio/relic5 &amp;&amp; cd relic5
+claude -p "relic5 คืออะไร และส่งอะไรออกจากเครื่องฉันบ้าง"</pre>
+    <p class="note">ใช้ <code>codex exec</code> หรือ <code>agy -p</code> แทนได้ · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/answers.md">คำตอบ</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/decisions.md">การตัดสินใจ</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/lessons.md">บทเรียน</a></p>
+  </div></section>
   <section class="band" id="try"><div class="wrap">
     <h2>ลองเองใน 2 นาที</h2>
     <p class="sub">ต้องมี git และ <a href="https://docs.astral.sh/uv/">uv</a> คำสั่งนี้เปิด hub จำลอง ลองทุกส่วน แล้วเก็บกวาดให้เอง ไม่แตะข้อมูลของคุณ</p>
@@ -187,6 +193,6 @@ cd relic5 && uv sync --frozen
     <p class="note">มีหลายเครื่อง ใช้ token หรือย้าย hub: อ่าน <a href="https://github.com/Soul-Brews-Studio/relic5#readme">README</a> (ภาษาอังกฤษ) หรือ <a href="https://github.com/Soul-Brews-Studio/relic5/wiki">wiki</a></p>
   </div></section>
 </main>
-<footer><div class="wrap"><span>relic5 · Soul Brews Studio · AGPL-3.0</span><span>ภาพทั้งหมดใช้ข้อมูลสมมติ</span></div></footer>
+<footer><div class="wrap"><span>relic5 · Soul Brews Studio · AGPL-3.0</span><span>ภาพทั้งหมดใช้ข้อมูลสมมติ</span><nav aria-label="ทุกอย่างเกี่ยวกับ relic5"><a href="../" lang="en">English</a> · <a href="https://github.com/Soul-Brews-Studio/relic5">GitHub</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/wiki">Wiki</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/README.md">Vault</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/tree/alpha/docs">เอกสาร</a> · <a href="../skill.md">Skill สำหรับ AI</a></nav></div></footer>
 </body>
 </html>

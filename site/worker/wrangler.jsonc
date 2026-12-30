@@ -1,0 +1,10 @@
+// Deploy, only when index.js or this file changes: npx wrangler deploy   (in this folder; CLOUDFLARE_ACCOUNT_ID names the account)
+// custom_domain: Cloudflare makes the DNS record and the certificate for the name.
+{
+  "name": "relic5-front",
+  "main": "index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "relic5.buildwithoracle.com", "custom_domain": true }]
+}

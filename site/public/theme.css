@@ -1,0 +1,33 @@
+/* Both looks of the site: night and paper. The first colour of each pair is paper, the second is night.
+   Paper is what everybody sees first; the button in the header writes the choice to data-theme (theme.js). */
+:root {
+  color-scheme: light;
+  --bg: light-dark(#f6f1e6, #0a0a0f);
+  --panel: light-dark(#fdfaf3, #0f0f14);
+  --raised: light-dark(#ebe4d4, #181820);
+  --deep: light-dark(#f0eadc, #08080c);
+  --line: light-dark(rgb(60 45 20 / .16), rgb(255 255 255 / .11));
+  --line-strong: light-dark(rgb(60 45 20 / .32), rgb(255 255 255 / .19));
+  --text: light-dark(#1e1a14, #f0f2f7);
+  --soft: light-dark(#38322a, #d6dbe5);
+  --muted: light-dark(#574f43, #aab2c3);
+  --faint: light-dark(#645b4e, #9099ac);
+  --accent: light-dark(#1b5a9e, #64b5f6);
+  --on-accent: light-dark(#ffffff, #06121f);
+  --amber: light-dark(#8a5600, #f5b73b);
+  --ok: light-dark(#1c6640, #6fd6a0);
+  --violet: light-dark(#6444a8, #b79bf0);
+  --rose: light-dark(#a8345a, #f28fad);
+}
+:root[data-theme="night"] { color-scheme: dark; }
+.look { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--raised); color: var(--text); font: 600 14px/1 var(--body); cursor: pointer; white-space: nowrap; }
+.look:hover { border-color: var(--muted); }
+.look:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.look i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid currentColor; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.look[hidden] { display: none; }
+.lang { color: var(--soft); text-decoration: none; font-size: 15px; padding: 10px 8px; border-radius: 8px; white-space: nowrap; }
+.lang:hover { background: var(--raised); color: var(--text); }
+@media (max-width: 1080px) { .lang { margin-left: auto; } }
+@media print { :root { color-scheme: light; } header.top { position: static; } .look { display: none; } }
+@media (max-width: 420px) { .look { padding: 0 15px; } .look span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
