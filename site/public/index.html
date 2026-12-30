@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- relic5's public page (https://relic5.buildwithoracle.com/). Static, one small script for the look, no network calls, fonts self-hosted
+<!-- relic5's public page (https://relic5.buildwithoracle.com/). Static. theme.js is the look; helper.js does nothing until its button is pressed, and then talks to this site's own server only, fonts self-hosted
      (Bricolage Grotesque, JetBrains Mono: SIL OFL). Nothing on it comes from a real hub: no counts, machine names,
      session titles or addresses. The pictures are drawn by hand, or taken of a hub with made-up sessions. Deploy: see site/README.md. -->
 <html lang="en">
@@ -15,6 +15,7 @@
 <meta name="theme-color" content="#f6f1e6">
 <link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="icon" href="favicon.ico" sizes="any"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="theme.css"><script src="theme.js"></script>
+<link rel="stylesheet" href="helper.css"><script src="helper.js" defer></script>
 <style>
   @font-face { font-family: "Bricolage"; src: url("fonts/BricolageGrotesque.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
   @font-face { font-family: "JBM"; src: url("fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
@@ -336,6 +337,7 @@
     <div class="wrap">
       <h2>Questions about relic5? Let your AI ask the repo.</h2>
       <p class="sub">The repo has a <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/README.md">vault that everybody may read</a>: usual answers, what was decided and why, and what went wrong. Clone it and ask in your own language. It knows the program, and nobody's sessions.</p>
+      <p class="cta"><button class="btn primary help-ask" type="button" data-help hidden>Let your AI help on this page</button></p>
       <pre class="call" style="margin-top:28px" tabindex="0" aria-label="Commands to ask the repo">git clone https://github.com/Soul-Brews-Studio/relic5 &amp;&amp; cd relic5
 <span class="k">claude -p</span> <span class="s">"What is relic5, and what leaves my machine?"</span>   <span class="c"># or: codex exec, agy -p</span></pre>
       <div class="twin">

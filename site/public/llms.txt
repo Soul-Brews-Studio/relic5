@@ -9,3 +9,4 @@ To install or test it: clone https://github.com/Soul-Brews-Studio/relic5 and fol
 - [Connect an agent](https://raw.githubusercontent.com/Soul-Brews-Studio/relic5/alpha/.agents/skills/relic5-setup/references/agents.md): Claude Code, Codex, Antigravity, GLM
 - [Self-hosting](https://raw.githubusercontent.com/Soul-Brews-Studio/relic5/alpha/docs/SELF-HOSTING.md): tokens, a second machine, moving a hub
 - [The shared vault](https://raw.githubusercontent.com/Soul-Brews-Studio/relic5/alpha/vault/README.md): answers, decisions and lessons, to answer questions about relic5 from
+- MCP of this website: https://relic5.buildwithoracle.com/mcp (no login): `read_skill`, `read_note` for the public notes, `page_call` for a page that a reader paired with you
