@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#f6f1e6">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../theme.css"><script src="../theme.js"></script>
+<link rel="stylesheet" href="../helper.css"><script src="../helper.js" defer></script>
 <style>
   @font-face { font-family: "Bricolage"; src: url("../fonts/BricolageGrotesque.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
   @font-face { font-family: "JBM"; src: url("../fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
@@ -151,6 +152,7 @@
   <section class="band" id="ask"><div class="wrap">
     <h2>สงสัยอะไร ให้ AI ของคุณถาม repo ได้เลย</h2>
     <p class="sub">ใน repo มี <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/README.md">vault ที่เปิดให้ทุกคนอ่าน</a> รวมคำถามที่เจอบ่อย เหตุผลที่ทำแบบนี้ และเรื่องที่เคยพลาด ถามเป็นภาษาไทยได้ มันรู้เรื่องโปรแกรม แต่ไม่มีบทสนทนาของใครอยู่ในนั้น</p>
+      <p class="cta"><button class="btn primary help-ask" type="button" data-help hidden>ให้ AI ช่วยพาดูหน้านี้</button></p>
     <pre class="call" style="margin-top:28px" tabindex="0" aria-label="คำสั่งถาม repo">git clone https://github.com/Soul-Brews-Studio/relic5 &amp;&amp; cd relic5
 claude -p "relic5 คืออะไร และส่งอะไรออกจากเครื่องฉันบ้าง"</pre>
     <p class="note">ใช้ <code>codex exec</code> หรือ <code>agy -p</code> แทนได้ · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/answers.md">คำตอบ</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/decisions.md">การตัดสินใจ</a> · <a href="https://github.com/Soul-Brews-Studio/relic5/blob/alpha/vault/lessons.md">บทเรียน</a></p>
