@@ -5,16 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>relic5 — ค้นทุกอย่างที่เคยคุยกับ AI จากทุกเครื่องในที่เดียว</title>
 <meta name="description" content="วิธีให้ AI ติดตั้ง relic5 ให้ วิธีลองเองใน 2 นาที และคำสั่งที่ใช้บ่อย">
+<meta name="theme-color" content="#0a0a0f">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../theme.css"><script src="../theme.js"></script>
 <style>
   @font-face { font-family: "Bricolage"; src: url("../fonts/BricolageGrotesque.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
   @font-face { font-family: "JBM"; src: url("../fonts/JetBrainsMono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
   :root {
-    --bg: #0a0a0f; --panel: #0f0f14; --raised: #181820; --deep: #08080c;
-    --line: rgb(255 255 255 / .11); --line-strong: rgb(255 255 255 / .19);
-    --text: #f0f2f7; --soft: #d6dbe5; --muted: #aab2c3; --faint: #9099ac;
-    --accent: #64b5f6; --on-accent: #06121f; --accent-wash: rgb(100 181 246 / .10);
-    --amber: #f5b73b; --ok: #6fd6a0; --violet: #b79bf0; --rose: #f28fad;
     --display: "Bricolage", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
     --mono: "JBM", ui-monospace, "SF Mono", Menlo, monospace;
@@ -38,7 +35,7 @@
   nav.links { margin-left: auto; display: flex; gap: 4px; }
   nav.links a { color: var(--soft); text-decoration: none; font-size: 15px; padding: 8px 12px; border-radius: 8px; white-space: nowrap; }
   nav.links a:hover { background: var(--raised); color: var(--text); }
-  @media (max-width: 720px) { nav.links { display: none; } .brand .v { display: none; } }
+  @media (max-width: 1080px) { nav.links { display: none; } } @media (max-width: 480px) { .brand .v { display: none; } }
 
   .hero { padding: 88px 0 56px; }
   .hero .grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }
@@ -130,7 +127,9 @@
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="../" aria-label="relic5 หน้าแรก"><b>relic5</b></a>
-  <nav class="links" aria-label="ในหน้านี้"><a href="#agent">ให้ AI ติดตั้ง</a><a href="#try">ลองเอง</a><a href="#use">วิธีใช้</a><a href="#know">ควรรู้</a><a href="../" lang="en">English</a></nav>
+  <nav class="links" aria-label="ในหน้านี้"><a href="#agent">ให้ AI ติดตั้ง</a><a href="#try">ลองเอง</a><a href="#use">วิธีใช้</a><a href="#know">ควรรู้</a></nav>
+    <a class="lang" href="../" lang="en">English</a>
+    <button class="look" type="button" hidden data-paper="แบบกระดาษ" data-night="แบบกลางคืน"><i aria-hidden="true"></i><span></span></button>
 </div></header>
 <main id="top">
   <section class="hero"><div class="wrap">
